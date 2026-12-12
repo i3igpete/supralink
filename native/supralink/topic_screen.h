@@ -204,6 +204,10 @@ struct Screen {
     double intakeFuelPosition(const Slot& s,double value) const {
         return scale(temperature(s.key)?toF(value):value,s.low,s.high);
     }
+    // The peak and gauge bounds stay in kg/h. Convert only displayed values.
+    double displayedFlow(double kgPerHour) const {
+        return bar ? kgPerHour : kgPerHour/0.45359237;
+    }
     void intakeFuelBar(Slot s,const Values& v,bool fahrenheit) {
         const int k=s.key;
         const Reading a=v.r[k];
@@ -240,7 +244,7 @@ struct Screen {
                 pill(s.x,s.y,rowX(s,f),s.size,ink(band),true,false);
             if(a.ok) tick(s,f,ink(5));
         } else if(a.ok) {
-            if(k==RAIL_PRESSURE || k==FUEL_REMAINING)
+            if(k==RAIL_PRESSURE || k==PEAK_FUEL_FLOW)
                 pill(s.x,s.y,rowX(s,f),s.size,ink(1),true,true);
             else tick(s,f,ink(5));
         }
@@ -252,14 +256,13 @@ struct Screen {
             rect(x,s.y+s.size+3,1,i==2?6:3,ink(0,11));
             if(i%2) continue;
             double n=s.low+(s.high-s.low)*f;
+            if(k==PEAK_FUEL_FLOW) n=displayedFlow(n);
             if(temp && !fahrenheit) n=(n-32)/1.8;
             const bool pressure=k==RAIL_PRESSURE || k==INTAKE_MANIFOLD_PRESSURE;
             if(pressure && bar) n=barFromPsi(n);
             const char* unit=temp?(fahrenheit?" ^F":" ^C"):pressure?(bar?" bar":" PSI"):"";
             char text[28];
-            if(k==FUEL_REMAINING)
-                snprintf(text,sizeof text,"%s",i==0?"E":i==2?"50%":"F");
-            else snprintf(text,sizeof text,"%.*f%s",k==LAMBDA?2:bar && k==INTAKE_MANIFOLD_PRESSURE?1:0,n,i==4?unit:"");
+            snprintf(text,sizeof text,"%.*f%s",k==LAMBDA?2:bar && k==INTAKE_MANIFOLD_PRESSURE?1:0,n,i==4?unit:"");
             const int w=measure(text,13);
             const int left=i==0?x:i==4?x-w+(k==RAIL_PRESSURE?16:0):x-w/2;
             label(left,s.y+s.size+10,13,0,text,WIDTH,12);
@@ -271,6 +274,7 @@ struct Screen {
     }
     // The size label() draws s at: size, or smaller to fit the width.
     static int fit(const char* s,int size,int available) {
+        if(!*s || available<=0) return 0;
         int advance=0;
         for(const char* p=s;*p;++p) advance+=font[glyph(*p)].width;
         return advance*size>available*64?available*64/advance:size;
@@ -433,7 +437,11 @@ struct Screen {
         else if(k==FAN_REQUEST_PERCENT) unit="%";
         else if(k>=IGN_FIRE_ANGLE_CYL_1 && k<=IGN_TORQUE_TARGET_ANGLE) { unit="^KW"; decimals=1; }
         else if(k==LAMBDA) decimals=2;
-        else if(k==PEAK_FUEL_FLOW) decimals=1; // kg/h is printed on the backplate
+        else if(k==PEAK_FUEL_FLOW) {
+            unit=bar?"kg/h":"lb/h";
+            n=displayedFlow(n);
+            decimals=1;
+        }
         else if(k==FUEL_REMAINING) {
             unit=bar?"L":"gal";
             if(!bar) n/=3.785411784;

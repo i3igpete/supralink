@@ -684,18 +684,24 @@ static void check_intake_fuel() {
     const Slot* rail=screen.slot(INTAKE_FUEL_BAR,RAIL_PRESSURE);
     assert(rail);
     assert(screen.next[rail->y*WIDTH+rail->x+int((1600./3000)*(rail->width-3))]==screen.ink(3));
-    const Slot* tank=screen.slot(INTAKE_FUEL_BAR,FUEL_REMAINING);
-    assert(tank && tank->low==0 && tank->high==52);
-    const int tankRow=(tank->y+tank->size/2)*WIDTH+tank->x;
-    assert(screen.next[tankRow+85]==screen.ink(1));
-    assert(screen.next[tankRow+100]!=screen.ink(1));
+    const Slot* peak=screen.slot(INTAKE_FUEL_BAR,PEAK_FUEL_FLOW);
+    assert(peak && peak->low==0 && peak->high==200);
+    assert(screen.slot(ROWVALUE,PEAK_FUEL_FLOW) && screen.slot(VALUE,FUEL_REMAINING));
+    const int peakRow=(peak->y+peak->size/2)*WIDTH+peak->x;
+    // Bar follows the held 78.4 kg/h peak, even after flow has dropped to 12.3.
+    assert(screen.next[peakRow+50]==screen.ink(1));
+    assert(screen.next[peakRow+65]!=screen.ink(1));
     capture("host-intake-fuel.png",screen.encode(),screen);
     char text[24];
     assert(!strcmp(screen.valueText(text,sizeof text,screen.tankLitres,FUEL_REMAINING,true),"gal"));
     assert(!strcmp(text,"8.4"));
+    assert(!strcmp(screen.valueText(text,sizeof text,Reading(78.4,true),PEAK_FUEL_FLOW,true),"lb/h"));
+    assert(!strcmp(text,"172.8"));
+    assert(Screen::glyph('/')!=0);
+    assert(Screen::fit("",18,-1)==0);
     screen.tankLitres=Reading();
     assert(screen.render(s,true,1020));
-    assert(screen.next[tankRow+85]!=screen.ink(1));
+    assert(screen.next[peakRow+50]==screen.ink(1)); // tank loss leaves the peak intact
     screen.tankLitres=Reading(31.8,true);
     assert(screen.render(s,true,1020));
     screen.boostPeakPsi=0; // Overview peak reset with otherwise identical telemetry
@@ -712,6 +718,9 @@ static void check_intake_fuel() {
     assert(screen.render(s,false,1023));
     assert(!strcmp(screen.valueText(text,sizeof text,screen.tankLitres,FUEL_REMAINING,false),"L"));
     assert(!strcmp(text,"31.8"));
+    assert(!strcmp(screen.valueText(text,sizeof text,Reading(78.4,true),PEAK_FUEL_FLOW,false),"kg/h"));
+    assert(!strcmp(text,"78.4"));
+    assert(screen.next[peakRow+50]==screen.ink(1));
     capture("host-fuel-metric.png",screen.encode(),screen);
     screen.staleChannels=0;
     put(&s,RAIL_ACTUAL,4300); put(&s,RAIL_TARGET,4500);
@@ -738,6 +747,21 @@ static void check_intake_fuel() {
     const double hot=limits::current().intakeHotC;
     const int amber=screen.rowX(*intake,screen.intakeFuelPosition(*intake,(caution+hot)/2));
     assert(screen.next[intakeRow+amber]==screen.ink(3));
+    put(&s,FUEL_FLOW,200.0);
+    s.updated=BIT(FUEL_FLOW);
+    watch.observe(s);
+    assert(screen.render(s,true,1027));
+    assert(screen.next[peakRow+145]==screen.ink(1));
+    capture("host-fuel-max.png",screen.encode(),screen);
+    screen.bar=false;
+    assert(screen.render(s,true,1027));
+    assert(!strcmp(screen.valueText(text,sizeof text,Reading(200,true),PEAK_FUEL_FLOW,true),"lb/h"));
+    assert(!strcmp(text,"440.9"));
+    assert(screen.next[peakRow+145]==screen.ink(1));
+    capture("host-fuel-max-us.png",screen.encode(),screen);
+    watch.reset();
+    assert(screen.render(s,true,1028));
+    assert(screen.next[peakRow+50]!=screen.ink(1)); // reset cannot reuse a carried sample
     barcolors::current()=previous;
 
 }
