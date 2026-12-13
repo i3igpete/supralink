@@ -140,11 +140,11 @@ static void slowAndPartialTires() {
     assert(!hold.display(s,7001) && s.valid==BIT(FR_P));
 }
 
-// Oil & Cooling polls the cooling values every 2 s, and every 8 s on MOST.
+// Oil & Cooling requests the cooling values every 2 s on either transport.
 // They turn STALE after one and a half polls and expire after three.
-static void slowCooling(bool most) {
+static void fixedCooling(bool most) {
     ReadingHold hold;
-    const unsigned poll=most ? 8000 : 2000;
+    const unsigned poll=2000;
     snapshot s=packet(1000,OIL_PAGE);
     if(most) s.recent_tires=SNAPSHOT_DME_MOST;
     s.updated=BIT(COOLANT); put(&s,COOLANT,90); hold.observe(s);
@@ -271,21 +271,21 @@ static void reportedUnavailableCurrent() {
     s.updated=feedback;
     put(&s,TURBO_PUMP_ACTUAL,24); put(&s,TURBO_PUMP_CURRENT,1.0);
     hold.observe(s);
-    s=most(9000,OIL_PAGE);
+    s=most(3000,OIL_PAGE);
     s.updated=feedback;
     hold.observe(s);   // entire feedback read failed: retain both with STALE
     snapshot d=s;
-    assert(hold.display(d,9000)==feedback && (d.valid & feedback)==feedback);
-    s=most(17000,OIL_PAGE);
+    assert(hold.display(d,3000)==feedback && (d.valid & feedback)==feedback);
+    s=most(5000,OIL_PAGE);
     s.updated=feedback; put(&s,TURBO_PUMP_ACTUAL,0);  // valid reply, current byte FF
     hold.observe(s);
     d=s;
-    assert(!(hold.display(d,17000)&feedback) && (d.valid & feedback)==BIT(TURBO_PUMP_ACTUAL));
-    s=most(25000,OIL_PAGE);
+    assert(!(hold.display(d,5000)&feedback) && (d.valid & feedback)==BIT(TURBO_PUMP_ACTUAL));
+    s=most(7000,OIL_PAGE);
     s.updated=feedback; put(&s,TURBO_PUMP_ACTUAL,0); put(&s,TURBO_PUMP_CURRENT,0);
     hold.observe(s);
     d=s;
-    assert(!hold.display(d,25000) && (d.valid & feedback)==feedback && d.value[TURBO_PUMP_CURRENT]==0);
+    assert(!hold.display(d,7000) && (d.valid & feedback)==feedback && d.value[TURBO_PUMP_CURRENT]==0);
 }
 
 // Where the link keeps up with the request, nothing changes.
@@ -389,7 +389,7 @@ int main() {
     sharedAcrossPages();
     pendingPageReads();
     slowAndPartialTires();
-    slowCooling(false); slowCooling(true);
+    fixedCooling(false); fixedCooling(true);
     measuredEngineSpeed();
     expiredDuringCadenceChange();
     // A stalled first pair must never make fast readings look live for seconds.
@@ -404,22 +404,9 @@ int main() {
         staleAt(h,most(11000),13501,&valid);
         assert(!(valid&BIT(fast[i])));
     }
-    // A fast MOST link follows the same 2 s coolant cadence as Ethernet.
-    ReadingHold responsive;
-    snapshot cooling=most(1000,OIL_PAGE);
-    cooling.recent_tires|=SNAPSHOT_MOST_FAST;
-    reply(responsive,cooling,COOLANT,90);
-    assert(staleAt(responsive,cooling,4001)==BIT(COOLANT));
-    cooling.recent_tires=SNAPSHOT_DME_MOST;
-    cooling.time=4100;
-    responsive.observe(cooling);
-    // A schedule change alone cannot refresh a previously stale reading.
-    assert(staleAt(responsive,cooling,4100)==BIT(COOLANT));
-    reply(responsive,cooling,COOLANT,91);
-    assert(!staleAt(responsive,cooling,8100));
     measuredTemperatures();
     delayedFirstTemperaturePair();
     requestedPace();
     reportedUnavailableCurrent();
-    puts("PASS: per-reading fresh/stale/expiry, measured poll periods, slow cooling polls, failed reads, recovery and generation boundaries");
+    puts("PASS: per-reading fresh/stale/expiry, measured poll periods, fixed cooling polls, failed reads, recovery and generation boundaries");
 }

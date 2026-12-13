@@ -20,7 +20,6 @@ class ReadingHold {
     unsigned page, visit, link, source, mostSlotMs;
     uint64_t lastUpdate;
     bool changingPage;
-    bool slowMost;
     // Measured time between two successful reads, per collector page and
     // channel (0 until known). It lasts across visits of a page on the same
     // link type: the page gets the same share of the link each time, and a
@@ -32,10 +31,7 @@ class ReadingHold {
         // between successful reads; an explicit failure still marks the input stale.
         if(page==INTAKE_PAGE && (r.channel==RAIL_ACTUAL || r.channel==RAIL_TARGET))
             return source ? 1500 : 500;
-        // Flow keeps its 1 s target, but can wait several rounds for a
-        // secondary slot on a busy tunnel. Keep the slow-link hold floor.
-        if(page==INTAKE_PAGE && slowMost && r.channel==FUEL_FLOW) return 3000;
-        return page_interval(page,&r,0)*transport_interval_scale(page,r.channel,slowMost);
+        return source ? most_interval(page,&r) : page_interval(page,&r,0);
     }
     // Until two reads establish a channel's cadence, estimate its first
     // round from traffic on this link. Assume separate reads until measured.
@@ -46,11 +42,18 @@ class ReadingHold {
         // before the adjacent replies can establish the actual slot cost.
         if(!mostSlotMs) return page==OVERVIEW_PAGE && r.channel==RPM ? 900 : asked;
         if(page!=OVERVIEW_PAGE) {
+            // Estimate display deadlines only. No estimate is sent to the collector.
+            if(page==INTAKE_PAGE && (r.channel==FUEL_FLOW || r.channel==INTAKE ||
+               r.channel==OUTSIDE || r.channel==PRE_THROTTLE || r.channel==FUEL_TEMP))
+                return 20*mostSlotMs>asked ? 20*mostSlotMs : asked;
+            // A first cooling round can take 15 slots with separate reads.
+            if(page==OIL_PAGE && (BIT(r.channel) & COOLING_BITS))
+                return 15*mostSlotMs>asked ? 15*mostSlotMs : asked;
             // Oil temperature shares startup with the cooling probes.
             return page==OIL_PAGE && r.channel==OIL && 10*mostSlotMs>asked ?
                    10*mostSlotMs : asked;
         }
-        const unsigned round=overview_turns(mostSlotMs);
+        const unsigned round=MOST_OVERVIEW_TURNS;
         unsigned turns=5*round; // five temperatures sharing a turn
         if(r.channel==RPM) turns=MOST_RPM_TURNS;
         if(r.channel==BOOST || r.channel==PRESSURE || r.channel==AFR) turns=round;
@@ -81,7 +84,7 @@ class ReadingHold {
             unsigned cap=1000; // shift lights must stop on stale RPM
             if(source && r.channel!=RPM) {
                 // Leave at least 250 ms of STALE before hard expiry.
-                const unsigned budget=overview_turns(mostSlotMs)*mostSlotMs+250;
+                const unsigned budget=MOST_OVERVIEW_TURNS*mostSlotMs+250;
                 if(budget>cap) cap=budget<2250 ? budget : 2250;
             }
             if(overdue>cap) overdue=cap;
@@ -132,7 +135,6 @@ public:
     void clear() {
         __builtin_memset(at,0,sizeof at);
         lastPacket=chain=railPairOldest=0;
-        slowMost=false;
         page=visit=link=source=0;
         changingPage=false;
         mostSlotMs=0; lastUpdate=0;
@@ -175,7 +177,6 @@ public:
             clear();
             link=s.link_generation; source=nextSource;
         }
-        slowMost=source && !(s.recent_tires & SNAPSHOT_MOST_FAST);
         // Adjacent, distinct successful reads reveal the cost of a MOST
         // turn. Ignore long interruptions and repeated reads of one DID.
         const uint64_t gap=s.time-lastPacket;

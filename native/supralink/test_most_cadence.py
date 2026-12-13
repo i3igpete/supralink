@@ -8,6 +8,21 @@ from pathlib import Path
 PAGES = ["Overview", "Oil & Cooling", "Intake", "Ignition", "G-meter"]
 
 
+# Expected request intervals are independent of simulated response time
+# and grouped-read support. Background reads have their own schedule.
+TARGETS = [
+    {"4205": 20, "4807": 20, "4436": 20, "5889": 125, "580F": 1000, "4402": 1000,
+     "4300": 1000, "4650": 1000, "5512": 2000},
+    {"4807": 20, "4436": 20, "4402": 1000, "4300": 2000, "5890": 2000,
+     "40E6": 2000, "5910": 2000, "5593": 2000},
+    {"4205": 50, "4807": 50, "4A2D": 33, "5889": 100, "5658": 250, "56C1": 250,
+     "4521": 250, "580F": 1000, "5512": 2000, "59D4": 2000, "4AD5": 2500},
+    {"4A49": 20, "4A4A": 20, "4A4C": 20, "4A4D": 20, "4A4E": 20, "4A4F": 20,
+     "5624": 100, "59FA": 100, "59FD": 100},
+    {"4807": 20, "4436": 20},
+]
+
+
 def measure(executable, page, cost, mode):
     rows = subprocess.check_output([executable, str(page), str(cost), mode], text=True)
     targets = {}
@@ -23,14 +38,32 @@ def measure(executable, page, cost, mode):
             if updated & (1 << ch):
                 assert valid & (1 << ch), (page, ch, time)
                 stamps.append(time)
+    actual = {did: int(ms) for did, ms in targets.values() if ms != "0"}
+    assert actual == TARGETS[page], (mode, cost, page, actual)
     for ch, (did, requested) in targets.items():
         times = readings[ch]
         gaps = [(b - a) for a, b in zip(times, times[1:])]
         warm = [gap for t, gap in zip(times, gaps) if t >= 60000]
         assert warm, (page, did, "no steady-state samples")
+        if page == 2 and did == "4521":
+            assert statistics.median(warm) <= max(450, 16 * cost), ("fuel flow", mode, cost)
+        if requested != "0" and cost == 10:
+            if page in (0, 1, 4) and did in {"4205", "4807", "4436"}:
+                assert statistics.median(warm) <= 35, ("fast gauges", page, mode, did)
+            if page == 2 and did in {"4205", "4807", "4521"}:
+                assert statistics.median(warm) <= (350 if did == "4521" else 85), ("Intake", mode, did)
+            if did == "5889":
+                assert statistics.median(warm) <= 150, ("lambda", page, mode)
         if requested == "0":
             assert max(warm) <= 40000, ("background", page, did, max(warm))
             continue
+        # A 50 ms reply must not switch the page to 8 s cooling or
+        # 3x Intake temperature polling. Check arrivals, not just targets.
+        if cost == 50 and page == 1 and did in {"4300", "5890", "40E6", "5910", "5593"}:
+            assert max(warm) <= 3000, ("cooling", mode, did, max(warm))
+        if cost == 50 and page == 2 and did in {"580F", "5512", "59D4", "4AD5"}:
+            limit = {"580F": 2200, "5512": 3400, "59D4": 3400, "4AD5": 3900}[did]
+            assert max(warm) <= limit, ("Intake temperature", mode, did, max(warm))
         if cost in (200, 300) and did in {"5889", "4436"}:
             assert max(gaps) <= 2500, (page, did, max(gaps))
         if page == 0 and did in {"4205", "4436", "4807"} and mode == "group":
@@ -43,6 +76,27 @@ def measure(executable, page, cost, mode):
             assert max(gaps) <= max(40 + cost, 3 * cost), ("shift-light RPM", cost, max(gaps))
         print(f"{mode},{PAGES[page]},{did},{requested},{times[0]},"
               f"{statistics.median(warm):g},{max(warm)},{1000/statistics.mean(warm):.3f}")
+
+
+def changing_latency(executable):
+    """The same Oil visit must keep its groups and cooling targets through a slowdown."""
+    rows = subprocess.check_output([executable, "1", "10", "variable"], text=True)
+    bits, coolant = {}, []
+    paired = [0, 0, 0]
+    for row in rows.splitlines():
+        if row.startswith(("D ", "W ")):
+            _, ch, did, _ = row.split()
+            bits[did] = 1 << int(ch)
+            continue
+        t, updated, valid = map(int, row.split())
+        pair = bits["4807"] | bits["4436"]
+        if t > 1000 and updated & pair:
+            assert updated & valid & pair == pair, ("lost valid group", t)
+            paired[min(t // 30000, 2)] += 1
+        if updated & valid & bits["4300"]:
+            coolant.append(t)
+    assert all(paired), paired
+    assert len(coolant) >= 35 and max(b-a for a, b in zip(coolant, coolant[1:])) <= 3200, coolant
 
 
 if __name__ == "__main__":
@@ -59,10 +113,12 @@ if __name__ == "__main__":
                         "-ffunction-sections", "-fdata-sections", "-Wl,--gc-sections",
                         str(Path(__file__).with_suffix(".c")), "-pthread", "-o", str(executable)],
                        check=True)
+        if mode == "group" and args.reply_ms == 10:
+            changing_latency(executable)
         print("Mode,Page,DID,Target ms,First reply ms,Median gap ms,Worst gap ms,Mean Hz")
         for page in range(len(PAGES)):
             measure(executable, page, args.reply_ms, mode)
-        if args.reply_ms in (20, 50, 100, 150, 200, 300):
+        if args.reply_ms in (10, 20, 50, 100, 150, 200, 300):
             display = Path(tmp) / "display"
             subprocess.run(["c++", "-std=gnu++98", "-O2", "-Wall", "-Wextra", "-Werror",
                             str(Path(__file__).with_name("test_most_display.cpp")), "-o", str(display)],

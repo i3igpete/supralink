@@ -28,8 +28,7 @@ int main(void) {
             assert(!scalar_value(r,flow,2,&decoded));
         }
         if(r->channel==RAIL_ACTUAL || r->channel==RAIL_TARGET) {
-            for(int most=0;most<=1;++most)
-                assert(page_interval(INTAKE_PAGE,r,0)*transport_interval_scale(INTAKE_PAGE,r->channel,most)==250);
+            assert(page_interval(INTAKE_PAGE,r,0)==250);
         }
         if(r->channel==TURBO_PUMP_ACTUAL || r->channel==TURBO_PUMP_CURRENT) {
             block[5]=0; block[2]=255;

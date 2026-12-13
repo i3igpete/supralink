@@ -33,12 +33,14 @@ int main(int argc,char** argv) {
             // During an ordinary Overview visit the observed cadence
             // should keep all healthy values fresh between replies.
             if(page==OVERVIEW_PAGE && !selected) assert(!(stale & acquired));
+            if(page==OIL_PAGE && !selected) assert(!(stale & acquired & COOLING_BITS));
             tick+=33;
         }
         if(s.page==page) {
             hold.observe(s);
             uint64_t monitored=page==OVERVIEW_PAGE ? page_channels(page) :
                                page==INTAKE_PAGE ? BIT(AFR)|BIT(FUEL_FLOW) : BIT(PRESSURE);
+            if(page==OIL_PAGE) monitored|=COOLING_BITS;
             acquired|=s.valid & s.updated & monitored;
         } else {
             hold.observeOutgoing(s);

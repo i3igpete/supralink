@@ -84,17 +84,9 @@ static inline void put(struct snapshot *s, unsigned ch, double value) {
     s->value[ch] = value;
 }
 struct scalar { unsigned channel, target, service, id, bytes, interval; };
-/* On Oil & Cooling the cooling values take a turn every two seconds; the
- * collector stretches that further on MOST (transport_interval_scale). */
+/* Fixed request intervals and priorities on every MOST connection. */
 enum { COOLING_INTERVAL_MS = 2000, MANIFOLD_INTERVAL_MS = 33 };
-/* Busy MOST turn budgets shared by the scheduler and first-reading freshness estimates. */
-enum { MOST_RPM_TURNS = 3, MOST_SCALAR_TURNS = 6, MOST_BOOST_ROUND = 9 };
-/* With separate reads, three RPM and three boost replies leave one each
- * for pressure, AFR and slower signals. Use a shorter round when nine
- * exchanges would leave the other live readings waiting over 1.5 s. */
-static inline unsigned overview_turns(uint64_t cost) {
-    return cost*MOST_BOOST_ROUND<=1500 ? MOST_BOOST_ROUND : MOST_SCALAR_TURNS;
-}
+enum { MOST_RPM_TURNS = 3, MOST_SCALAR_TURNS = 6, MOST_OVERVIEW_TURNS = 9 };
 static inline unsigned page_interval(unsigned page, const struct scalar *r,int grouped) {
     unsigned ch=r->channel;
     if(page==OVERVIEW_PAGE && (ch==BOOST || ch==RPM || ch==PRESSURE)) return grouped ? 20 : 40;
@@ -106,16 +98,14 @@ static inline unsigned page_interval(unsigned page, const struct scalar *r,int g
     if(page==IGNITION_PAGE && ch>=IGN_OUTPUT && ch<=IGN_TARGET) return 100;
     return r->interval;
 }
-/* Slow MOST routes need extra space between secondary reads. ReadingHold
- * also uses this conservative schedule until it can measure the actual gaps. */
-static inline unsigned transport_interval_scale(unsigned page,unsigned ch,int on_most) {
-    if(on_most && page==INTAKE_PAGE) {
-        /* Stretch only the temperature polls. Live pressures, fuel flow,
-         * RPM and lambda keep their normal targets even on a busy link. */
-        if(ch!=INTAKE && ch!=OUTSIDE && ch!=PRE_THROTTLE && ch!=FUEL_TEMP) return 1;
-        return 3;
-    }
-    return on_most && page==OIL_PAGE && (COOLING_BITS & BIT(ch)) ? 4 : 1;
+/* MOST uses the same targets for individual and grouped requests. */
+static inline unsigned most_interval(unsigned page,const struct scalar *r) {
+    if(r->channel==BOOST || r->channel==RPM || r->channel==PRESSURE)
+        return page==INTAKE_PAGE ? 50 : 20;
+    /* Allow separate boost, RPM and pressure reads between AFR samples. */
+    if(r->channel==AFR) return page==OVERVIEW_PAGE ? 125 : 100;
+    if(r->channel==FUEL_FLOW) return 250;
+    return page_interval(page,r,0);
 }
 /* supra-can origin/main 351aeee: config/pids.json, diagnostic_readings.json.
  * Keep temperatures in Celsius until the last display conversion. */

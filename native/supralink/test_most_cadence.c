@@ -16,7 +16,7 @@
 enum { START_MS=100000, RUN_MS=3600000 };
 static uint64_t clock_ms=START_MS;
 static unsigned reply_ms, switch_ms, next_page;
-static int stream_frames, selected, singles;
+static int stream_frames, selected, singles, variable;
 volatile sig_atomic_t diag_running=1;
 
 uint64_t bd_mono_ms(void) { return clock_ms; }
@@ -44,7 +44,7 @@ ssize_t fixture_write(int fd,const void *data,size_t size) {
     }
     printf("%llu %llu %llu\n",(unsigned long long)(s->time-START_MS),
            (unsigned long long)s->updated,(unsigned long long)s->valid);
-    if(clock_ms-START_MS>=RUN_MS) diag_running=0;
+    if(clock_ms-START_MS>=(variable ? 90000 : RUN_MS)) diag_running=0;
     return size;
 }
 void diag_link_tick(struct diag_link *link) { (void)link; }
@@ -72,7 +72,12 @@ int diag_link_request(struct diag_link *link,unsigned ecu,const unsigned char *r
         if(r->channel==PRE_THROTTLE) reply[pos]=0x30;
         pos+=r->bytes;
     }
-    clock_ms+=reply_ms;
+    /* Cross the old fast/slow boundary twice without changing pages.
+     * In the middle, a valid two-value reply costs more than two singles. */
+    const uint64_t elapsed=clock_ms-START_MS;
+    if(variable && elapsed>=30000 && elapsed<60000)
+        clock_ms+=size>3 ? 110 : 50;
+    else clock_ms+=reply_ms;
     return (int)pos;
 }
 void diag_link_init(struct diag_link *link,const struct diag_link_cfg *cfg) {
@@ -90,7 +95,8 @@ int diag_hsfz_exchange(int fd,unsigned ecu,const unsigned char *req,unsigned n,
 int main(int argc,char **argv) {
     if(argc!=4 && argc!=6) return 2;
     singles=!strcmp(argv[3],"single");
-    if(!singles && strcmp(argv[3],"group")) return 2;
+    variable=!strcmp(argv[3],"variable");
+    if(!singles && !variable && strcmp(argv[3],"group")) return 2;
     if(argc==6) {
         stream_frames=1;
         next_page=(unsigned)atoi(argv[4]);
@@ -106,8 +112,7 @@ int main(int argc,char **argv) {
         if(!stream_frames && (watch_channels(1)&~page_channels(page.page)&BIT(r->channel)))
             printf("W %u %04X 0\n",r->channel,r->id);
         if(!stream_frames && (page_channels(page.page)&BIT(r->channel)) && r->target==0x12)
-            printf("D %u %04X %u\n",r->channel,r->id,page_interval(page.page,r,!singles)*
-                   transport_interval_scale(page.page,r->channel,reply_ms>MANIFOLD_INTERVAL_MS));
+            printf("D %u %04X %u\n",r->channel,r->id,most_interval(page.page,r));
     }
     struct diag_link link={0};
     link.on_most=1;
