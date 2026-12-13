@@ -18,7 +18,7 @@
 #define REPLY_MAX   1024
 #define HEX_MAX     (2 * REQ_MAX + 1)
 #define DATA_MAX    64
-#define MAX_PLAIN   16
+#define MAX_PLAIN   24
 #define MAX_REFUSE  4
 #define MAX_RAW     16
 
