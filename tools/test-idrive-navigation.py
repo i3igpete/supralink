@@ -17,7 +17,7 @@ from PIL import Image, ImageChops, ImageFilter
 
 ROOT = Path(__file__).resolve().parents[1]
 NATIVE = ROOT / "native/supralink"
-PAGES = ("Overview", "Oil & Cooling", "Intake", "Ignition", "G Meter")
+PAGES = ("Overview", "Oil & Cooling", "Intake & Fuel", "Ignition", "G Meter")
 
 
 @dataclass(frozen=True)
@@ -47,7 +47,7 @@ def coverage(mask, other):
 
 class PageArt:
     def __init__(self):
-        archive = ROOT / "installer/payload/BoostDeck/BoostDeck_ALL_Images.zip"
+        archive = ROOT / "installer/payload/SupraLink/SupraLink_ALL_Images.zip"
         with ZipFile(archive) as images, Image.open(BytesIO(images.read("5100.png"))) as home:
             self.captions = [ink(home.crop(HOME_CAPTION))]
         for page in range(1, len(PAGES)):
@@ -75,6 +75,22 @@ def footer(screen, layout):
         if fill > 100:
             matches.append(page)
     return matches[0] if len(matches) == 1 else None
+
+
+def oil_unit(screen, layout):
+    # The right edge follows the number (or --). C has a lower arc,
+    # F a middle bar. Ignore changes to the digits and their colour.
+    body = screen.crop(layout.body).resize((1172, 400))
+    mask = body.crop((176, 198, 290, 220)).convert("L").point(lambda v: 255 if v > 110 else 0)
+    box = mask.getbbox()
+    if not box:
+        return None
+    right = box[2]
+    middle = mask.crop((right-5, 10, right, 13)).getbbox()
+    bottom = mask.crop((right-5, 15, right, 19)).getbbox()
+    if bool(middle) != bool(bottom):
+        return "F" if middle else "C"
+    return None
 
 
 def menu(screen):
@@ -248,7 +264,7 @@ class Guest:
         self.options(layout)
         self.wait(layout.name + "-options-focus", lambda im: option_focus(im) is not None, True)
         # The English F32 fixture prepends its display-off command to the app rows.
-        xml = ET.parse(ROOT / "installer/payload/BoostDeck/BoostDeck.xml")
+        xml = ET.parse(ROOT / "installer/payload/SupraLink/SupraLink.xml")
         rows = xml.findall(".//hmiState[@id='100']/optionComponents/*")
         fullscreen_row = 1 + [row.get("id") for row in rows].index("302")
         for _ in range(6):
@@ -298,6 +314,28 @@ class Guest:
         self.tap(layout, start)
         self.page(layout.name + "-reopen-tap", layout, start)
 
+    def oil_after_toggle(self, layout, other, start):
+        if start != 1:
+            self.tap(layout, 1)
+            self.page("oil-before-toggle", layout, 1)
+        self.toggle(layout, other, 1)
+        self.tap(other, 1)
+        self.page(other.name + "-oil-retap", other, 1)
+
+        def read(screen):
+            return self.art.body(screen, other), footer(screen, other), oil_unit(screen, other)
+
+        unit = oil_unit(self.last, other)
+        if unit is None:
+            raise RuntimeError("Cannot read the Oil temperature unit")
+        left, top, right, bottom = other.body
+        for label, expected in (("switched", "F" if unit == "C" else "C"), ("restored", unit)):
+            self.touch(left + round((right-left)*205/1172), top + round((bottom-top)*208/400))
+            self.wait(other.name + "-oil-" + label, read, (1, 1, expected), stable=0.45)
+        if start != 1:
+            self.tap(other, start)
+            self.page(other.name + "-after-oil-test", other, start)
+
     def run(self):
         screen = self.screenshot()
         for layout in (STANDARD, FULL):
@@ -308,9 +346,9 @@ class Guest:
             raise RuntimeError("Open a settled SupraLink dashboard on the local F32 emulator first")
         other = FULL if layout == STANDARD else STANDARD
         self.exercise(layout, start)
-        self.toggle(layout, other, start)
+        self.oil_after_toggle(layout, other, start)
         self.exercise(other, start)
-        self.toggle(other, layout, start)
+        self.oil_after_toggle(other, layout, start)
 
 
 def main():

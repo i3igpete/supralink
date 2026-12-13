@@ -1,10 +1,11 @@
 """Exercise the two release commands against isolated dashboard payloads."""
-from pathlib import Path
+from pathlib import Path, PureWindowsPath
 import shutil
 import subprocess
 import sys
 from tempfile import TemporaryDirectory
 import unittest
+from xml.etree import ElementTree
 from zipfile import ZipFile
 
 
@@ -21,8 +22,8 @@ class DashboardPackageTest(unittest.TestCase):
         for name in (*self.commands, "dashboard_payload.py"):
             shutil.copy(root / "tools" / name, self.tools / name)
         self.output = workspace / "build"
-        self.payload = workspace / "BoostDeck"
-        shutil.copytree(root / "installer/payload/BoostDeck", self.payload)
+        self.payload = workspace / "SupraLink"
+        shutil.copytree(root / "installer/payload/SupraLink", self.payload)
 
     def package(self, command):
         return subprocess.run(
@@ -39,36 +40,102 @@ class DashboardPackageTest(unittest.TestCase):
         self.assertFalse(list(self.output.glob("*.zip")))
 
     def test_missing_swipe_widget_is_rejected(self):
-        with ZipFile(self.payload / "BoostDeck_ALL_Widgets.zip", "w") as widgets:
+        with ZipFile(self.payload / "SupraLink_ALL_Widgets.zip", "w") as widgets:
             widgets.writestr("Unrelated.pbw", b"unused")
         self.assertBothReject("Dashboard widget database is missing SupraLinkBodySwipe.pbw")
 
     def test_layout_and_widget_database_must_agree(self):
-        layout = self.payload / "BoostDeck.xml"
+        layout = self.payload / "SupraLink.xml"
         layout.write_bytes(layout.read_bytes().replace(b'SupraLinkBodySwipe', b'UnusedWidget'))
         self.assertBothReject("Dashboard layout is missing the swipe widget")
 
     def test_old_native_plugin_cannot_ship_with_swipe_widget(self):
-        dashboard = self.payload / "libBoostDeck.so"
+        dashboard = self.payload / "libSupraLink.so"
         dashboard.write_bytes(dashboard.read_bytes().replace(
             b"SupraLink native CID gestures v1", b"SupraLink prior CID input method"))
         self.assertBothReject("Rebuild the SupraLink native dashboard with CID swipe support")
 
+    def test_versioned_dashboard_archive_and_root(self):
+        tag = "v0.1.0-beta.6"
+        cmd = [sys.executable, str(self.tools / "package-dashboard.py"),
+               "--payload", str(self.payload), "--release", tag]
+        subprocess.run(cmd, check=True)
+        stem = f"SupraLink-{tag}-T24081I-Dashboard"
+        with ZipFile(self.output / (stem + ".zip")) as archive:
+            self.assertEqual(set(archive.namelist()),
+                             {f"{stem}/payload/SupraLink/{p.name}" for p in self.payload.iterdir()})
+
+    def test_portable_release_tag_length(self):
+        tag = "v1." + "1" * 29
+        stem = f"SupraLink-{tag}-T24081I-Installer-Windows"
+        # Explorer's Extract All adds a destination folder matching the ZIP stem.
+        downloads = PureWindowsPath("C:/Users/Example User/Downloads")
+        exe = downloads / stem / stem / "arm64" / f"SupraLinkInstaller-{tag}.exe"
+        self.assertLess(len(str(exe)), 260)
+        subprocess.run([sys.executable, str(self.tools / "package-dashboard.py"),
+                        "--payload", str(self.payload), "--release", tag], check=True)
+        for command in self.commands:
+            with self.subTest(command=command):
+                result = subprocess.run([sys.executable, str(self.tools / command),
+                                         "--release", tag + "1"], capture_output=True, text=True)
+                self.assertEqual(result.returncode, 2)
+                self.assertIn("--release", result.stderr)
+
+    def test_unpublishable_git_tags_are_rejected(self):
+        for tag in ("v1..2", "v1.2.lock"):
+            with self.subTest(tag=tag):
+                result = subprocess.run(
+                    [sys.executable, str(self.tools / "package-dashboard.py"),
+                     "--payload", str(self.payload), "--release", tag],
+                    capture_output=True, text=True,
+                )
+                self.assertNotEqual(result.returncode, 0)
+                self.assertIn("--release", result.stderr)
+
     def test_wrong_target_library_is_rejected(self):
         # Change e_machine from ARM to x86-64 while keeping all feature markers.
-        with (self.payload / "libBoostDeck.so").open("r+b") as binary:
+        with (self.payload / "libSupraLink.so").open("r+b") as binary:
             binary.seek(18)
             binary.write(bytes((62, 0)))
-        self.assertBothReject("architecture in libBoostDeck.so")
+        self.assertBothReject("architecture in libSupraLink.so")
 
     def test_stale_dial_plugin_cannot_ship_with_live_arc_artwork(self):
-        dashboard = self.payload / "libBoostDeck.so"
+        dashboard = self.payload / "libSupraLink.so"
         dashboard.write_bytes(dashboard.read_bytes().replace(
             b"SupraLink live boost arc v1", b"SupraLink old boost lookup"))
         self.assertBothReject("Rebuild the SupraLink native dashboard with live boost arc")
 
+    def test_shift_light_settings_require_matching_plugin(self):
+        dashboard = self.payload / "libSupraLink.so"
+        dashboard.write_bytes(dashboard.read_bytes().replace(
+            b"SupraLink independent shift lights v2", b"SupraLink independent shift lights v1"))
+        self.assertBothReject("Rebuild the SupraLink native dashboard with independent shift lights")
+
+    def test_shift_lights_require_a_reachable_submenu(self):
+        path = self.payload / "SupraLink.xml"
+        layout = ElementTree.parse(path)
+        options = layout.find("pluginApp/hmiStates/hmiState[@id='100']/optionComponents")
+        options.remove(options.find("button[@text='Shift lights']"))
+        ElementTree.SubElement(options, "checkbox", text="Shift lights", action="40", model="3636")
+        layout.write(path, encoding="utf-8")
+        self.assertBothReject("Expected the Shift lights submenu")
+
+    def test_shift_light_checkboxes_require_native_bindings(self):
+        path = self.payload / "SupraLink.xml"
+        original = path.read_bytes()
+        for selector, attribute, value in (
+                ("hmiStates/hmiState[@id='4410']/components/checkbox[@id='4415']", "action", "40"),
+                ("hmiStates/hmiState[@id='4410']/components/checkbox[@id='300']", "model", "4414"),
+                ("actions/raAction[@id='4413']", "id", "99999"),
+                ("models/raBoolModel[@id='4414']", "id", "99999")):
+            with self.subTest(selector=selector):
+                layout = ElementTree.fromstring(original)
+                layout.find(f"pluginApp/{selector}").set(attribute, value)
+                path.write_bytes(ElementTree.tostring(layout, encoding="utf-8"))
+                self.assertBothReject("Expected the Shift lights checkbox")
+
     def test_incomplete_image_database_is_rejected(self):
-        archive = self.payload / "BoostDeck_ALL_Images.zip"
+        archive = self.payload / "SupraLink_ALL_Images.zip"
         with ZipFile(archive) as images:
             background = images.read("5100.png")
         # A valid ZIP with the background but missing gauges and the footer.
@@ -77,7 +144,7 @@ class DashboardPackageTest(unittest.TestCase):
         self.assertBothReject("Dashboard image database is missing")
 
     def test_oversize_image_database_is_rejected(self):
-        archive = self.payload / "BoostDeck_ALL_Images.zip"
+        archive = self.payload / "SupraLink_ALL_Images.zip"
         # ZIP allows a preamble; pad the intact artwork to the exact cutoff.
         data = archive.read_bytes()
         archive.write_bytes(bytes(1000 * 1024 - len(data)) + data)
@@ -86,7 +153,7 @@ class DashboardPackageTest(unittest.TestCase):
         self.assertBothReject("Dashboard image database must be below 1000 KiB")
 
     def test_missing_dynamic_frame_is_rejected(self):
-        archive = self.payload / "BoostDeck_ALL_Images.zip"
+        archive = self.payload / "SupraLink_ALL_Images.zip"
         original = self.payload.parent / "original-images.zip"
         archive.rename(original)
         # The metric face, bar modes, peak marker and fifth footer are selected by native
@@ -101,10 +168,58 @@ class DashboardPackageTest(unittest.TestCase):
                                 images.writestr(info.filename, source.read(info), compress_type=info.compress_type)
                     self.assertBothReject("Dashboard image database is missing " + frame)
 
+    def test_dashboard_opened_from_my_vehicle_has_supralink_title(self):
+        app = ElementTree.parse(self.payload / "SupraLink.xml").find("pluginApp")
+        action_id = app.find("entryButton").attrib["action"]
+        target = app.find(f"actions/hmiAction[@id='{action_id}']").attrib["target"]
+        dashboard = app.find(f"hmiStates/hmiState[@id='{target}']")
+        self.assertEqual(dashboard.attrib["text"], "SupraLink")
+
+    def test_stale_menu_label_is_rejected(self):
+        layout = self.payload / "SupraLink.xml"
+        app = ElementTree.parse(layout)
+        app.find("pluginApp").set("text", "Sport displays+")
+        app.write(layout, encoding="utf-8")
+        self.assertBothReject("Expected one SupraLink entry under My Vehicle")
+
+    def test_broken_entry_and_stale_dashboard_title_are_rejected(self):
+        path = self.payload / "SupraLink.xml"
+        original = path.read_bytes()
+        for selector, attribute, value in (
+                ("entryButton", "action", "99999"),
+                ("actions/hmiAction[@id='10']", "target", "3700"),
+                ("hmiStates/hmiState[@id='100']", "text", "Sport displays+")):
+            with self.subTest(selector=selector):
+                layout = ElementTree.fromstring(original)
+                layout.find(f"pluginApp/{selector}").set(attribute, value)
+                path.write_bytes(ElementTree.tostring(layout, encoding="utf-8"))
+                self.assertBothReject("My Vehicle entry must open the SupraLink dashboard")
+
+    def test_fullscreen_label_on_the_wrong_option_is_rejected(self):
+        path = self.payload / "SupraLink.xml"
+        layout = ElementTree.parse(path)
+        options = layout.find("pluginApp/hmiStates/hmiState[@id='100']/optionComponents")
+        fullscreen = options.find("checkbox[@model='153']")
+        options.find("button").set("text", fullscreen.attrib["text"])
+        fullscreen.set("text", "Sport displays+ on full screen")
+        layout.write(path, encoding="utf-8")
+        self.assertBothReject("Expected the SupraLink fullscreen checkbox in dashboard Options")
+
+    def test_manifest_must_use_supralinks_own_connector(self):
+        # Connector 100 is BoostDeck's. SupraLink has its own so both can be installed.
+        manifest = self.payload / "SupraLink.manifest"
+        manifest.write_text(manifest.read_text().replace("<id>130</id>", "<id>100</id>"))
+        self.assertBothReject("Expected the SupraLink plugin manifest with connector 130")
+
+    def test_binaries_must_not_use_the_boostdeck_folder(self):
+        dashboard = self.payload / "libSupraLink.so"
+        dashboard.write_bytes(dashboard.read_bytes() + b"/var/opt/hmi/data/ID5/Plugins/BoostDeck/supralink.prefs" + bytes(1))
+        self.assertBothReject("own SupraLink plugin folder")
+
     def test_snapshot_pair_must_match(self):
         # The checked-in legacy binaries are the starting point for these fixtures.
-        collector = self.payload / "boostdeck-collector-qnx"
-        dashboard = self.payload / "libBoostDeck.so"
+        collector = self.payload / "supralink-collector-qnx"
+        dashboard = self.payload / "libSupraLink.so"
         original_worker, original_dashboard = collector.read_bytes(), dashboard.read_bytes()
         # A normal bundled pair is accepted, including the original unmarked pair.
         result = self.package("package-dashboard.py")

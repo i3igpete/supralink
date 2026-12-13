@@ -1,10 +1,14 @@
 # SupraLink installer
 
-Installs the five-page SupraLink dashboard for NBTevo_T24081I and the 1280 × 480 panel. SupraLink uses its historical BoostDeck plugin directory.
+Installs the five-page SupraLink dashboard on any NBT Evo iDrive 6 software with the 1280 × 480 panel. SupraLink is tested on NBTevo_T24081I. SupraLink has its own plugin folder, `SupraLink`, and connector 130, so BoostDeck and the other iDriveDeck apps stay installed beside it. If an earlier SupraLink release occupies the BoostDeck folder, the installer moves it into the transaction backup and carries its settings over. A stock BoostDeck in that folder is left alone. If SupraLink was installed with NBTApps, update or remove it in the NBTApps app instead.
 
 ## Prepare for an offline installation
 
-Run **SupraLink-Setup-Windows.exe** once on Windows x64 or ARM64. Setup adds **SupraLink Installer** to your Start menu. If the app asks for WebView2, install the [Microsoft Edge WebView2 Evergreen Runtime](https://developer.microsoft.com/microsoft-edge/webview2/), then reopen the app.
+Run the **SupraLink setup EXE for your release** (for example, `SupraLink-v0.1.0-beta.6-Setup-Windows.exe`) once on Windows x64 or ARM64. Setup adds **SupraLink Installer** to your Start menu. If the app asks for WebView2, install the [Microsoft Edge WebView2 Evergreen Runtime](https://developer.microsoft.com/microsoft-edge/webview2/), then reopen the app.
+
+For the portable installer, extract the entire ZIP and double-click **Open SupraLink Installer.cmd** in its release-numbered folder. If you are upgrading from beta.5 or earlier, either run the new setup once or switch to the new portable launcher. Both recognize release-numbered ZIPs.
+
+**Upgrading to swipe navigation** — Use the matching setup or portable installer before selecting the new dashboard. Older installers copy only five files and omit the gesture widget. The updated installer can recover the widget from a saved release ZIP. If that ZIP is missing, download the release again.
 
 While the laptop has internet access, choose **Refresh releases**, select a version, then **Download for offline use**. Public releases download without a GitHub account or token. This saves the selected dashboard ZIP (or the original Windows installer ZIP for an older release), verifies its GitHub SHA-256 digest, and prepares its dashboard files. Expand **Saved release file** for the path.
 
@@ -14,14 +18,14 @@ Downloading a release also refreshes the firmware compatibility chart from the d
 
 1. Park the Supra, wake iDrive, and connect the Windows laptop using wired ENET. Open **SupraLink Installer** and select the saved release. You need authorized service access to the head unit. **Connection settings → Check this PC for a saved key** checks the laptop. The head unit verifies the credential when you connect.
 2. Select **Check compatibility** and verify the head-unit fingerprint when prompted. If the installer asks for a firmware version, enter the full NBTevo code shown in iDrive. If it asks for a display resolution, select your known panel resolution and check again.
-3. Review the result for the selected release. **NBTevo_T24081I with a 1280 × 480 display** is the confirmed Supra configuration and the target enforced by the current installer. An iDriveDeck match means the two framework files on your head unit match a known reference. Other Supra firmware versions still need verification.
+3. Review the result for the selected release. **NBTevo_T24081I with a 1280 × 480 display** is the confirmed Supra configuration. The installer requires the 1280 × 480 display and accepts any iDrive 6 software, so on other firmware SupraLink is untested. An iDriveDeck match means the two framework files on your head unit match a known reference. Other Supra firmware versions still need verification.
 
 | Result | Next step |
 | --- | --- |
-| The check succeeds and **Install SupraLink** is available | Confirm the firmware and display. Continue below when ready to replace the dashboard in the BoostDeck slot. |
-| Firmware or display falls outside the dashboard target | Keep your current setup. Save the report if you want to help verify this configuration. |
-| Framework hashes differ from the expected pair | Repeat the check. If the mismatch repeats, report both hashes with the selected release, model year, and market. |
-| The framework pair is unknown | Use **Find matching reports**. With both hashes available, **Prepare GitHub report** opens the details for you to review and submit. |
+| The check succeeds and **Install SupraLink** is available | Confirm the firmware and display. On firmware other than NBTevo_T24081I, save the report: SupraLink has not been tried there. Continue below when ready to install or update SupraLink. |
+| The display is not 1280 × 480 | Keep your current setup. SupraLink is laid out for 1280 × 480 only. |
+| The report shows framework hashes that differ from the expected pair | SupraLink still installs. If the mismatch repeats, report both hashes with the selected release, model year, and market. |
+| The report shows an unknown framework pair | SupraLink still installs. Use **Find matching reports**. With both hashes available, **Prepare GitHub report** opens the details for you to review and submit. |
 | Connection, authorization, or gateway check fails | Check the wired connection, addresses, or authorized credential identified in the error and retry. Compatibility is still undetermined. |
 
 ## Install and verify while parked
@@ -44,11 +48,11 @@ Rotate the controller to select a field and press to edit. Turn it to adjust by 
 
 The simulated transport tests exercised fallback and recovery. Vehicle behavior on T24081I still needs a parked check.
 
-Check **Options → SupraLink on full screen**. Uncheck it or press iDrive **Back** to return to the standard dashboard. Both views share the selected page, preferences and diagnostic worker. Full-screen display and controller behavior on T24081I require a parked hardware check.
+Check **Options → SupraLink on full screen**. Uncheck it to return to the standard dashboard. In either mode, swipe left or right across the gauges to move one page, or tap a footer icon to jump directly to a page. From the dashboard, iDrive **Back** returns to My Vehicle. Both views share the selected page, preferences and diagnostic worker. Full-screen display and controller behavior on T24081I require a parked hardware check.
 
 ## Recording firmware validation
 
-Use **Check compatibility** on a parked GR Supra with NBTevo_T24081I and a 1280 × 480 display. Save the compatibility report with both SHA-256 values, the exact SupraLink build tested, model year and market. The iDriveDeck result identifies the framework pair. The SupraLink status records in-car validation separately.
+Use **Check compatibility** on a parked GR Supra with a 1280 × 480 display. Save the compatibility report with both SHA-256 values, the exact SupraLink build tested, model year and market. The iDriveDeck result identifies the framework pair. The SupraLink status records in-car validation separately.
 
 After installation and a parked restart, verify dashboard launch, both display modes, iDrive controller navigation, and live telemetry. Use **Find matching reports** to add the build, date, readings and limitations to the existing firmware issue. **Prepare GitHub report** opens the required fields for review when both hashes are available. Submit from your GitHub account. Record checks that could not be completed as pending.
 

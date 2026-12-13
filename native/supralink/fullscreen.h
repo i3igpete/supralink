@@ -223,10 +223,10 @@ public:
         }
         dirty=true;
     }
-    void present(uint64_t now) {
+    void present(uint64_t now,void (*prepare)(void*)=0,void *owner=0) {
         if(!active()) return;
         if(!dirty) {
-            if(!display.show(now,panel[0],panel[1])) close();
+            if(!display.show(now,panel[0],panel[1],prepare,owner)) close();
             return;
         }
         void *available[2]={0,0},*pixels=0; int stride=0;
@@ -240,7 +240,7 @@ public:
             for(int x=0;x<panel[0];++x) dst[x]=row[sourceX[x]];
         }
         const int damage[]={0,0,panel[0],panel[1]};
-        if(post(window,available[0],1,damage,0) || !display.show(now,panel[0],panel[1])) close();
+        if(post(window,available[0],1,damage,0) || !display.show(now,panel[0],panel[1],prepare,owner)) close();
         dirty=false;
     }
 };

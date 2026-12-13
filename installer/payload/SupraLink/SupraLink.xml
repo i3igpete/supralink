@@ -25,7 +25,9 @@
       <raAction id="54" />
       <raAction id="55" />
       <raAction id="56" />
-      <raAction id="4422" />
+      <hmiAction id="4411" target="4410" />
+      <raAction id="4413" />
+      <raAction id="4442" />
       <raAction id="63" />
       <raAction id="2480" />
       <raAction id="2481" />
@@ -97,7 +99,10 @@
     </actions>
     <models>
       <raBoolModel id="3636" />
+      <raPreviewModel id="4420" modelType="StatePreview" previewState="4421" />
       <raPreviewModel id="4390" modelType="StatePreview" previewState="4391" />
+      <raBoolModel id="4414" />
+      <raPreviewModel id="4430" modelType="StatePreview" previewState="4431" />
       <raImageModel id="77" />
       <raImageModel id="79" />
       <raImageModel id="80" />
@@ -133,7 +138,7 @@
       <raImageModel id="129" />
       <raImageModel id="150" />
       <raImageModel id="151" />
-      <raGaugeModel id="4420" modelType="Balance" min="0" max="3" value="1" increment="1" />
+      <raGaugeModel id="4440" modelType="Balance" min="0" max="3" value="1" increment="1" />
       <raBoolModel id="153" />
       <raPreviewModel id="154" modelType="StatePreview" previewState="100" />
       <raIntModel id="4400" modelType="NativeStateID" value="2" />
@@ -202,7 +207,7 @@
       <hmiState id="100" text="SupraLink" disableCursorLink="true">
         <optionComponents>
           <button id="4262" action="4261" text="Tire profile" previewModel="4300" />
-          <checkbox id="300" action="40" model="3636" text="Shift lights" previewModel="4390" />
+          <button id="4412" action="4411" text="Shift lights" previewModel="4420" />
           <checkbox id="302" action="63" model="153" text="SupraLink on full screen" />
           <button id="3711" action="3710" text="Units" />
           <button id="3987" action="3986" text="Color coding" previewModel="4200" />
@@ -562,7 +567,7 @@
               <property id="3" value="true" />
             </properties>
           </image>
-          <gauge id="4421" widgetName="SupraLinkBodySwipe" model="4420" action="4422">
+          <gauge id="4441" widgetName="SupraLinkBodySwipe" model="4440" action="4442">
             <properties>
               <property id="20" value="24" />
               <property id="21" value="13" />
@@ -616,7 +621,7 @@
               <property id="25" value="1" />
             </properties>
           </button>
-          <gauge id="320" widgetName="SupraLinkBodySwipe" model="4420" action="47">
+          <gauge id="320" widgetName="SupraLinkBodySwipe" model="4440" action="47">
             <properties>
               <property id="20" value="24" />
               <property id="21" value="33" />
@@ -625,7 +630,7 @@
               <property id="2" value="false" />
             </properties>
           </gauge>
-          <gauge id="321" widgetName="SupraLinkBodySwipe" model="4420" action="41">
+          <gauge id="321" widgetName="SupraLinkBodySwipe" model="4440" action="41">
             <properties>
               <property id="20" value="504" />
               <property id="21" value="221" />
@@ -634,7 +639,7 @@
               <property id="2" value="false" />
             </properties>
           </gauge>
-          <gauge id="322" widgetName="SupraLinkBodySwipe" model="4420" action="42">
+          <gauge id="322" widgetName="SupraLinkBodySwipe" model="4440" action="42">
             <properties>
               <property id="20" value="504" />
               <property id="21" value="315" />
@@ -643,7 +648,7 @@
               <property id="2" value="false" />
             </properties>
           </gauge>
-          <gauge id="323" widgetName="SupraLinkBodySwipe" model="4420" action="43">
+          <gauge id="323" widgetName="SupraLinkBodySwipe" model="4440" action="43">
             <properties>
               <property id="20" value="725" />
               <property id="21" value="33" />
@@ -652,7 +657,7 @@
               <property id="2" value="false" />
             </properties>
           </gauge>
-          <gauge id="324" widgetName="SupraLinkBodySwipe" model="4420" action="44">
+          <gauge id="324" widgetName="SupraLinkBodySwipe" model="4440" action="44">
             <properties>
               <property id="20" value="725" />
               <property id="21" value="89" />
@@ -661,7 +666,7 @@
               <property id="2" value="false" />
             </properties>
           </gauge>
-          <gauge id="325" widgetName="SupraLinkBodySwipe" model="4420" action="45">
+          <gauge id="325" widgetName="SupraLinkBodySwipe" model="4440" action="45">
             <properties>
               <property id="20" value="725" />
               <property id="21" value="145" />
@@ -670,7 +675,7 @@
               <property id="2" value="false" />
             </properties>
           </gauge>
-          <gauge id="326" widgetName="SupraLinkBodySwipe" model="4420" action="46">
+          <gauge id="326" widgetName="SupraLinkBodySwipe" model="4440" action="46">
             <properties>
               <property id="20" value="725" />
               <property id="21" value="203" />
@@ -679,7 +684,7 @@
               <property id="2" value="false" />
             </properties>
           </gauge>
-          <gauge id="360" widgetName="SupraLinkBodySwipe" model="4420" action="53">
+          <gauge id="360" widgetName="SupraLinkBodySwipe" model="4440" action="53">
             <properties>
               <property id="20" value="36" />
               <property id="21" value="201" />
@@ -689,7 +694,7 @@
               <property id="3" value="false" />
             </properties>
           </gauge>
-          <gauge id="361" widgetName="SupraLinkBodySwipe" model="4420" action="53">
+          <gauge id="361" widgetName="SupraLinkBodySwipe" model="4440" action="53">
             <properties>
               <property id="20" value="616" />
               <property id="21" value="93" />
@@ -699,7 +704,7 @@
               <property id="3" value="false" />
             </properties>
           </gauge>
-          <gauge id="362" widgetName="SupraLinkBodySwipe" model="4420" action="53">
+          <gauge id="362" widgetName="SupraLinkBodySwipe" model="4440" action="53">
             <properties>
               <property id="20" value="36" />
               <property id="21" value="20" />
@@ -709,7 +714,7 @@
               <property id="3" value="false" />
             </properties>
           </gauge>
-          <gauge id="363" widgetName="SupraLinkBodySwipe" model="4420" action="53">
+          <gauge id="363" widgetName="SupraLinkBodySwipe" model="4440" action="53">
             <properties>
               <property id="20" value="36" />
               <property id="21" value="254" />
@@ -721,11 +726,31 @@
           </gauge>
         </components>
       </hmiState>
-      <hmiState id="4391" text="Shift lights">
+      <hmiState id="4421" text="Shift lights">
+        <components>
+          <label id="4422" text="Choose when the" />
+          <label id="4423" text="shift lights flash." />
+        </components>
+      </hmiState>
+      <hmiState id="4410" parentId="100" text="Shift lights">
+        <components>
+          <checkbox id="300" action="40" model="3636" text="RPM shift lights" previewModel="4390" />
+          <checkbox id="4415" action="4413" model="4414" text="Flash for red alerts" previewModel="4430" />
+        </components>
+      </hmiState>
+      <hmiState id="4391" text="RPM shift lights">
         <components>
           <label id="4392" text="Show the RPM lights" />
           <label id="4393" text="as engine speed" />
           <label id="4394" text="nears 6,500 RPM." />
+        </components>
+      </hmiState>
+      <hmiState id="4431" text="Flash for red alerts">
+        <components>
+          <label id="4432" text="Flash for red alerts" />
+          <label id="4433" text="while active or" />
+          <label id="4434" text="until a past alert" />
+          <label id="4435" text="has been viewed." />
         </components>
       </hmiState>
       <hmiState id="4260" parentId="100" text="Tire profile">

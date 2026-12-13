@@ -57,7 +57,7 @@ def build(out, font, regular, profile_path=Path(__file__).with_name("tire_temper
     models = ET.SubElement(app,"models")
     # The J29 theme draws an extended link from the native cursor. Keep the
     # tab focusable, and let the dashboard artwork indicate the active page.
-    state = ET.SubElement(ET.SubElement(app,"hmiStates"),"hmiState",id="100",text="SupraLink",
+    state = ET.SubElement(ET.SubElement(app,"hmiStates"),"hmiState",id="100",text=app.attrib["text"],
                           disableCursorLink="true")
     # Keep the original IDs and cutoffs for migrating existing installations.
     catalog = json.loads(profile_path.read_text(encoding="utf-8"))
@@ -79,8 +79,18 @@ def build(out, font, regular, profile_path=Path(__file__).with_name("tire_temper
     (out.parent/"tire_profiles.inc").write_text("\n".join(table)+"\n",encoding="utf-8")
     opts = ET.SubElement(state,"optionComponents")
     ET.SubElement(models, "raBoolModel", id="3636")
-    shift = ET.SubElement(opts, "checkbox", id="300", action="40", model="3636", text="Shift lights")
+    ET.SubElement(actions, "hmiAction", id="4411", target="4410")
+    group = ET.SubElement(opts, "button", id="4412", action="4411", text="Shift lights")
+    add_help(app, group, 4420, ("Choose when the", "shift lights flash."))
+    menu = ET.SubElement(app.find("hmiStates"), "hmiState", id="4410", parentId="100", text="Shift lights")
+    choices = ET.SubElement(menu, "components")
+    shift = ET.SubElement(choices, "checkbox", id="300", action="40", model="3636", text="RPM shift lights")
     add_help(app, shift, 4390, ("Show the RPM lights", "as engine speed", "nears 6,500 RPM."))
+    ET.SubElement(actions, "raAction", id="4413")
+    ET.SubElement(models, "raBoolModel", id="4414")
+    alerts = ET.SubElement(choices, "checkbox", id="4415", action="4413", model="4414",
+                           text="Flash for red alerts")
+    add_help(app, alerts, 4430, ("Flash for red alerts", "while active or", "until a past alert", "has been viewed."))
     components = ET.SubElement(state,"components")
     def component(kind, cid, x,y,w,h, **attrs):
         item=ET.SubElement(components,kind,id=str(cid),**attrs)
@@ -101,7 +111,7 @@ def build(out, font, regular, profile_path=Path(__file__).with_name("tire_temper
         buf=BytesIO()
         im.save(buf,format="PNG")
         z.writestr(f"{idx}.png",buf.getvalue())
-    with ZipFile(out/"BoostDeck_ALL_Images.zip","w",ZIP_DEFLATED) as z:
+    with ZipFile(out/"SupraLink_ALL_Images.zip","w",ZIP_DEFLATED) as z:
         im=Image.new("RGBA",(W,H),BG)
         d=ImageDraw.Draw(im)
         def panel(box): d.rounded_rectangle(box,9,fill=PANEL,outline=EDGE)
@@ -214,24 +224,24 @@ def build(out, font, regular, profile_path=Path(__file__).with_name("tire_temper
         component("image",240+i,x,y,w,h,model=str(model))
     ET.SubElement(models,"raImageModel",id="150")
     component("image",280,0,0,W,H,model="150")
-    with ZipFile(out/"BoostDeck_ALL_Images.zip","a",ZIP_DEFLATED) as z:
+    with ZipFile(out/"SupraLink_ALL_Images.zip","a",ZIP_DEFLATED) as z:
         for i in range(len(TAB_ACTIONS)):
             z.write(ART/f"footer-{i}.png",f"{52000+i}.png")
     ET.SubElement(models,"raImageModel",id="151")
     component("image",281,0,400,W,46,model="151")
     # The native CID routes drags through the RHMI scene in both display modes.
-    ET.SubElement(models, "raGaugeModel", id="4420", modelType="Balance",
+    ET.SubElement(models, "raGaugeModel", id="4440", modelType="Balance",
                   min="0", max="3", value="1", increment="1")
-    ET.SubElement(actions, "raAction", id="4422")
+    ET.SubElement(actions, "raAction", id="4442")
 
     def body_target(cid, box, action):
         props = component("gauge", cid, *box, widgetName=WIDGET_NAME,
-                          model="4420", action=str(action))
+                          model="4440", action=str(action))
         ET.SubElement(props, "property", id="2", value="false")
         return props
 
-    body_target(4421, (0, 0, W, H), 4422)
-    write_widget_db(out / "BoostDeck_ALL_Widgets.zip")
+    body_target(4441, (0, 0, W, H), 4442)
+    write_widget_db(out / "SupraLink_ALL_Widgets.zip")
     for i, action in enumerate(TAB_ACTIONS):
         # Give each icon the full space halfway to its neighbors, including the
         # top and bottom of the selected tab's visible background.
@@ -266,7 +276,7 @@ def build(out, font, regular, profile_path=Path(__file__).with_name("tire_temper
     if len(components) > 60:
         raise ValueError(f"ID6 handles only 60 dashboard components, not {len(components)}")
     ET.indent(tree)
-    (out/"BoostDeck.xml").write_bytes(ET.tostring(tree.getroot(), encoding="utf-8", xml_declaration=True))
+    (out/"SupraLink.xml").write_bytes(ET.tostring(tree.getroot(), encoding="utf-8", xml_declaration=True))
     export_topics(out.parent/"topic_atlas.inc",font)
     export_atlas(out.parent/"readout_atlas.inc",font,regular)
 

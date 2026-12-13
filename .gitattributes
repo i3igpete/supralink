@@ -1,8 +1,10 @@
 * text=auto eol=lf
 *.cmd text eol=crlf
 *.zip binary
+*.qnx binary
 *.png binary
 *.so binary
 boostdeck-collector-qnx binary
+supralink-collector-qnx binary
 gaugedeck-fileops binary
 installer/payload/** -text

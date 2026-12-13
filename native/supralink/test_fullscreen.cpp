@@ -153,12 +153,13 @@ static void checkFullscreenPreference() {
     DashboardPreferences prefs;
     // A new install enables shift lights. Save failure keeps both the current
     // checkbox state and its on-disk value, including when reopened.
-    assert(prefs.shiftLights());
+    prefs.load(file);
+    assert(prefs.shiftLights() && !prefs.alertFlashEnabled());
     assert(prefs.toggle(DashboardPreferences::ShiftLights,file,temporary));
     assert(!prefs.shiftLights());
     DashboardPreferences lightsOff;
     lightsOff.load(file);
-    assert(!lightsOff.shiftLights());
+    assert(!lightsOff.shiftLights() && !lightsOff.alertFlashEnabled());
     assert(!lightsOff.toggle(DashboardPreferences::ShiftLights,file,directory));
     assert(!lightsOff.shiftLights());
     prefs.load(file);
@@ -168,6 +169,7 @@ static void checkFullscreenPreference() {
     FILE *legacy=fopen(file,"wb");
     assert(legacy && fwrite(&old,sizeof old,1,legacy)==1 && fclose(legacy)==0);
     prefs.load(file);
+    assert(prefs.alertFlashEnabled());
     assert(prefs.bits==old && prefs.shiftLights() && !prefs.fullscreen());
     assert(prefs.toggle(DashboardPreferences::Fullscreen,file,temporary));
     assert(prefs.fullscreen() && prefs.showFullscreen(true,true));
@@ -216,6 +218,16 @@ static void checkFullscreenPreference() {
     assert(prefs.toggle(DashboardPreferences::ShiftLights,file,temporary));
     allEnabled.load(file);
     assert(allEnabled.shiftLights() && allEnabled.bits==previousBits);
+    assert(allEnabled.toggle(DashboardPreferences::AlertFlashDisabled,file,temporary));
+    allEnabled.setConnection(DashboardPreferences::MostOnly);
+    assert(allEnabled.save(file,temporary));
+    prefs.load(file);
+    assert(!prefs.alertFlashEnabled() && prefs.shiftLights() && prefs.fullscreen());
+    assert(prefs.connection()==DashboardPreferences::MostOnly);
+    assert(!prefs.toggle(DashboardPreferences::AlertFlashDisabled,file,directory));
+    assert(!prefs.alertFlashEnabled());
+    assert(prefs.toggle(DashboardPreferences::AlertFlashDisabled,file,temporary));
+    assert(prefs.alertFlashEnabled() && prefs.connection()==DashboardPreferences::MostOnly);
     assert(!unlink(file) && !rmdir(directory));
 }
 
@@ -434,7 +446,15 @@ int main() {
     session=true; // A client already used by the HMI belongs to its original owner.
     rejectAttachment=true;
     assert(v.open());
-    v.present(80);
+    unsigned prepared=0;
+    auto prepare=[](void *owner) {
+        // Input should stay inset during registration, then move before the
+        // first visible frame, even if the compositor rejects the new order.
+        assert(!registrationDelayed && !dashboardOnDisplay && !inLayer);
+        ++*static_cast<unsigned*>(owner);
+    };
+    v.present(80,prepare,&prepared);
+    assert(prepared==1);
     assert(!v.active() && session && !reserved && !inLayer);
     rejectAttachment=false;
     visibleReadback=false;
@@ -444,10 +464,14 @@ int main() {
     visibleReadback=true; session=false;
     registrationDelayed=true;
     assert(v.open() && !v.visible());
-    v.present(200);
+    v.present(200,prepare,&prepared);
+    assert(prepared==1);
     assert(v.active() && !v.visible() && !inLayer);
     registrationDelayed=false;
-    v.present(260);
+    v.present(260,prepare,&prepared);
+    assert(prepared==2);
+    v.present(270,prepare,&prepared);
+    assert(prepared==2);
     assert(v.visible() && inLayer); // registration completed after first post
     busyLayer=true;
     const unsigned beforeForeignLayer=factoryOrders, beforeDetach=detachRequests;
