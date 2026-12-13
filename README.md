@@ -47,7 +47,7 @@ The five pages appear in footer order below. All show simulated telemetry. Overv
 
 ## Windows installer
 
-Download the setup EXE for your release from [GitHub Releases](https://github.com/kchan438/supralink/releases). Run setup once, then open **SupraLink Installer** from Start. Choose a dashboard release and download it before going to the car. The app uses the Microsoft Edge WebView2 Evergreen Runtime on Windows x64 and ARM64. Follow the [installation guide](windows/README.md), including the [parked compatibility check](windows/README.md#check-compatibility-before-installing), before installing on the car.
+Download the setup EXE for your release from [GitHub Releases](https://github.com/kchan438/supralink/releases). For a dashboard with swipe navigation, update the installer first. Older installers omit the required gesture widget. Run setup, then open **SupraLink Installer** from Start. Choose a dashboard release and download it before going to the car. The app uses the Microsoft Edge WebView2 Evergreen Runtime on Windows x64 and ARM64. Follow the [installation guide](windows/README.md), including the [parked compatibility check](windows/README.md#check-compatibility-before-installing), before installing on the car.
 
 ## NBTApps
 
@@ -59,7 +59,7 @@ SupraLink can also be installed from the [NBTApps](https://github.com/tom-pryor/
 - Run `bash tools/test-host.sh` on Linux with GCC, G++, Python 3 with Pillow, zlib development files and loopback access. This builds the host worker and exercises failover, recovery, tires, replay, local CDS pedals and both dashboard renderers.
 - The local native build uses Ubuntu with Clang/LLD, Python with Pillow, a host C++ compiler and zlib development files. It runs the fullscreen renderer and footer focus tests against the freshly generated atlas. Windows packaging uses Go 1.27.3 or later in the 1.27 series with the modules from `installer/go.sum` cached locally. It verifies both Windows architectures and their embedded payloads before publishing the local ZIP.
 - To compile fresh vehicle binaries with Clang/LLD, set `STAGED_ROOT` to the staged T24081I runtime, and set `IDRIVE_QNX_CLANG` and `IDRIVE_QNX_LD` to the ARM-capable Clang and LLD executables. The local recipe reads `local-inputs/libc-imports.S` and the five QNX startup objects in `local-inputs/crt/`. Run `bash tools/build-native.sh`, then `python3 tools/package-windows.py --payload build/native/SupraLink`. Framework libraries and QNX runtime inputs are local prerequisites.
-- The QNX SDP 6.5 build is also available in `native/supralink/build.sh`. Stage `SupraLink.xml` and `SupraLink_ALL_Images.zip` under the output directory's `SupraLink/` folder and set `SUPRALINK_VEHICLE_GATEWAY=installer` for a vehicle worker. The compiler takes generated headers from the output directory first and uses the checked-in headers under `assets/generated/` for the remaining artwork and profiles.
+- The QNX SDP 6.5 build is also available in `native/supralink/build.sh`. Stage `SupraLink.xml`, `SupraLink_ALL_Images.zip` and `SupraLink_ALL_Widgets.zip` under the output directory's `SupraLink/` folder and set `SUPRALINK_VEHICLE_GATEWAY=installer` for a vehicle worker. The compiler takes generated headers from the output directory first and uses the checked-in headers under `assets/generated/` for the remaining artwork and profiles.
 
 ### Packaging a numbered release
 
