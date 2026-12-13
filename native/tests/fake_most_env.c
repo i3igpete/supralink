@@ -71,6 +71,17 @@ int most_fake_bind(void)
     if (!strcmp(mode, "codes-512")) long_codes(512);
     if (!strcmp(mode, "codes-513")) long_codes(513);
     for (i = 0; i < sizeof dids / sizeof dids[0]; ++i) fake_dme_plain(dids[i].did, dids[i].b, dids[i].n);
+    if (getenv("ID6_FAKE_MOST_GROUPS")) {
+        static const uint8_t overview[] = {0x62,0x42,5,0x31,0xe5,0x48,7,0x13,0x88,0x44,0x36,0x12,0xda};
+        static const uint8_t oil[] = {0x62,0x48,7,0x13,0x88,0x44,0x36,0x12,0xda};
+        static const uint8_t rail[] = {0x62,0x56,0x58,0x13,0x87,0x56,0xc1,0x15,0x8c};
+        static const uint8_t ignition[] = {0x62,0x4a,0x49,0,0x66,0x4a,0x4a,0,0x68,
+            0x4a,0x4c,0,0x6a,0x4a,0x4d,0,0x6c,0x4a,0x4e,0,0x6e,0x4a,0x4f,0,0x70};
+        fake_dme_raw("22420548074436", overview, sizeof overview);
+        fake_dme_raw("2248074436", oil, sizeof oil);
+        fake_dme_raw("22565856C1", rail, sizeof rail);
+        fake_dme_raw("224A494A4A4A4C4A4D4A4E4A4F", ignition, sizeof ignition);
+    }
     fake_dme_raw("010C", rpm, sizeof rpm);
     fake_dme_raw("010D", kph, sizeof kph);
     for (i = 0; i < 4; ++i) {   /* 2F 01 <slot> echoes the slot */

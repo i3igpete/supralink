@@ -86,21 +86,20 @@ static inline void put(struct snapshot *s, unsigned ch, double value) {
 struct scalar { unsigned channel, target, service, id, bytes, interval; };
 /* On Oil & Cooling the cooling values take a turn every two seconds; the
  * collector stretches that further on MOST (transport_interval_scale). */
-enum { COOLING_INTERVAL_MS = 2000 };
+enum { COOLING_INTERVAL_MS = 2000, MANIFOLD_INTERVAL_MS = 33 };
 static inline unsigned page_interval(unsigned page, const struct scalar *r,int grouped) {
     unsigned ch=r->channel;
     if(page==OVERVIEW_PAGE && (ch==BOOST || ch==RPM || ch==PRESSURE)) return grouped ? 20 : 40;
     if((page==OIL_PAGE || page==G_METER_PAGE) && ch==RPM) return 20;
     if((page==OIL_PAGE || page==G_METER_PAGE) && ch==PRESSURE) return 50;
     if(page==OIL_PAGE && (COOLING_BITS & BIT(ch))) return COOLING_INTERVAL_MS;
-    if(page==INTAKE_PAGE && ch==MANIFOLD) return 33;
+    if(page==INTAKE_PAGE && ch==MANIFOLD) return MANIFOLD_INTERVAL_MS;
     if(page==IGNITION_PAGE && ch>=CYL1 && ch<=CYL6) return 20;
     if(page==IGNITION_PAGE && ch>=IGN_OUTPUT && ch<=IGN_TARGET) return 100;
     return r->interval;
 }
-/* A MOST read takes about 300 ms. Five cooling reads every two seconds would
- * hold most of that link, so there they wait four times as long and engine
- * speed and oil pressure keep about half of the link. */
+/* Slow MOST routes need extra space between secondary reads. ReadingHold
+ * also uses this conservative schedule until it can measure the actual gaps. */
 static inline unsigned transport_interval_scale(unsigned page,unsigned ch,int on_most) {
     if(on_most && page==INTAKE_PAGE) {
         if(ch==RAIL_ACTUAL || ch==RAIL_TARGET) return 1;

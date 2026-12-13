@@ -54,6 +54,43 @@ def pump_rows(packet):
             for i in range(6)]
 
 
+def grouped_most_replay(executable):
+    env = dict(os.environ, ID6_FAKE_MOST="up", ID6_FAKE_MOST_GROUPS="1", ID6_FAKE_MOST_DELAY_MS="10")
+    with subprocess.Popen([executable, "--transport", "most"], stdin=subprocess.PIPE,
+                          stdout=subprocess.PIPE, bufsize=0, env=env) as child:
+        try:
+            for page, mask in enumerate((FAST, FAST & ~1, 3 << 39, 63 << 25, FAST & ~1)):
+                child.stdin.write(bytes([page]))
+                frames = packets(child.stdout, timeout=5)
+                start = None
+                grouped, slow = [], []
+                # Also check the old 8 s coolant and 3 s fuel-flow throttles.
+                check = {1: 8, 2: 42}.get(page)
+                for packet in frames:
+                    flags, current = struct.unpack_from("<II", packet, 16)
+                    if page != current or not flags & (1 << 8):
+                        continue
+                    t, valid, *_ = FRAME.unpack(packet)
+                    updated, *_ = EXCHANGE.unpack_from(packet, EXCHANGE_OFFSET)
+                    if start is None:
+                        start = t
+                    if valid & updated & mask == mask:
+                        grouped.append(t)
+                    if check and valid & updated & (1 << check):
+                        slow.append(t)
+                    if len(grouped) >= 3 and (not check or len(slow) >= 2):
+                        break
+                    assert t-start < 3600, (page, grouped, slow)
+                gaps = sorted(b-a for a, b in zip(grouped, grouped[1:]))
+                assert gaps[len(gaps)//2] < (350 if page == 2 else 65), (page, gaps)
+                if check:
+                    assert slow[1]-slow[0] < (2600 if page == 1 else 1500), (page, slow)
+        finally:
+            child.terminate()
+            child.wait(timeout=4)
+    print("PASS: all five MOST pages publish grouped DME readings and fast links use ENET targets")
+
+
 def intake_fuel_most_replay(executable):
     fuel_bits = sum(1 << ch for ch in range(38, 43))
     env = dict(os.environ, ID6_FAKE_MOST="up", ID6_FAKE_MOST_DELAY_MS="30")
@@ -447,6 +484,7 @@ if __name__=="__main__":
     p=argparse.ArgumentParser(); p.add_argument("worker")
     p.add_argument("--supra-tree",type=Path)
     args=p.parse_args()
+    grouped_most_replay(args.worker)
     intake_fuel_most_replay(args.worker)
     cooling_replay(args.worker)
     cooling_most_replay(args.worker)

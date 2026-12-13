@@ -220,6 +220,9 @@ static int collect(struct diag_link *link,int parent,struct page_subscription *s
     }
     for(unsigned i=0;i<COUNT(sample.pump_test);++i)
         sample.pump_test[i].status=subscription->pump_failure[i];
+    /* Measure completed tunnel exchanges, excluding idle time. A slow route
+     * needs room for the other channels between manifold pressure reads. */
+    uint64_t most_cost=0;
     unsigned confirmed_groups=0;
     unsigned slow_groups=0,costly_pages=0;
     struct ignition_sweep ignition={0};
@@ -289,16 +292,16 @@ static int collect(struct diag_link *link,int parent,struct page_subscription *s
         int selected=-1;
         const uint64_t wanted=page_channels(sample.page);
         unsigned page_bit=1u<<sample.page;
-        uint64_t group=on_most || ((*disabled_groups | costly_pages) & page_bit) ? 0 : fast_group(sample.page);
+        uint64_t group=((*disabled_groups | costly_pages) & page_bit) ? 0 : fast_group(sample.page);
         /* Get the first readings on screen before an unknown group can time out. */
         int grouped=group && ((confirmed_groups & page_bit) || (primed & group)==group);
         /* Once a due boost or shift-light RPM read has missed two turns, it
          * gets the next slot. The third slot remains available to other gauges. */
         uint64_t reserved=(sample.page==0 && !grouped) ?
             (BIT(BOOST)|BIT(RPM)) & ~(previous_read|penultimate_read) : 0;
-        // Keep the existing intake response budget when the fuel reads share
-        // ENET. MOST has a slower schedule and needs turns for every channel.
-        if(sample.page==INTAKE_PAGE && !on_most && !(previous_read & BIT(MANIFOLD)))
+        /* Reserve alternate turns only if MOST can fit two in the 33 ms
+         * manifold period. Otherwise let overdue gauges compete by age. */
+        if(sample.page==INTAKE_PAGE && most_cost<=MANIFOLD_INTERVAL_MS/2 && !(previous_read & BIT(MANIFOLD)))
             reserved|=BIT(MANIFOLD);
         int reserved_selected=0;
         int read_wheels=!on_most && sample.page==0;
@@ -326,12 +329,16 @@ static int collect(struct diag_link *link,int parent,struct page_subscription *s
             if(sample.page==IGNITION_PAGE && !grouped && r->channel!=next_cylinder &&
                (next_cylinder!=CYL1 || r->channel<=CYL6)) continue;
             unsigned interval=page_interval(sample.page,r,grouped)*
-                              transport_interval_scale(sample.page,r->channel,on_most);
+                              transport_interval_scale(sample.page,r->channel,on_most && most_cost>MANIFOLD_INTERVAL_MS);
             if(interval<fastest) fastest=interval;
             uint64_t due=last[i]?last[i]+interval:started;
             if(due<earliest) earliest=due;
             if(now<due) continue;
             unsigned priority=interval<r->interval ? 75 : 0;
+            /* Keep a due rail pair ahead of the faster manifold poll on a
+             * busy MOST link. Overdue temperatures still age into a turn. */
+            if(on_most && sample.page==INTAKE_PAGE &&
+               (r->channel==RAIL_ACTUAL || r->channel==RAIL_TARGET)) priority=r->interval/2;
             /* When the DME requires separate reads, protect boost and the shift
              * lights first. Overdue slow gauges still earn turns as they age. */
             if(sample.page==0 && !grouped) {
@@ -521,7 +528,7 @@ static int collect(struct diag_link *link,int parent,struct page_subscription *s
                     if(!single_cost[ch]) measured=0;
                 }
                 uint64_t group_only_values=sample.valid & group_reads & ~single_values;
-                int lost_reading=sample.page==IGNITION_PAGE &&
+                int lost_reading=(sample.page==IGNITION_PAGE || (on_most && sample.page!=INTAKE_PAGE)) &&
                                  (single_values & group & ~sample.valid);
                 int costly=measured && elapsed>=40 && 10*elapsed>=9*separate;
                 if(!group_only_values && (costly || lost_reading)) {
@@ -547,7 +554,7 @@ static int collect(struct diag_link *link,int parent,struct page_subscription *s
                     sample.valid &= ~BIT(TURBO_PUMP_CURRENT);
                     if(scalar_value(channels+current,data,n,&v)) put(&sample,TURBO_PUMP_CURRENT,v);
                 }
-                if(!on_most && (read_channels & (fast_group(0)|fast_group(INTAKE_PAGE)|fast_group(IGNITION_PAGE)))) {
+                if(read_channels & (fast_group(0)|fast_group(INTAKE_PAGE)|fast_group(IGNITION_PAGE))) {
                     /* A negative reply still took a slot. Keep value coverage
                      * separate so timing never removes a grouped-only gauge. */
                     uint64_t elapsed=bd_mono_ms()-now;
@@ -572,6 +579,10 @@ static int collect(struct diag_link *link,int parent,struct page_subscription *s
         penultimate_read=previous_read;
         previous_read=read_channels;
         sample.time=bd_mono_ms();
+        if(on_most) {
+            const uint64_t elapsed=sample.time-now;
+            most_cost=most_cost ? (3*most_cost+elapsed+2)/4 : elapsed;
+        }
         sample.updated=read_channels;
         for(unsigned i=0;i<COUNT(channels);++i) {
             unsigned ttl=channels[i].interval*3;
@@ -661,7 +672,8 @@ int main(int argc,char **argv) {
 #endif
 #endif
     struct page_subscription subscription={0};
-    unsigned link_generation=0,disabled_groups=0;
+    /* A MOST tunnel may reject a request the ENET gateway accepts. */
+    unsigned link_generation=0,disabled_groups[2]={0};
     struct most_probe probe={0};
     probe.usable=pthread_mutex_init(&probe.lock,NULL)==0;
     uint64_t chassis_retry_at=0;
@@ -677,7 +689,7 @@ int main(int argc,char **argv) {
         if(diag_link_up(&link)) {
             if(link.on_most && link.cfg.transport==DIAG_PREFER_MOST) fputs("transport: MOST\n",stderr);
             trace_event("SupraLink telemetry connected\n");
-            int result=collect(&link,parent,&subscription,++link_generation,&disabled_groups,
+            int result=collect(&link,parent,&subscription,++link_generation,&disabled_groups[diag_link_on_most(&link)!=0],
                                &probe,&chassis_retry_at);
             int switched=finish_probe(&probe,&link);
             if(result==COLLECT_STOP) break;
