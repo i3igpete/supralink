@@ -4,7 +4,11 @@ Installs the five-page SupraLink dashboard on any NBT Evo iDrive 6 software with
 
 ## Prepare for an offline installation
 
-Run **SupraLink-Setup-Windows.exe** once on Windows x64 or ARM64. Setup adds **SupraLink Installer** to your Start menu. If the app asks for WebView2, install the [Microsoft Edge WebView2 Evergreen Runtime](https://developer.microsoft.com/microsoft-edge/webview2/), then reopen the app.
+Run the **SupraLink setup EXE for your release** (for example, `SupraLink-v0.1.0-beta.6-Setup-Windows.exe`) once on Windows x64 or ARM64. Setup adds **SupraLink Installer** to your Start menu. If the app asks for WebView2, install the [Microsoft Edge WebView2 Evergreen Runtime](https://developer.microsoft.com/microsoft-edge/webview2/), then reopen the app.
+
+For the portable installer, extract the entire ZIP and double-click **Open SupraLink Installer.cmd** in its release-numbered folder. If you are upgrading from beta.5 or earlier, either run the new setup once or switch to the new portable launcher. Both recognize release-numbered ZIPs.
+
+**Upgrading to swipe navigation** — Use the matching setup or portable installer before selecting the new dashboard. Older installers copy only five files and omit the gesture widget. The updated installer can recover the widget from a saved release ZIP. If that ZIP is missing, download the release again.
 
 While the laptop has internet access, choose **Refresh releases**, select a version, then **Download for offline use**. Public releases download without a GitHub account or token. This saves the selected dashboard ZIP (or the original Windows installer ZIP for an older release), verifies its GitHub SHA-256 digest, and prepares its dashboard files. Expand **Saved release file** for the path.
 
@@ -44,7 +48,7 @@ Rotate the controller to select a field and press to edit. Turn it to adjust by 
 
 The simulated transport tests exercised fallback and recovery. Vehicle behavior on T24081I still needs a parked check.
 
-Check **Options → SupraLink on full screen**. Uncheck it or press iDrive **Back** to return to the standard dashboard. Both views share the selected page, preferences and diagnostic worker. Full-screen display and controller behavior on T24081I require a parked hardware check.
+Check **Options → SupraLink on full screen**. Uncheck it to return to the standard dashboard. In either mode, swipe left or right across the gauges to move one page, or tap a footer icon to jump directly to a page. From the dashboard, iDrive **Back** returns to My Vehicle. Both views share the selected page, preferences and diagnostic worker. Full-screen display and controller behavior on T24081I require a parked hardware check.
 
 ## Recording firmware validation
 

@@ -9,6 +9,7 @@ enum { FACTORY_TTL_MS=3500, DIAGNOSTIC_TTL_MS=1800 };
 /* The low four bits of snapshot.recent_tires are DSC change-counter flags.
  * Keep the pipe ABI compatible with tire-profile collectors and replays. */
 #define SNAPSHOT_DME_MOST (1u << 8)
+#define SNAPSHOT_MOST_FAST (1u << 9)  /* nominal page intervals, without slow-link scaling */
 
 struct factory_tires {
     uint64_t status_at, units_at, read_at[2];

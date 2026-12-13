@@ -2,6 +2,7 @@
 #include "dashboard.h"
 #include "factory_tires.h"
 #include "cds_pedals.h"
+#include "cds_fuel.h"
 #include "full_load.h"
 #include "cds_acceleration.h"
 #include "g_meter.h"
@@ -106,6 +107,7 @@ class SupraLink: public bmw::PluginApp {
     DashboardPreferences preferences;
     unsigned generation, images[FooterImage+1];
     CdsPedals pedals;
+    CdsFuel fuel;
     CdsAcceleration acceleration;
     gm::Model meter;
     uint64_t meterSince;
@@ -154,8 +156,7 @@ class SupraLink: public bmw::PluginApp {
         topics.force=true;
         topics.hasFrame=false;
     }
-    void syncFullscreenMode() {
-        const bool active=fullscreen.visible();
+    void setTouchBounds(bool active) {
         const bool six=topics.tabs>topics::Screen::FOOTER_TABS;
         const unsigned layout=(active?1u:0u)|(six?2u:0u);
         if(dashboardVisible && dashboardFocused && footerLayout!=layout) {
@@ -166,16 +167,24 @@ class SupraLink: public bmw::PluginApp {
                 // With Head unit stats the footer holds six centred tabs.
                 for(unsigned k=0;six && k<sizeof expanded::statsFooterBounds/sizeof *expanded::statsFooterBounds;++k)
                     if(expanded::statsFooterBounds[k].id==button->id) button=&expanded::statsFooterBounds[k];
-                const unsigned* bounds=active?button->fullscreen:button->standard;
+                const int* bounds=active?button->fullscreen:button->standard;
                 for(unsigned j=0;j<sizeof expanded::boundsProperties/sizeof *expanded::boundsProperties;++j) {
                     bmw::Parcel value;
-                    value.writeUInt32(bounds[j]);
+                    value.writeInt32(bounds[j]);
                     setProperty(button->id,expanded::boundsProperties[j],value);
                 }
             }
             setProperty(350u+hustats::STATS_PAGE,3,bmw::Parcel(six));
             footerLayout=layout;
         }
+    }
+    static void prepareFullscreen(void *owner) {
+        static_cast<SupraLink*>(owner)->setTouchBounds(true);
+    }
+    void syncFullscreenMode() {
+        const bool active=fullscreen.visible();
+        // Also restore the inset targets if the compositor rejected the handoff.
+        setTouchBounds(active);
         if(fullscreenVisible==active) return;
         fullscreenVisible=active;
         invalidateFrame();
@@ -293,7 +302,7 @@ class SupraLink: public bmw::PluginApp {
         return true;
     }
     static const char* pageName(int page) {
-        static const char* const names[]={"Home","Oil & Cooling","Intake","Cylinders","G Meter"};
+        static const char* const names[]={"Home","Oil & Cooling","Intake & Fuel","Cylinders","G Meter"};
         return page>=0 && page<=LAST_PAGE ? names[page] : "";
     }
     // A fresh start of the page: no figures until the sampler has some.
@@ -315,7 +324,7 @@ class SupraLink: public bmw::PluginApp {
         c.baseline=hmiBaseline.measuredPage>=0;
         c.baselineTenths=hmiBaseline.tenths;
         c.baselinePage=pageName(hmiBaseline.measuredPage);
-        hustats::build(statsSample,c,statsView);
+        hustats::build(statsSample,c,statsView,&primary.enet);
         statsBuiltAt=now;
     }
     // Run the sampler while Head unit stats is on screen. On the other pages
@@ -544,6 +553,12 @@ class SupraLink: public bmw::PluginApp {
         image(FooterImage,topics.footerImage());
         select_tire_source(&data,&primary,&factory,now);
         topics.staleChannels=hold.display(data,now);
+        topics.railDifference.ok=hold.railDifference(data,topics.staleChannels,now,topics.railDifference.value);
+        if(topics.page==INTAKE_PAGE) {
+            const double litres=fuel.litres(now);
+            topics.tankLitres=topics::Reading(litres,litres>=0);
+        }
+        topics.boostPeakPsi=peak.value;
         topics.bar=barUnit();
         if(valid(BOOST)) {
             snprintf(s,sizeof s,barUnit()?"%.2f":"%.1f",pressure(data.value[BOOST]));
@@ -637,7 +652,7 @@ class SupraLink: public bmw::PluginApp {
         sendLoad(now);
         drawFrame(now);
         const bool wasFullscreen=fullscreenVisible;
-        fullscreen.present(now);
+        fullscreen.present(now,prepareFullscreen,this);
         syncFullscreenMode();
         if(wasFullscreen && !fullscreenVisible) drawFrame(now);
     }
@@ -690,7 +705,7 @@ public:
               const bmw::Bundle& cfg,const bmw::Bundle& res)
        : PluginApp(d,n,a,b,v,cfg,res),child(-1),input(-1),watcher(0),streamGeneration(0),watching(false),sentPage(0),sentGeneration(0),load(),sentFullLoad(false),newGVisit(false),tireSettings(),focusedTireField(tires::NoField),tireState(0),used(0),pending(),primary(),
          tireChild(-1),tireInput(-1),tireUsed(0),tireRetry(0),tireCompleteAt(0),tirePending(),factory(),visible(false),preferences(),
-         generation(0),images(),pedals(),acceleration(accelerationChanged,this),meterSince(0),cdsFault(0),retry(0),peak(),data(),boostArcNeedsPublish(true),dashboardVisible(false),pageFramePending(false),hideAt(0),dashboardFocused(false),dashboardFocusKnown(false),fullscreenVisible(false),footerLayout(0),returnToOptions(false),
+         generation(0),images(),pedals(),fuel(milliseconds),acceleration(accelerationChanged,this),meterSince(0),cdsFault(0),retry(0),peak(),data(),boostArcNeedsPublish(true),dashboardVisible(false),pageFramePending(false),hideAt(0),dashboardFocused(false),dashboardFocusKnown(false),fullscreenVisible(false),footerLayout(0),returnToOptions(false),
          statsSample(),statsView(),statsSerial(0),statsOpenSerial(0),statsBuiltAt(0),statsOpen(false),previous_text(),previous_band() {
         control[0]=control[1]=-1; topics.watch=&watch; topics.stats=&statsView;
         focusedLimit=warnings::NoField;
@@ -698,7 +713,7 @@ public:
     }
     ~SupraLink() { onFinalize(); }
     bool onFinalize() {
-        pedals.disconnect(*this); acceleration.disconnect(*this);
+        pedals.disconnect(*this); fuel.disconnect(*this); acceleration.disconnect(*this);
         // A request already on the wire finishes on its own; only its result is dropped.
         pageFramePending=false; fullscreen.close(); dashboardVisible=false; dashboardFocused=false; dashboardFocusKnown=false; hideAt=0;
         returnToOptions=false;
@@ -772,6 +787,7 @@ public:
         uint64_t now=milliseconds();
         if(dashboardVisible) {
             hideAt=0;
+            if(topics.page==INTAKE_PAGE) fuel.connect(*this,now);
             if(!wasShown && topics.page==G_METER_PAGE) {
                 meterSince=now; newGVisit=true; acceleration.connect(*this,now);
             }
@@ -787,6 +803,7 @@ public:
         } else {
             hold.clear();
             primary.valid=0;
+            if(wasShown && topics.page==INTAKE_PAGE) fuel.disconnect(*this);
             if(wasShown && topics.page==G_METER_PAGE) {
                 acceleration.disconnect(*this); meter.interrupt();
             }
@@ -813,8 +830,10 @@ public:
         if(topics.page==G_METER_PAGE) {
             acceleration.disconnect(*this); meter.interrupt();
         }
+        if(previous==INTAKE_PAGE) fuel.disconnect(*this);
         topics.select(page,now);
         if(page==hustats::STATS_PAGE) openStats(now);
+        if(page==INTAKE_PAGE && dashboardVisible) fuel.connect(*this,now);
         newGVisit=page==G_METER_PAGE;
         if(newGVisit && dashboardVisible) {
             meterSince=now; acceleration.connect(*this,now);
@@ -833,6 +852,20 @@ public:
             if(previous==owner || page==owner) setProperty(360+i,3,bmw::Parcel(page==owner));
         }
         trace_event("SupraLink page changed\n");
+    }
+    template<unsigned TapAction> bool bodyGesture(const bmw::Parcel& p) {
+        int gesture;
+        if(!p.readInt32(gesture)) return false;
+        if(!footerFocus.enabled()) return true;
+        // The native widget commits exactly one value on release.
+        if(gesture==1) return TapAction==0 || action<TapAction>(p);
+        const int page=swipe_page(topics.page,gesture,topics.tabs);
+        if(page!=topics.page) {
+            footerFocus.takeFocus();
+            select(page);
+            focusPage();
+        }
+        return true;
     }
     template<unsigned Page> bool focus(const bmw::Parcel& p) {
         if(int(Page)>=topics.tabs) return true;  // a tab the list does not hold
@@ -1236,6 +1269,8 @@ public:
         addHandlerWithMap(100,1,focusHandler);
         typedef bmw::Delegate<bool,const bmw::Parcel&> Handler;
         Handler h; h.m_obj=this;
+        h.m_exec=&Handler::execImpl<SupraLink,&SupraLink::bodyGesture<0> >;
+        addHandler(4492,h);
         h.m_exec=&Handler::execImpl<SupraLink,&SupraLink::toggleShiftLights<DashboardPreferences::ShiftLights> >;
         addHandler(40,h);
         h.m_exec=&Handler::execImpl<SupraLink,&SupraLink::toggleShiftLights<DashboardPreferences::AlertFlashDisabled> >;
@@ -1245,8 +1280,10 @@ public:
         h.m_exec=&Handler::execImpl<SupraLink,&SupraLink::visibility>;
         addHandler(100,11,h);
 #define REGISTER(bit) h.m_exec=&Handler::execImpl<SupraLink,&SupraLink::action<bit> >; addHandler(40+bit,h)
-        REGISTER(1); REGISTER(2); REGISTER(3); REGISTER(4); REGISTER(5); REGISTER(6); REGISTER(7);
-        REGISTER(8); REGISTER(9); REGISTER(10); REGISTER(11); REGISTER(12); REGISTER(13); REGISTER(14);
+#define BODY(bit) h.m_exec=&Handler::execImpl<SupraLink,&SupraLink::bodyGesture<bit> >; addHandler(40+bit,h)
+        BODY(1); BODY(2); BODY(3); BODY(4); BODY(5); BODY(6); BODY(7); BODY(13);
+#undef BODY
+        REGISTER(8); REGISTER(9); REGISTER(10); REGISTER(11); REGISTER(12); REGISTER(14);
         REGISTER(15); REGISTER(16); REGISTER(17);
 #undef REGISTER
         h.m_exec=&Handler::execImpl<SupraLink,&SupraLink::connectionMenuShown>;
@@ -1359,11 +1396,12 @@ public:
             pedals.disconnect(*this); stopChild(); stopTires();
         }
         if(__atomic_exchange_n(&cdsFault,0,__ATOMIC_ACQ_REL)) {
-            pedals.disconnect(*this); acceleration.disconnect(*this);
+            pedals.disconnect(*this); fuel.disconnect(*this); acceleration.disconnect(*this);
             if(dashboardVisible && topics.page==G_METER_PAGE) meter.acceleration(now,false,0,false,0);
         }
         if(visible) {
             pedals.connect(*this,now);
+            if(dashboardVisible && topics.page==INTAKE_PAGE) fuel.connect(*this,now);
             if(dashboardVisible && topics.page==G_METER_PAGE) acceleration.connect(*this,now);
             start(now);
         }
@@ -1392,13 +1430,6 @@ public:
             }
         }
         if(visible) {
-            if(!ready && fullscreen.active()) {
-                int page=fullscreen.swipePage(topics.page,hustats::lastPage(hustats::shown()));
-                if(page!=topics.page) {
-                    select(page);
-                    focusPage();
-                }
-            }
             if(!ready) {
                 serviceTires(now);
                 // Sample callbacks only ingest data. Keep paint pacing on the
@@ -1417,5 +1448,6 @@ extern "C" {
 extern const char supraLinkSnapshotABI[] = SUPRALINK_SNAPSHOT_ABI;
 extern const char supraLinkShiftLightsVersion[] = "SupraLink independent shift lights v2";
 extern const char supraLinkBoostArcVersion[] = "SupraLink live boost arc v1";
+extern const char supraLinkGestureVersion[] = "SupraLink native CID gestures v1";
 PluginAppInfo pluginAppInfo={1,"SupraLink","owner-development",1,create_app<SupraLink>,destroy_app};
 }

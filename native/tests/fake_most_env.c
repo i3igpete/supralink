@@ -38,7 +38,9 @@ int most_fake_bind(void)
     static const struct { uint16_t did; uint8_t n, b[2]; } dids[] = {
         {0x4201,2,{0x63,0xca}}, {0x4205,2,{0x31,0xe5}}, {0x5889,2,{0x10,0x4e}}, {0x4a49,2,{0x00,0x4e}},
         {0x580f,1,{0x82,0}}, {0x56d7,2,{0x11,0x69}}, {0x586f,2,{0x09,0xc1}}, {0x4300,2,{0x0b,0xf8}},
-        {0x4650,1,{0xb4,0}}, {0x4807,2,{0x13,0x88}}
+        {0x4650,1,{0xb4,0}}, {0x4807,2,{0x13,0x88}},
+        {0x59d4,2,{0x34,0xcb}}, {0x5658,2,{0x13,0x87}}, {0x56c1,2,{0x15,0x8c}},
+        {0x4ad5,1,{0x80,0}}, {0x4521,2,{0,0x7b}}
     };
     static const uint8_t rpm[] = {0x41,0x0C,0x1A,0xF8}, kph[] = {0x41,0x0D,0x3C}, cleared[] = {0x54};
     static const uint8_t codes[] = {0x59,0x02,0xFF,0x12,0x34,0x56,0x2F,0x0A,0xBC,0xDE,0x08};
@@ -69,6 +71,22 @@ int most_fake_bind(void)
     if (!strcmp(mode, "codes-512")) long_codes(512);
     if (!strcmp(mode, "codes-513")) long_codes(513);
     for (i = 0; i < sizeof dids / sizeof dids[0]; ++i) fake_dme_plain(dids[i].did, dids[i].b, dids[i].n);
+    if (getenv("ID6_FAKE_MOST_GROUPS")) {
+        static const uint8_t overview[] = {0x62,0x42,5,0x31,0xe5,0x48,7,0x13,0x88,0x44,0x36,0x12,0xda};
+        static const uint8_t oil[] = {0x62,0x48,7,0x13,0x88,0x44,0x36,0x12,0xda};
+        static const uint8_t rail[] = {0x62,0x56,0x58,0x13,0x87,0x56,0xc1,0x15,0x8c};
+        static const uint8_t ignition[] = {0x62,0x4a,0x49,0,0x66,0x4a,0x4a,0,0x68,
+            0x4a,0x4c,0,0x6a,0x4a,0x4d,0,0x6c,0x4a,0x4e,0,0x6e,0x4a,0x4f,0,0x70};
+        if (!strcmp(getenv("ID6_FAKE_MOST_GROUPS"), "busy"))
+            fake_dme_refuse("22420548074436", 0x21, 1);
+        fake_dme_raw("22420548074436", overview, sizeof overview);
+        fake_dme_raw("2248074436", oil, sizeof oil);
+        fake_dme_raw("22565856C1", rail, sizeof rail);
+        fake_dme_raw("224A494A4A4A4C4A4D4A4E4A4F", ignition, sizeof ignition);
+        /* Cylinder 1 already has a single reply. Offer both paths for 2-6. */
+        for (i = 5; i < sizeof ignition; i += 4)
+            fake_dme_plain((ignition[i] << 8) | ignition[i+1], ignition+i+2, 2);
+    }
     fake_dme_raw("010C", rpm, sizeof rpm);
     fake_dme_raw("010D", kph, sizeof kph);
     for (i = 0; i < 4; ++i) {   /* 2F 01 <slot> echoes the slot */

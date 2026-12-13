@@ -61,12 +61,12 @@ enum Field { CPU=1, MEMORY_FREE=2, MEMORY_TOTAL=4, UPTIME=8, DISK=16, VOLUME=32,
 struct Address { char name[NAME]; unsigned char ip[4]; unsigned prefix, flags; };
 enum { IFF_UP=1, IFF_RUNNING=0x40 };
 // CPU in tenths of a percent of all online cores; bytes of address space.
-struct Usage { bool running, cpu, space; unsigned cpuTenths; uint64_t bytes; };
+struct Usage { bool running, cpu, space, cpuUnavailable; unsigned cpuTenths; uint64_t bytes; };
 struct Sample {
-    unsigned serial;          // counts published samples
     uint64_t time;            // monotonic ms
     unsigned valid;           // Field bits
     unsigned cpuTenths;       // CPU busy
+    bool cpuUnavailable;
     uint64_t memoryTotal, memoryFree, uptime;
     uint64_t diskTotal, diskAvailable;
     char volume[40], volumeType[NAME];
@@ -78,6 +78,68 @@ struct Sample {
     char enet[16];
     bool enetConfigured;
     Usage usage[WORKERS];
+};
+
+struct CpuWindow {
+    int seen;
+    uint64_t previous;
+    void observe(Usage& u,int id,bool readable,uint64_t cpu,uint64_t elapsed,unsigned cpus) {
+        u.running=id>0;
+        u.cpuUnavailable=!readable;
+        u.cpu=false;
+        if(!u.running || !readable) { seen=0; return; }
+        if(seen==id && elapsed && cpus && cpu>=previous) {
+            u.cpu=true;
+            u.cpuTenths=unsigned((cpu-previous)*1000/(elapsed*cpus));
+        }
+        seen=id; previous=cpu;
+    }
+};
+
+inline void measureIdle(Sample& n,uint64_t& previous,uint64_t elapsed,unsigned cpus,
+                        bool (*readIdle)(unsigned,uint64_t&)) {
+    n.valid&=~CPU;
+    n.cpuUnavailable=false;
+    uint64_t idle=0;
+    for(unsigned c=1;c<=cpus;++c) {
+        uint64_t one;
+        if(!readIdle(c,one)) {
+            n.cpuUnavailable=true;
+            previous=0;
+            return;
+        }
+        idle+=one;
+    }
+    if(cpus && elapsed && previous && idle>=previous) {
+        const uint64_t span=elapsed*cpus, quiet=idle-previous;
+        n.cpuTenths=quiet>=span?0:unsigned((span-quiet)*1000/span);
+        n.valid|=CPU;
+    }
+    previous=idle;
+}
+
+// Neither side waits for a copy in progress. The HMI retries next poll and
+// retains its last complete sample. The serial is separate so opening the
+// page can read it without touching the buffer during a write.
+struct SampleExchange {
+    unsigned busy, published;
+    Sample sample;
+    bool tryLock() { return __atomic_exchange_n(&busy,1u,__ATOMIC_ACQUIRE)==0; }
+    void unlock() { __atomic_store_n(&busy,0u,__ATOMIC_RELEASE); }
+    unsigned serial() const { return __atomic_load_n(&published,__ATOMIC_ACQUIRE); }
+    void publish(const Sample& next) {
+        if(!tryLock()) return;
+        memcpy(&sample,&next,sizeof sample);
+        __atomic_store_n(&published,serial()+1,__ATOMIC_RELEASE);
+        unlock();
+    }
+    bool latest(Sample& out,unsigned& last) {
+        if(serial()==last || !tryLock()) return false;
+        memcpy(&out,&sample,sizeof out);
+        last=serial();
+        unlock();
+        return true;
+    }
 };
 
 // The HMI's CPU use on another dashboard page, for the page's estimate of the
@@ -166,7 +228,7 @@ inline unsigned prefixLength(const unsigned char* mask) {
 inline void collectAddresses(const InterfaceAddress* list,Sample& s) {
     s.addressCount=s.moreAddresses=0;
     for(const InterfaceAddress* a=list;a;a=a->next) {
-        if(!a->addr || !a->name || a->addr[1]!=FAMILY_INET || a->addr[0]<8 || a->addr[4]==127) continue;
+        if(!a->addr || !a->name || a->addr[0]<8 || a->addr[1]!=FAMILY_INET || a->addr[4]==127) continue;
         if(s.addressCount==ADDRESSES) { ++s.moreAddresses; continue; }
         Address& out=s.addresses[s.addressCount++];
         copyName(out.name,sizeof out.name,a->name,NAME);
@@ -195,16 +257,18 @@ inline bool defaultRoute(const unsigned char* dump,unsigned size,Route& route) {
         if(m[2]!=RT_VERSION || (flags&(RTF_UP|RTF_GATEWAY|RTF_HOST))!=(RTF_UP|RTF_GATEWAY)) continue;
         const unsigned char *dst=0,*gateway=0,*mask=0,*link=0;
         unsigned offset=RT_HEADER;
-        for(unsigned bit=1;bit<=128 && offset<length;bit<<=1) {
+        for(unsigned bit=1;bit<=128;bit<<=1) {
             if(!(present&bit)) continue;
+            if(offset>=length) return false;
             const unsigned char* sa=m+offset;
             const unsigned saLength=sa[0];
-            if(offset+(saLength?saLength:1)>length) break;
+            const unsigned stride=saLength?((saLength+3)&~3u):4;
+            if(stride>length-offset) return false;
             if(bit==RTA_DST) dst=sa;
             if(bit==RTA_GATEWAY) gateway=sa;
             if(bit==RTA_NETMASK) mask=sa;
             if(bit==RTA_IFP) link=sa;
-            offset+=saLength?((saLength+3)&~3u):4;
+            offset+=stride;
         }
         if(!dst || dst[0]<8 || dst[1]!=FAMILY_INET || u32(dst+4)) continue;
         if(mask && prefixLength(mask)) continue;
@@ -213,7 +277,7 @@ inline bool defaultRoute(const unsigned char* dump,unsigned size,Route& route) {
         route.index=u16(m+4);
         route.interfaceName[0]=0;
         // sockaddr_dl: length, family, index, type, name length, then the name.
-        if(link && link[1]==FAMILY_LINK && link[0]>=8 && 8u+link[5]<=link[0])
+        if(link && link[0]>=8 && link[1]==FAMILY_LINK && 8u+link[5]<=link[0])
             copyName(route.interfaceName,NAME,reinterpret_cast<const char*>(link+8),link[5]);
         return true;
     }
@@ -278,7 +342,7 @@ enum { NO_BAR=255 };
 struct View {
     char status[40];
     char cpu[16], memory[40], uptime[32];
-    char disk[40], volume[48], gpu[16];
+    char disk[40], volume[40+NAME+1], gpu[16];
     char cpuShare[WORKERS][16], space[WORKERS][16];
     char impact[40];
     char interfaces[2][72], route[48], enet[48], link[48];
@@ -301,7 +365,7 @@ inline unsigned char bar(uint64_t part,uint64_t whole) {
     if(!whole || part>whole) return whole?200:NO_BAR;
     return (unsigned char)((part*200+whole/2)/whole);
 }
-inline void build(const Sample& s,const Context& c,View& v) {
+inline void build(const Sample& s,const Context& c,View& v,const enet_target* connected=0) {
     memset(&v,0,sizeof v);
     v.cpuBar=v.memoryBar=v.diskBar=NO_BAR;
     const char* none="--";
@@ -313,7 +377,7 @@ inline void build(const Sample& s,const Context& c,View& v) {
         percent(v.cpu,sizeof v.cpu,s.cpuTenths);
         v.cpuBar=(unsigned char)(s.cpuTenths>1000?200:s.cpuTenths/5);
         v.cpuBand=s.cpuTenths>=900?3:1;
-    } else snprintf(v.cpu,sizeof v.cpu,"%s",ok?"Measuring":none);
+    } else snprintf(v.cpu,sizeof v.cpu,"%s",!ok?none:s.cpuUnavailable?"Unavailable":"Measuring");
     if(ok && (s.valid&MEMORY_FREE) && (s.valid&MEMORY_TOTAL) && s.memoryTotal>=s.memoryFree) {
         char used[16],total[16];
         bytes(used,sizeof used,s.memoryTotal-s.memoryFree); bytes(total,sizeof total,s.memoryTotal);
@@ -345,7 +409,7 @@ inline void build(const Sample& s,const Context& c,View& v) {
         if(!ok) { snprintf(v.cpuShare[w],sizeof v.cpuShare[w],"%s",none); continue; }
         if(!u.running) { snprintf(v.cpuShare[w],sizeof v.cpuShare[w],"Not running"); continue; }
         if(u.cpu) percent(v.cpuShare[w],sizeof v.cpuShare[w],u.cpuTenths);
-        else snprintf(v.cpuShare[w],sizeof v.cpuShare[w],"Measuring");
+        else snprintf(v.cpuShare[w],sizeof v.cpuShare[w],"%s",u.cpuUnavailable?"Unavailable":"Measuring");
         if(u.space) bytes(v.space[w],sizeof v.space[w],u.bytes);
         else snprintf(v.space[w],sizeof v.space[w],"Unavailable");
     }
@@ -375,7 +439,13 @@ inline void build(const Sample& s,const Context& c,View& v) {
             else snprintf(v.route,sizeof v.route,"%s",ip);
         } else snprintf(v.route,sizeof v.route,"None");
     } else snprintf(v.route,sizeof v.route,"%s",ok?"Unavailable":none);
-    if(ok && (s.valid&ENET))
+    // A settings change takes effect on the next ENET connection. Until
+    // then show the live worker's address, without changing the fallback.
+    if(ok && c.link==LINK_ENET && connected && connected->source!=ENET_UNKNOWN) {
+        char ip[16];
+        address(ip,sizeof ip,connected->ip);
+        snprintf(v.enet,sizeof v.enet,"%s, %s",ip,connected->source==ENET_CONFIGURED?"configured":"default");
+    } else if(ok && (s.valid&ENET))
         snprintf(v.enet,sizeof v.enet,"%s, %s",s.enet,s.enetConfigured?"configured":"default");
     else snprintf(v.enet,sizeof v.enet,"%s",none);
     static const char* const links[]={"Not running","Waiting for data","MOST","ENET"};

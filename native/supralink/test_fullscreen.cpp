@@ -96,26 +96,7 @@ int listSurfaces(unsigned layer,int *n,unsigned **ids) {
     if(*n==2) (*ids)[1]=busyLayer?1234:factorySurface;
     return 0;
 }
-struct Touch { int type,id,x,y; };
-Touch queue[32], current;
-int count, next, sensitivity, events;
-bool inputAvailable=true;
-void touch(int type,int id,int x,int y) { queue[count++]=Touch{type,id,x,y}; }
-int makeEvent(void **p) { *p=&current; ++events; return 0; }
-int dropEvent(void*) { --events; return 0; }
-int getEvent(void*,void*,unsigned long long timeout) {
-    assert(timeout==0);
-    current=next<count?queue[next++]:Touch{};
-    if(!current.type) next=count=0;
-    return 0;
-}
-int eventProperty(void*,int key,int *value) {
-    if(key==47) *value=current.type;
-    else if(key==73 || key==6) *value=current.id;
-    else if(key==35) { value[0]=current.x; value[1]=current.y; }
-    else return -1;
-    return 0;
-}
+int sensitivity;
 int context(void **p,int) { *p=&contexts; ++contexts; return 0; }
 int window(void **p,void*) { *p=&windows; ++windows; grouped=named=false; return 0; }
 int dropWindow(void*) { --windows; return 0; }
@@ -143,6 +124,7 @@ extern "C" void *test_dlopen(const char *name,int) {
 }
 extern "C" int test_dlclose(void*) { return 0; }
 extern "C" void *test_dlsym(void*,const char *s) {
+    assert(std::strcmp(s,"screen_create_event")); // RHMI receives all CID input.
 #define ILM(name,fn) if(!std::strcmp(s,"ilm_" name)) return reinterpret_cast<void*>(fn);
     ILM("isInitialized",hasSession) ILM("init",initSession) ILM("destroy",destroySession)
     ILM("surfaceInitialize",reserveSurface) ILM("surfaceRemove",removeSurface) ILM("commitChanges",commit)
@@ -159,10 +141,6 @@ extern "C" void *test_dlsym(void*,const char *s) {
     SYMBOL("get_window_property_pv",buffer) SYMBOL("get_buffer_property_pv",pointer)
     SYMBOL("get_buffer_property_iv",stride) SYMBOL("post_window",post)
     SYMBOL("destroy_window",dropWindow) SYMBOL("destroy_context",dropContext)
-    if(inputAvailable) {
-        SYMBOL("create_event",makeEvent) SYMBOL("destroy_event",dropEvent)
-        SYMBOL("get_event",getEvent) SYMBOL("get_event_property_iv",eventProperty)
-    }
 #undef SYMBOL
     return 0;
 }
@@ -255,13 +233,15 @@ static void checkFullscreenPreference() {
 
 // Map a physical tap on the 1280 x 480 CID into the dashboard's logical
 // coordinates and check every footer target. Overlap makes dispatch ambiguous.
-static int footerButtonAt(bool fullscreen, int screenX, int screenY) {
+template<size_t N>
+static int footerButtonAt(bool fullscreen, int screenX, int screenY,
+                          const expanded::ButtonBounds (&targets)[N], int count) {
     const int x = screenX * 1440 / 1280 - 180;
     const int y = screenY * 540 / 480 - 62;
     int hit = -1;
-    for (const expanded::ButtonBounds& button : expanded::buttonBounds) {
-        if (button.id < 350 || button.id > 354) continue;
-        const unsigned* r = fullscreen ? button.fullscreen : button.standard;
+    for (const expanded::ButtonBounds& button : targets) {
+        if (button.id < 350 || int(button.id) >= 350+count) continue;
+        const int* r = fullscreen ? button.fullscreen : button.standard;
         if (x >= int(r[0]) && x < int(r[0] + r[2]) &&
             y >= int(r[1]) && y < int(r[1] + r[3])) {
             assert(hit == -1);
@@ -275,39 +255,48 @@ static int footerButtonAt(bool fullscreen, int screenX, int screenY) {
 // as in tools/test-idrive-navigation.py.
 static const int fullscreenIconX[] = {430,535,640,745,850};
 
-static void checkFooterTapTargets(bool fullscreen) {
+static void checkFooterTapTargets(bool fullscreen, bool stats) {
     // Screen coordinates measured on the visible icons, independently of the
     // generated RHMI hitboxes. A fingertip can land off-center on any icon.
     const int standardX[] = {531,617,702,787,873};
-    const int* centers = fullscreen ? fullscreenIconX : standardX;
+    const int sixStandard[] = {489,574,659,745,830,915};
+    const int sixFull[] = {378,483,588,692,797,902};
+    const int* centers = stats ? (fullscreen ? sixFull : sixStandard) : (fullscreen ? fullscreenIconX : standardX);
+    const int count = stats ? 6 : 5;
+    auto hit = [=](int x, int y) {
+        return stats ? footerButtonAt(fullscreen,x,y,expanded::statsFooterBounds,count)
+                     : footerButtonAt(fullscreen,x,y,expanded::buttonBounds,count);
+    };
     const int row = fullscreen ? 455 : 443;
-    for (int page = 0; page < 5; ++page) {
+    for (int page = 0; page < count; ++page) {
         const int target = 350 + page;
         for (int dx : {-16, 0, 16})
             for (int dy : {-10, 0, 10})
-                assert(footerButtonAt(fullscreen, centers[page] + dx, row + dy) == target);
-        assert(footerButtonAt(fullscreen, centers[page], row - 32) == -1);
-        if (page < 4) {
+                assert(hit(centers[page] + dx, row + dy) == target);
+        assert(hit(centers[page], row - 32) == -1);
+        if (page+1 < count) {
             const int boundary = (centers[page] + centers[page + 1]) / 2;
-            assert(footerButtonAt(fullscreen, boundary - 3, row) == target);
-            assert(footerButtonAt(fullscreen, boundary + 3, row) == target + 1);
+            assert(hit(boundary - 3, row) == target);
+            assert(hit(boundary + 3, row) == target + 1);
         }
     }
 }
 
 int main() {
     checkFullscreenPreference();
-    checkFooterTapTargets(false);
-    checkFooterTapTargets(true);
+    checkFooterTapTargets(false,false);
+    checkFooterTapTargets(false,true);
+    checkFooterTapTargets(true,false);
+    checkFooterTapTargets(true,true);
     // Glyph centers projected onto the 1280 x 480 fullscreen dashboard.
     unsigned checked=0;
     assert(expanded::boundsProperties[0]==20 && expanded::boundsProperties[1]==21);
     for(const expanded::ButtonBounds& button : expanded::buttonBounds) {
         if(button.id<350 || button.id>354) continue;
-        const unsigned page=button.id-350;
+        const int page=int(button.id)-350;
         assert(button.standard[0]==370+96*page && button.standard[1]==413);
         // RHMI first offsets into the ID6 canvas, then scales it to the CID.
-        const unsigned *r=button.fullscreen;
+        const int *r=button.fullscreen;
         const int centerX=(180+r[0]+r[2]/2)*1280/1440;
         const int centerY=(62+r[1]+r[3]/2)*480/540;
         assert(abs(centerX-fullscreenIconX[page])<=2 && abs(centerY-455)<=2);
@@ -330,7 +319,7 @@ int main() {
     assert(footer.selects(3) && footer.selects(4) && footer.selects(3));
     assert(!footer.focusChanged(4,true)); // queued gain for an older detent
     assert(footer.takeFocus()==-1 && !footer.needsFocus(3));
-    // A focus request sent after a Screen swipe may be acknowledged after
+    // A focus request sent after a dashboard swipe may be acknowledged after
     // a subsequent detent. Neither echo should take the later page back.
     assert(footer.request(2));
     assert(footer.selects(1));
@@ -380,30 +369,13 @@ int main() {
     expanded::View v;
     // A functioning QNX Screen window alone cannot put SupraLink on the CID.
     rejectCompositor=true;
-    assert(!v.open() && !v.active() && !contexts && !windows && !events);
+    assert(!v.open() && !v.active() && !contexts && !windows);
     rejectCompositor=false;
     busyLayer=true;
     assert(!v.open() && !session && !reserved);
     busyLayer=false;
     assert(v.open() && v.open() && windows==1);
-    assert(sensitivity==41 && events==1);
-    touch(100,3,700,240); touch(101,3,580,243);
-    assert(v.swipePage(1)==1); // a drag commits on release
-    touch(102,3,510,245); assert(v.swipePage(1)==2);
-    touch(100,5,500,240); touch(102,5,630,245); assert(v.swipePage(2)==1);
-    touch(100,5,500,240); touch(102,5,630,245); assert(v.swipePage(0)==0);
-    touch(100,5,500,240); touch(102,5,370,245); assert(v.swipePage(3)==4);
-    touch(100,5,500,240); touch(102,5,370,245); assert(v.swipePage(4)==4); // G Meter is last
-    // With Head unit stats shown the plugin passes the longer page list.
-    touch(100,5,500,240); touch(102,5,370,245); assert(v.swipePage(4,5)==5);
-    touch(100,5,500,240); touch(102,5,370,245); assert(v.swipePage(5,5)==5);
-    touch(100,5,500,240); touch(102,5,630,245); assert(v.swipePage(5,5)==4);
-    touch(100,5,500,240); touch(102,5,630,245); assert(v.swipePage(4)==3);
-    touch(100,5,500,240); touch(102,5,505,242); assert(v.swipePage(2)==2);
-    touch(100,5,500,240); touch(102,5,550,330); assert(v.swipePage(2)==2);
-    touch(100,5,500,240); touch(100,6,550,240);
-    touch(102,6,560,240); touch(102,5,630,245); assert(v.swipePage(2)==2);
-    touch(100,5,500,240); assert(v.swipePage(2)==2);
+    assert(sensitivity==2); // The fullscreen artwork lets RHMI receive every gesture.
     v.image(77,5100); v.image(151,52000);
     const unsigned char mask[]={0,255};
     v.indexed(110,1,1,mask,0,0x123456);
@@ -449,21 +421,11 @@ int main() {
     assert(!std::memcmp(artPixel(1047,36),sprite,4) && std::memcmp(sprite,"\x56\x34\x12\xff",4));
     assert(frame[panelHeight-1][panelWidth*4-1]==255 && frame[panelHeight-1][panelWidth*4]==0);
     assert(dashboardOnDisplay);
-    v.close(); assert(!v.active() && !contexts && !windows && !events);
+    v.close(); assert(!v.active() && !contexts && !windows);
     assert(!dashboardOnDisplay && !removalPending && factoryOrders==1 && detachRequests==0);
     assert(!reserved && !inLayer && !session);
     panelWidth=1280; panelHeight=480;
     assert(v.open());
-    // A Screen backend can send a pressed pointer, moves, then release.
-    touch(6,1,800,218); touch(6,1,600,219); touch(6,0,500,218);
-    assert(v.swipePage(2)==3);
-    touch(6,1,500,210); touch(6,0,700,210);
-    assert(v.swipePage(2)==1);
-    // A drag across visible footer buttons must never trigger a body swipe.
-    touch(100,2,790,455); touch(102,2,610,455);
-    assert(v.swipePage(2)==2);
-    touch(100,2,790,455); touch(102,2,792,457);
-    assert(v.swipePage(2)==2); // native RHMI owns the tap
     v.image(77,5101); // Exercise the same live arc over the metric face.
     boost_arc::Renderer arc;
     arc.render(270);
@@ -495,7 +457,15 @@ int main() {
     session=true; // A client already used by the HMI belongs to its original owner.
     rejectAttachment=true;
     assert(v.open());
-    v.present(80);
+    unsigned prepared=0;
+    auto prepare=[](void *owner) {
+        // Input should stay inset during registration, then move before the
+        // first visible frame, even if the compositor rejects the new order.
+        assert(!registrationDelayed && !dashboardOnDisplay && !inLayer);
+        ++*static_cast<unsigned*>(owner);
+    };
+    v.present(80,prepare,&prepared);
+    assert(prepared==1);
     assert(!v.active() && session && !reserved && !inLayer);
     rejectAttachment=false;
     visibleReadback=false;
@@ -505,10 +475,14 @@ int main() {
     visibleReadback=true; session=false;
     registrationDelayed=true;
     assert(v.open() && !v.visible());
-    v.present(200);
+    v.present(200,prepare,&prepared);
+    assert(prepared==1);
     assert(v.active() && !v.visible() && !inLayer);
     registrationDelayed=false;
-    v.present(260);
+    v.present(260,prepare,&prepared);
+    assert(prepared==2);
+    v.present(270,prepare,&prepared);
+    assert(prepared==2);
     assert(v.visible() && inLayer); // registration completed after first post
     busyLayer=true;
     const unsigned beforeForeignLayer=factoryOrders, beforeDetach=detachRequests;
@@ -523,14 +497,12 @@ int main() {
     assert(!v.active() && !inLayer && !reserved && !session);
     registrationDelayed=false;
     rejectVisibility=true;
-    assert(!v.open() && !v.active() && !contexts && !windows && !events);
+    assert(!v.open() && !v.active() && !contexts && !windows);
     rejectVisibility=false;
     assert(v.open());
-    touch(102,5,630,245); assert(v.swipePage(2)==2);
     reject=true; v.image(77,5100); v.present(4200);
-    assert(!v.active() && !contexts && !windows && !events);
+    assert(!v.active() && !contexts && !windows);
     reject=false;
-    inputAvailable=false;
-    assert(v.open() && sensitivity==2 && !events && v.swipePage(2)==2);
+    assert(v.open() && sensitivity==2);
     v.close();
 }

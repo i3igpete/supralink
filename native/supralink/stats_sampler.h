@@ -12,7 +12,7 @@
 //   network     getifaddrs() and the route table via sysctl(NET_RT_DUMP)
 //   ENET target the files and default the collector reads (installer_gateway.h)
 // It sends no ECU request and starts no process. The dispatcher reads its
-// latest sample through a sequence lock; nothing else is shared.
+// latest complete sample without waiting for an in-progress copy.
 // Include after plugin.cpp declares clock_gettime, timespec32 and pthreads.
 #include "head_unit_stats.h"
 #include "app_identity.h"
@@ -63,28 +63,15 @@ inline bool volumeId(const char* path,unsigned& id) {
     id=v.id;
     return true;
 }
-// The collector's ENET target (collector.c read_gateway and installer_host):
-// SupraLink's own gateway-ip.txt, then the one iDriveDeck shares under ID5,
-// then the installer default. Same reader, same parser.
-inline bool readGateway(const char* path,unsigned char ip[4]) {
-    File* f=fopen(path,"rb");
-    if(!f) return false;
-    char text[20];
-    const unsigned count=fread(text,1,sizeof text,f);
-    fclose(f);
-    return count<sizeof text && parse_installer_gateway(text,count,ip);
-}
-
 class Sampler {
     struct Shared {
-        unsigned sequence;          // odd while the thread writes sample
-        Sample sample;
+        SampleExchange exchange;
         int stop, done;
         int pids[2];                // collector, tire reader; -1 when not running
         // Owned by the thread.
         Sample next;
-        uint64_t idle, at, cpu[WORKERS];
-        int seen[WORKERS];
+        uint64_t idle, at;
+        CpuWindow cpu[WORKERS];
         unsigned cpus;
         char real[1024];
         unsigned char routes[16384];
@@ -92,26 +79,15 @@ class Sampler {
     int thread;
     bool running;
     uint64_t retryAt;
-    static void publish(Shared& s) {
-        const unsigned start=__atomic_load_n(&s.sequence,__ATOMIC_RELAXED);
-        __atomic_store_n(&s.sequence,start+1,__ATOMIC_RELAXED);
-        __atomic_thread_fence(__ATOMIC_RELEASE);
-        s.next.serial=s.sample.serial+1;
-        memcpy(&s.sample,&s.next,sizeof s.sample);
-        __atomic_store_n(&s.sequence,start+2,__ATOMIC_RELEASE);
+    static bool idleClock(unsigned core,uint64_t& ns) {
+        return nanoseconds(ClockId(PROCNTO,int(core)),ns);
     }
     // id tells processes apart: a restarted worker starts its measure again.
     static void usage(Shared& s,unsigned w,int clock,const char* space,uint64_t elapsed,int id) {
         Usage& u=s.next.usage[w];
-        uint64_t cpu;
-        u.running=nanoseconds(clock,cpu);
-        u.cpu=u.space=false;
-        if(!u.running) { s.seen[w]=0; return; }
-        if(s.seen[w]==id && elapsed && cpu>=s.cpu[w]) {
-            u.cpu=true;
-            u.cpuTenths=unsigned((cpu-s.cpu[w])*1000/(elapsed*s.cpus));
-        }
-        s.seen[w]=id; s.cpu[w]=cpu;
+        uint64_t cpu=0;
+        const bool readable=nanoseconds(clock,cpu);
+        s.cpu[w].observe(u,id,readable,cpu,elapsed,s.cpus);
         u.space=fileSize(space,u.bytes);
     }
     static void collect(Shared& s) {
@@ -122,22 +98,15 @@ class Sampler {
         n.valid=UPTIME;
         const uint64_t elapsed=s.at && now>s.at ? now-s.at : 0;
         // CPU busy: 1 - idle time / (elapsed time x cores).
-        uint64_t idle=0, one;
-        bool idleOk=true;
-        for(unsigned c=1;c<=s.cpus && idleOk;++c) {
-            idleOk=nanoseconds(ClockId(PROCNTO,int(c)),one);
-            idle+=one;
-        }
-        if(idleOk && elapsed && s.idle && idle>=s.idle) {
-            const uint64_t span=elapsed*s.cpus, quiet=idle-s.idle;
-            n.cpuTenths=quiet>=span?0:unsigned((span-quiet)*1000/span);
-            n.valid|=CPU;
-        }
-        s.idle=idleOk?idle:0;
+        measureIdle(n,s.idle,elapsed,s.cpus,idleClock);
         char path[32];
         for(unsigned w=0;w<HMI;++w) {
             const int pid=__atomic_load_n(&s.pids[w],__ATOMIC_ACQUIRE);
-            if(pid<=0) { n.usage[w].running=false; s.seen[w]=0; continue; }
+            if(pid<=0) {
+                s.cpu[w].observe(n.usage[w],pid,false,0,elapsed,s.cpus);
+                n.usage[w].space=false;
+                continue;
+            }
             snprintf(path,sizeof path,"/proc/%d/as",pid);
             usage(s,w,ClockId(pid,0),path,elapsed,pid);
         }
@@ -174,29 +143,27 @@ class Sampler {
             }
         }
     }
-    // Once per start: the volume holding the app and the ENET target.
+    // Once per start: the volume holding the app.
     static void prepare(Shared& s) {
         memset(&s.next,0,sizeof s.next);
         s.idle=s.at=0;
-        for(unsigned w=0;w<WORKERS;++w) s.seen[w]=0;
+        memset(s.cpu,0,sizeof s.cpu);
         s.cpus=onlineCpus();
         if(!realpath(SUPRALINK_APP_DIR,s.real)) s.real[0]=0;
         Volume v;
         if(s.real[0] && mountPoint(s.real,volumeId,s.next.volume,sizeof s.next.volume) && volume(s.real,v))
             copyName(s.next.volumeType,NAME,v.type,NAME);
-        static const char* const files[]={SUPRALINK_APP_DIR "gateway-ip.txt","/var/opt/hmi/data/ID5/gateway-ip.txt"};
-        unsigned char ip[4];
-        for(unsigned i=0;i<2 && !s.next.enetConfigured;++i)
-            if(readGateway(files[i],ip)) { address(s.next.enet,sizeof s.next.enet,ip); s.next.enetConfigured=true; }
-        if(!s.next.enetConfigured) snprintf(s.next.enet,sizeof s.next.enet,"%s",SUPRALINK_DEFAULT_GATEWAY);
     }
     static void* run(void* context) {
         Shared& s=*static_cast<Shared*>(context);
         prepare(s);
         for(unsigned round=0;!__atomic_load_n(&s.stop,__ATOMIC_ACQUIRE);++round) {
             collect(s);
+            const enet_target target=gateway_target();
+            address(s.next.enet,sizeof s.next.enet,target.ip);
+            s.next.enetConfigured=target.source==ENET_CONFIGURED;
             s.next.valid|=ENET;
-            publish(s);
+            s.exchange.publish(s.next);
             // The first CPU figures after one second, then every two.
             for(unsigned i=0;i<(round?40u:20u) && !__atomic_load_n(&s.stop,__ATOMIC_ACQUIRE);++i) usleep(50000);
         }
@@ -229,20 +196,9 @@ public:
     }
     // The latest sample if it is newer than serial.
     bool latest(Sample& out,unsigned& serial) {
-        for(unsigned attempt=0;attempt<4;++attempt) {
-            const unsigned before=__atomic_load_n(&shared.sequence,__ATOMIC_ACQUIRE);
-            if(before&1) continue;
-            if(shared.sample.serial==serial) return false;
-            memcpy(&out,&shared.sample,sizeof out);
-            __atomic_thread_fence(__ATOMIC_ACQUIRE);
-            if(__atomic_load_n(&shared.sequence,__ATOMIC_RELAXED)==before) {
-                serial=out.serial;
-                return true;
-            }
-        }
-        return false;
+        return shared.exchange.latest(out,serial);
     }
-    unsigned serial() const { return __atomic_load_n(&shared.sample.serial,__ATOMIC_RELAXED); }
+    unsigned serial() const { return shared.exchange.serial(); }
     // Before the plugin goes: the thread leaves within one 50 ms pause.
     void finalize() {
         if(!running) return;

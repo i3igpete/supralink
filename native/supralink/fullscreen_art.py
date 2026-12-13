@@ -9,6 +9,7 @@ import zlib
 
 from PIL import Image
 from footer_layout import BUTTON_GAP, BUTTON_WIDTH, CONTENT_WIDTH, FOOTER_ACTIONS, button_left
+from swipe_widget import WIDGET_NAME
 
 
 def add_view(app):
@@ -71,32 +72,28 @@ def build(payload, dest):
             out.write("{%s,%d,%d},\n" % (img.get("model"),props[20]-24,props[21]-13))
         out.write("};\n")
         out.write("static const ButtonBounds buttonBounds[]={\n")
-        for button in state.findall("components/button"):
+        targets = state.findall("components/button") + state.findall(
+            f"components/gauge[@widgetName='{WIDGET_NAME}']")
+        for button in targets:
             props = {p.get("id"): int(p.get("value")) for p in button.findall("properties/property")
                      if p.get("id") in ("20", "21", "9", "10")}
             rect = tuple(props[key] for key in ("20", "21", "9", "10"))
-            footer = int(button.get("action")) in FOOTER_ACTIONS
-            out.write("{%s,{%s},{%s}},\n" % (button.get("id"), *bounds(rect, footer)))
+            out.write("{%s,{%s},{%s}},\n" % (button.get("id"), *bounds(rect)))
         out.write("};\n")
         # The footer buttons with Head unit stats shown: six tabs, centred.
         out.write("static const ButtonBounds statsFooterBounds[]={\n")
         for tab in range(len(FOOTER_ACTIONS)):
             left = button_left(tab, len(FOOTER_ACTIONS), CONTENT_WIDTH) - BUTTON_GAP // 2
             rect = (left + 24, 413, BUTTON_WIDTH + BUTTON_GAP, 46)
-            out.write("{%d,{%s},{%s}},\n" % (350 + tab, *bounds(rect, True)))
+            out.write("{%d,{%s},{%s}},\n" % (350 + tab, *bounds(rect)))
         out.write("};\n")
 
 
-def bounds(rect, footer):
+def bounds(rect):
     """Standard and fullscreen input bounds of a button as C initialisers."""
     x, y, w, h = rect
-    if footer:
-        # Footer actions are local to the ID6 dashboard at (180,62)
-        # on its logical 1440 x 540 canvas. Both the canvas and the
-        # fullscreen artwork scale to the physical CID at presentation.
-        width, height, origin_x, origin_y = 1440, 540, 180, 62
-    else:
-        width, height, origin_x, origin_y = 1280, 480, 0, 0
+    # All RHMI targets use the logical ID6 canvas, including the body gauges.
+    width, height, origin_x, origin_y = 1440, 540, 180, 62
     left, right = (round((edge-24)*width/1172)-origin_x for edge in (x, x+w))
     top, bottom = (round((edge-13)*height/446)-origin_y for edge in (y, y+h))
     full = (left, top, right-left, bottom-top)

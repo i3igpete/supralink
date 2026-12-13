@@ -1,6 +1,6 @@
 """Build SupraLink's NBTApps package and the record for the NBTApps catalogue.
 
-The package is nbtapps/manifest.json with the version filled in, the five
+The package is nbtapps/manifest.json with the version filled in, the six
 dashboard files under payload/SupraLink and the hooks in nbtapps/scripts. It
 is built and checked with NBTApps' own nbtpkg.py. That tool and the manifest
 schema it reads are under the PolyForm Strict License, so this repo does not
@@ -62,7 +62,7 @@ def stage(source, version, payload):
     manifest["version"] = version
     placed = {entry["src"] for entry in manifest["install"]["files"]}
     if placed != {"payload/SupraLink/" + name for name in payload}:
-        raise SystemExit("nbtapps/manifest.json must place exactly the five dashboard files")
+        raise SystemExit("nbtapps/manifest.json must place exactly the six dashboard files")
     source.mkdir()
     (source / "manifest.json").write_text(json.dumps(manifest, indent=2) + "\n", encoding="utf-8", newline="\n")
     for name, data in payload.items():

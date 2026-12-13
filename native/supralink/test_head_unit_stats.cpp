@@ -229,6 +229,17 @@ static void checkRoutes() {
     memcpy(copy,dump.bytes,dump.size);
     copy[before+RT_HEADER]=200;
     assert(!defaultRoute(copy,dump.size,r));
+    // A readable destination and gateway cannot rescue a broken mask or
+    // a truncated interface. Both would misidentify an incomplete route.
+    memcpy(copy,dump.bytes,dump.size);
+    copy[before+RT_HEADER+32]=200;
+    assert(!defaultRoute(copy,dump.size,r));
+    memcpy(copy,dump.bytes,dump.size);
+    put16(copy+before,RT_HEADER+36);
+    assert(!defaultRoute(copy,before+RT_HEADER+36,r));
+    put16(copy+before,RT_HEADER+37);
+    copy[before+RT_HEADER+36]=1;
+    assert(!defaultRoute(copy,before+RT_HEADER+37,r));
     // Without the interface sockaddr the route has no interface name.
     Dump bare;
     m=bare.record(RTF_UP|RTF_GATEWAY,RTA_DST|RTA_GATEWAY);
@@ -392,6 +403,16 @@ static void checkView() {
     assert(!strcmp(v.interfaces[1],"en5 169.254.30.40/16, no link (+3)"));
     assert(!strcmp(v.route,"169.254.21.3 via en5") && !strcmp(v.enet,"192.168.1.40, configured"));
     assert(!strcmp(v.link,"ENET (ENET only)"));
+    // A settings edit is pending until the collector reconnects.
+    enet_target connected={{169,254,21,3},ENET_DEFAULT};
+    build(busy,enet,v,&connected);
+    assert(!strcmp(v.enet,"169.254.21.3, default"));
+    connected.ip[3]=99;
+    connected.source=ENET_CONFIGURED;
+    build(busy,enet,v,&connected);
+    assert(!strcmp(v.enet,"169.254.21.99, configured"));
+    build(busy,c,v,&connected);
+    assert(!strcmp(v.enet,"192.168.1.40, configured"));
     assert(!strcmp(v.impact,"0.0 % on G Meter"));          // the page costs more than the baseline
     assert(!strcmp(v.cpuShare[COLLECTOR],"Measuring") && !strcmp(v.space[COLLECTOR],"Unavailable"));
     assertViewDrawable(v);
@@ -410,6 +431,78 @@ static void checkView() {
     build(busy,enet,v);
     assert(!strcmp(v.volume,"/fs/??y, qnx4") && !strncmp(v.interfaces[0],"wlan?0 ",7));
     assertViewDrawable(v);
+}
+
+// Failed CPU reads leave a known live worker's memory available. A new
+// counter after a failure or PID change starts a fresh window.
+static void checkCpuFailures() {
+    Sample s=full();
+    View v;
+    const Context c=context();
+    CpuWindow worker={};
+    Usage& u=s.usage[COLLECTOR];
+    worker.observe(u,42,true,500,1000,2);
+    worker.observe(u,42,true,700,1000,2);
+    assert(u.cpu && u.cpuTenths==100);
+    worker.observe(u,42,false,0,1000,2);
+    build(s,c,v);
+    assert(!strcmp(v.cpuShare[COLLECTOR],"Unavailable"));
+    assert(!strcmp(v.space[COLLECTOR],"1.3 MB"));
+    worker.observe(u,42,true,1600,1000,2);
+    build(s,c,v);
+    assert(!strcmp(v.cpuShare[COLLECTOR],"Measuring"));
+    worker.observe(u,43,true,1700,1000,2);
+    assert(!u.cpu && u.running);
+    worker.observe(u,-1,false,0,1000,2);
+    build(s,c,v);
+    assert(!strcmp(v.cpuShare[COLLECTOR],"Not running") && !v.space[COLLECTOR][0]);
+}
+
+static unsigned failedCore;
+static uint64_t idleNs;
+static bool idleClock(unsigned core,uint64_t& ns) {
+    if(core==failedCore) return false;
+    ns=idleNs;
+    return true;
+}
+static void checkIdleFailures() {
+    Sample s=full();
+    View v;
+    uint64_t previous=1000;
+    failedCore=1;
+    measureIdle(s,previous,1000,2,idleClock);
+    build(s,context(),v);
+    assert(!strcmp(v.cpu,"Unavailable") && previous==0);
+    failedCore=0; idleNs=700;
+    measureIdle(s,previous,1000,2,idleClock);
+    build(s,context(),v);
+    assert(!strcmp(v.cpu,"Measuring"));
+    idleNs=1300;
+    measureIdle(s,previous,1000,2,idleClock);
+    assert((s.valid&CPU) && s.cpuTenths==400);
+    failedCore=2;
+    measureIdle(s,previous,1000,2,idleClock);
+    assert(!(s.valid&CPU) && previous==0);
+}
+
+static void checkSampleExchange() {
+    SampleExchange exchange={};
+    Sample input=full(), shown={};
+    unsigned serial=0;
+    assert(!exchange.latest(shown,serial));
+    exchange.publish(input);
+    assert(exchange.latest(shown,serial) && serial==1 && shown.cpuTenths==675);
+    assert(!exchange.latest(shown,serial));
+    input.cpuTenths=210;
+    exchange.publish(input);
+    // Simulate a preempted owner. Neither side waits or touches the sample.
+    assert(exchange.tryLock());
+    assert(!exchange.latest(shown,serial) && shown.cpuTenths==675 && serial==1);
+    input.cpuTenths=999;
+    exchange.publish(input);
+    assert(exchange.serial()==2);
+    exchange.unlock();
+    assert(exchange.latest(shown,serial) && shown.cpuTenths==210 && serial==2);
 }
 
 static void checkBaseline() {
@@ -453,6 +546,9 @@ int main() {
     checkVolume();
     checkText();
     checkView();
+    checkCpuFailures();
+    checkIdleFailures();
+    checkSampleExchange();
     checkBaseline();
     assert(rmdir(dir)==0);                   // no staging file left behind
     puts("PASS: head unit stats persist the option, append the page last, parse the system page, interfaces and routes, find the volume and draw only known glyphs");

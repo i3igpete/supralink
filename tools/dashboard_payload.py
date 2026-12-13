@@ -7,9 +7,24 @@ from xml.etree import ElementTree
 from zipfile import ZipFile
 
 
+def release_tag(value):
+    """A release number suitable for a Windows filename and a Git tag."""
+    # The portable path repeats the tag in the folder and executable names.
+    if len(value) > 32:
+        raise ValueError("release numbers must be at most 32 characters")
+    if (".." in value or value.endswith(".lock") or
+            not re.fullmatch(r"v?[0-9][A-Za-z0-9.+-]*[A-Za-z0-9]|v?[0-9]", value)):
+        raise ValueError("expected a release number such as v0.1.0-beta.6")
+    return value
+
+
+def release_archive_stem(tag, component):
+    return f"SupraLink-{tag}-T24081I-{component}"
+
+
 DASHBOARD_FILES = (
     "SupraLink.manifest", "SupraLink.xml", "SupraLink_ALL_Images.zip",
-    "supralink-collector-qnx", "libSupraLink.so",
+    "SupraLink_ALL_Widgets.zip", "supralink-collector-qnx", "libSupraLink.so",
 )
 # SupraLink's own connector. It must not be one the NBTApps catalogue lists as
 # taken (https://catalogue.nbtapps.com/v1/hmi-ids.json), so that SupraLink
@@ -106,7 +121,7 @@ def validate_dashboard_menu(layout):
 
 def read_dashboard_payload(directory):
     if not directory.is_dir() or {path.name for path in directory.iterdir()} != set(DASHBOARD_FILES):
-        raise ValueError(f"Expected the five native dashboard files in {directory}. Run tools/build-native.sh first.")
+        raise ValueError(f"Expected the native dashboard files in {directory}. Run tools/build-native.sh first.")
     files = {name: (directory / name).read_bytes() for name in DASHBOARD_FILES}
     collector = files["supralink-collector-qnx"]
     check_arm_elf(collector, 2, "supralink-collector-qnx")
@@ -133,6 +148,9 @@ def read_dashboard_payload(directory):
     if b"SupraLink live boost arc v1\0" not in dashboard:
         raise ValueError("Rebuild the SupraLink native dashboard with live boost arc before packaging")
 
+    if b"SupraLink native CID gestures v1\0" not in dashboard:
+        raise ValueError("Rebuild the SupraLink native dashboard with CID swipe support")
+
     if (b"/var/opt/hmi/data/ID5/Plugins/SupraLink/supralink-collector-qnx\0" not in dashboard
             or b"/Plugins/BoostDeck/" in dashboard or b"/Plugins/BoostDeck/" in collector):
         raise ValueError("Rebuild the SupraLink native files for their own SupraLink plugin folder")
@@ -146,6 +164,18 @@ def read_dashboard_payload(directory):
         raise ValueError(f"Expected the SupraLink plugin manifest with connector {DASHBOARD_CONNECTOR}")
     layout = ElementTree.fromstring(files["SupraLink.xml"])
     validate_dashboard_menu(layout)
+    widget_db = "SupraLink_ALL_Widgets.zip"
+    if manifest.findtext("config/parameters/WidgetDBFile") != "{pluginDir}/" + widget_db:
+        raise ValueError("Dashboard manifest does not reference its widget database")
+    with ZipFile(BytesIO(files[widget_db])) as widgets:
+        if "SupraLinkBodySwipe.pbw" not in widgets.namelist() or not widgets.read("SupraLinkBodySwipe.pbw"):
+            raise ValueError("Dashboard widget database is missing SupraLinkBodySwipe.pbw")
+        if widgets.testzip() is not None:
+            raise ValueError("Invalid dashboard widget database")
+    dashboard_state = layout.find(".//hmiState[@id='100']/components")
+    if dashboard_state is None or not any(
+            widget.get("widgetName") == "SupraLinkBodySwipe" for widget in dashboard_state):
+        raise ValueError("Dashboard layout is missing the swipe widget")
     menu_labels = {widget.get("text") for widget in layout.iter()}
     if not {"Tire temperature", "Tire pressure", "Units", "Imperial", "Metric"} <= menu_labels:
         raise ValueError("Rebuild the SupraLink dashboard and its tire and unit settings layout before packaging")

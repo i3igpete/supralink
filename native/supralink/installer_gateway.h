@@ -1,5 +1,8 @@
 #ifndef SUPRALINK_INSTALLER_GATEWAY_H
 #define SUPRALINK_INSTALLER_GATEWAY_H
+#include "dashboard.h"
+#include "app_identity.h"
+#include "guest_io.h"
 
 /* The address the Windows installer offers when the user enters none. */
 #define SUPRALINK_DEFAULT_GATEWAY "169.254.21.3"
@@ -20,5 +23,45 @@ static int parse_installer_gateway(const char *text,unsigned size,unsigned char 
         if(octet<3 && (pos==size || text[pos++]!='.')) return 0;
     }
     return pos==size && ip[0]>0 && ip[0]!=127 && ip[0]<224;
+}
+
+/* A disconnected dashboard can still show the configured target. Use the
+ * same precedence as the worker, including the legacy shared setting. */
+static inline struct enet_target resolve_gateway(const char *local,const char *shared) {
+    const char *files[]={local,shared};
+    struct enet_target target;
+    for(unsigned i=0;i<2;++i) {
+#if __STDC_HOSTED__
+        FILE *file=fopen(files[i],"rb");
+#else
+        void *file=fopen(files[i],"rb");
+#endif
+        if(!file) continue;
+        char text[20];
+        unsigned count=fread(text,1,sizeof text,file);
+        fclose(file);
+        if(count<sizeof text && parse_installer_gateway(text,count,target.ip)) {
+            target.source=ENET_CONFIGURED;
+            return target;
+        }
+    }
+    parse_installer_gateway(SUPRALINK_DEFAULT_GATEWAY,sizeof SUPRALINK_DEFAULT_GATEWAY-1,target.ip);
+    target.source=ENET_DEFAULT;
+    return target;
+}
+/* The worker and the stats page must agree even when no link is up. */
+static inline struct enet_target gateway_target(void) {
+#if defined(SUPRALINK_INSTALLER_GATEWAY)
+    return resolve_gateway(SUPRALINK_APP_DIR "gateway-ip.txt","/var/opt/hmi/data/ID5/gateway-ip.txt");
+#else
+#if defined(VEHICLE_GATEWAY_BYTES)
+    const struct enet_target target={{VEHICLE_GATEWAY_BYTES},ENET_CONFIGURED};
+#elif defined(SUPRALINK_EMULATOR)
+    const struct enet_target target={{160,48,199,253},ENET_CONFIGURED};
+#else
+    const struct enet_target target={{127,0,0,1},ENET_CONFIGURED};
+#endif
+    return target;
+#endif
 }
 #endif
