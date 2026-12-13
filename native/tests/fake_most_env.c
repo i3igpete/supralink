@@ -77,6 +77,8 @@ int most_fake_bind(void)
         static const uint8_t rail[] = {0x62,0x56,0x58,0x13,0x87,0x56,0xc1,0x15,0x8c};
         static const uint8_t ignition[] = {0x62,0x4a,0x49,0,0x66,0x4a,0x4a,0,0x68,
             0x4a,0x4c,0,0x6a,0x4a,0x4d,0,0x6c,0x4a,0x4e,0,0x6e,0x4a,0x4f,0,0x70};
+        if (!strcmp(getenv("ID6_FAKE_MOST_GROUPS"), "busy"))
+            fake_dme_refuse("22420548074436", 0x21, 1);
         fake_dme_raw("22420548074436", overview, sizeof overview);
         fake_dme_raw("2248074436", oil, sizeof oil);
         fake_dme_raw("22565856C1", rail, sizeof rail);

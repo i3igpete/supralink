@@ -129,6 +129,7 @@ static uint64_t fast_group(unsigned page) {
 
 /* Read the visible fast DME values in a single 0x22 exchange. A partial or
  * unexpected response must never be interpreted as a different gauge. */
+enum { GROUP_TEMPORARY = -2 };
 static int read_fast_group(struct diag_link *link,uint64_t mask,uint64_t publish,
                            struct snapshot *sample,
                            uint64_t last[],uint64_t started) {
@@ -147,6 +148,7 @@ static int read_fast_group(struct diag_link *link,uint64_t mask,uint64_t publish
     }
     int n=diag_link_request(link,0x12,request,size,&positive,1,reply,sizeof reply,DME_TIMEOUT_MS,&negative);
     if(n==-1) return -1;
+    if(diag_link_on_most(link) && (n==-3 || (n==-2 && negative==0x21))) return GROUP_TEMPORARY;
     if(n!=(int)expected) return 0;
     unsigned pos=1;
     for(unsigned j=0;j<count;++j) {
@@ -225,6 +227,7 @@ static int collect(struct diag_link *link,int parent,struct page_subscription *s
     uint64_t most_cost=0;
     unsigned confirmed_groups=0;
     unsigned slow_groups=0,costly_pages=0;
+    int deferred=0,serial_comparison=0;
     struct ignition_sweep ignition={0};
     unsigned next_cylinder=CYL1;
     uint64_t sweep_finished=0;
@@ -278,6 +281,7 @@ static int collect(struct diag_link *link,int parent,struct page_subscription *s
                 next_cylinder=CYL1;
                 sweep_finished=0;
                 primed=rail_singles=0;
+                deferred=serial_comparison=0;
                 slow_groups=0;
                 previous_read=penultimate_read=0;
                 started=now;
@@ -292,7 +296,7 @@ static int collect(struct diag_link *link,int parent,struct page_subscription *s
         int selected=-1;
         const uint64_t wanted=page_channels(sample.page);
         unsigned page_bit=1u<<sample.page;
-        uint64_t group=((*disabled_groups | costly_pages) & page_bit) ? 0 : fast_group(sample.page);
+        uint64_t group=deferred || ((*disabled_groups | costly_pages) & page_bit) ? 0 : fast_group(sample.page);
         /* Get the first readings on screen before an unknown group can time out. */
         int grouped=group && ((confirmed_groups & page_bit) || (primed & group)==group);
         /* Once a due boost or shift-light RPM read has missed two turns, it
@@ -494,6 +498,12 @@ static int collect(struct diag_link *link,int parent,struct page_subscription *s
             const uint64_t group_reads=group & ~rail_singles;
             if(grouped && (group_reads & BIT(r->channel))) {
                 int result=read_fast_group(link,group,group_reads,&sample,last,now);
+                if(result==GROUP_TEMPORARY) {
+                    /* A busy lease, timeout or busyRepeatRequest says nothing
+                     * about group support. Retry after the next page selection. */
+                    deferred=1;
+                    continue;
+                }
                 if(result<=0) {
                     /* Some gateways drop the socket on unsupported requests.
                      * Remember this page even across reconnects and page changes. */
@@ -531,7 +541,9 @@ static int collect(struct diag_link *link,int parent,struct page_subscription *s
                 int lost_reading=(sample.page==IGNITION_PAGE || (on_most && sample.page!=INTAKE_PAGE)) &&
                                  (single_values & group & ~sample.valid);
                 int costly=measured && elapsed>=40 && 10*elapsed>=9*separate;
-                if(!group_only_values && (costly || lost_reading)) {
+                int lost_comparison=on_most && sample.page==IGNITION_PAGE &&
+                                    serial_comparison && elapsed>IGNITION_SWEEP_MS;
+                if(!group_only_values && (costly || lost_reading || lost_comparison)) {
                     if(++slow_groups>=3) costly_pages |= page_bit;
                 } else slow_groups=0;
             } else {
@@ -568,7 +580,10 @@ static int collect(struct diag_link *link,int parent,struct page_subscription *s
                 if(r->channel>=CYL1 && r->channel<=CYL6) {
                     record_cylinder(&ignition,&sample,r->channel,bd_mono_ms());
                     next_cylinder=r->channel==CYL6 ? CYL1 : r->channel+1;
-                    if(r->channel==CYL6) sweep_finished=bd_mono_ms();
+                    if(r->channel==CYL6) {
+                        sweep_finished=bd_mono_ms();
+                        serial_comparison=sample.ignition.time>=now;
+                    }
                 }
                 last[selected]=now;
                 primed |= BIT(r->channel);
@@ -589,7 +604,10 @@ static int collect(struct diag_link *link,int parent,struct page_subscription *s
             if(sample.time-watch_last[i]>(ttl<1800?1800:ttl)) sample.valid &= ~BIT(channels[i].channel);
         }
         update_wheels(&sample,records,sample.time);
-        if(on_most) sample.recent_tires |= SNAPSHOT_DME_MOST;
+        if(on_most) {
+            sample.recent_tires |= SNAPSHOT_DME_MOST;
+            if(most_cost<=MANIFOLD_INTERVAL_MS) sample.recent_tires |= SNAPSHOT_MOST_FAST;
+        }
         if(write(1,&sample,sizeof sample)!=sizeof sample) return COLLECT_STOP;
         /* A watch value is valid only in the snapshot of its own read, so
          * every other snapshot still carries exactly the page's channels. */

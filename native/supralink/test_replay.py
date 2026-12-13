@@ -88,6 +88,24 @@ def grouped_most_replay(executable):
         finally:
             child.terminate()
             child.wait(timeout=4)
+    # A busy tunnel is temporary. Keep singles working, retry grouping on revisit.
+    env["ID6_FAKE_MOST_GROUPS"] = "busy"
+    with subprocess.Popen([executable, "--transport", "most"], stdin=subprocess.PIPE,
+                          stdout=subprocess.PIPE, bufsize=0, env=env) as child:
+        try:
+            singles = 0
+            for packet in packets(child.stdout, timeout=3):
+                updated, *_ = EXCHANGE.unpack_from(packet, EXCHANGE_OFFSET)
+                if updated == FAST:
+                    assert singles >= 3
+                    break
+                if updated == 1:
+                    singles += 1
+                    if singles == 3:
+                        child.stdin.write(bytes([0]))
+        finally:
+            child.terminate()
+            child.wait(timeout=4)
     print("PASS: all five MOST pages publish grouped DME readings and fast links use ENET targets")
 
 

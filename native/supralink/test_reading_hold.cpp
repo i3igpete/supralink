@@ -306,6 +306,16 @@ int main() {
         staleAt(h,most(11000),13501,&valid);
         assert(!(valid&BIT(fast[i])));
     }
+    // A fast MOST link follows the same 2 s coolant cadence as Ethernet.
+    ReadingHold responsive;
+    snapshot cooling=most(1000,OIL_PAGE);
+    cooling.recent_tires|=SNAPSHOT_MOST_FAST;
+    reply(responsive,cooling,COOLANT,90);
+    assert(staleAt(responsive,cooling,4001)==BIT(COOLANT));
+    cooling.recent_tires=SNAPSHOT_DME_MOST;
+    cooling.time=4100;
+    responsive.observe(cooling);
+    assert(!staleAt(responsive,cooling,4100));
     measuredTemperatures();
     delayedFirstTemperaturePair();
     requestedPace();

@@ -18,6 +18,7 @@ class ReadingHold {
     uint64_t at[CHANNELS], failed, lastPacket, chain;
     double value[CHANNELS];
     unsigned page, visit, link, source;
+    bool slowMost;
     // Measured time between two successful reads, per collector page and
     // channel (0 until known). It lasts across visits of a page on the same
     // link type: the page gets the same share of the link each time, and a
@@ -29,7 +30,7 @@ class ReadingHold {
         // between successful reads; an explicit failure still marks the input stale.
         if(page==INTAKE_PAGE && (r.channel==RAIL_ACTUAL || r.channel==RAIL_TARGET))
             return source ? 1500 : 500;
-        return page_interval(page,&r,0)*transport_interval_scale(page,r.channel,source!=0);
+        return page_interval(page,&r,0)*transport_interval_scale(page,r.channel,slowMost);
     }
     static bool fast(unsigned ch) { return ch==RPM || ch==BOOST || ch==PRESSURE; }
     static unsigned expiry(const scalar& r,unsigned periodMs) {
@@ -59,6 +60,7 @@ public:
         __builtin_memset(at,0,sizeof at);
         failed=lastPacket=chain=railPairOldest=0;
         page=visit=link=source=0;
+        slowMost=false;
     }
 
     void observe(const snapshot& s) {
@@ -72,6 +74,7 @@ public:
             clear();
             page=s.page; visit=s.page_generation; link=s.link_generation; source=nextSource;
         }
+        slowMost=source && !(s.recent_tires & SNAPSHOT_MOST_FAST);
         lastPacket=s.time;
         const uint64_t attempts=s.updated & page_channels(page);
         failed=(failed & ~attempts) | (attempts & ~s.valid);
