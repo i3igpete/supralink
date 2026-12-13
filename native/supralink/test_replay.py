@@ -15,7 +15,7 @@ import time
 from fixture import Gateway, Handler, payload, DME
 
 # Keep these offsets in declaration order with struct snapshot in dashboard.h.
-SCALARS = struct.Struct("<QQ8x38d")
+SCALARS = struct.Struct("<QQ8x43d")
 IGNITION = struct.Struct("<QQ7d")
 EXCHANGE = struct.Struct("<QII")
 PUMP_RESULT = struct.Struct("<BBB16s")
@@ -27,6 +27,7 @@ FRAME = struct.Struct(SCALARS.format + f"{PUMP_OFFSET - SCALARS.size + 6 * PUMP_
 
 OVERVIEW_GROUP = "22420548074436"
 OIL_GROUP = "2248074436"
+RAIL_GROUP = "22565856c1"
 CYLINDER_GROUP = "224a494a4a4a4c4a4d4a4e4a4f"
 FAST = (1 << 0) | (1 << 1) | (1 << 18)
 
@@ -51,6 +52,103 @@ class CoolingDME(Handler):
 def pump_rows(packet):
     return [PUMP_RESULT.unpack_from(packet, PUMP_OFFSET + i * PUMP_RESULT.size)
             for i in range(6)]
+
+
+def grouped_most_replay(executable):
+    env = dict(os.environ, ID6_FAKE_MOST="up", ID6_FAKE_MOST_GROUPS="1", ID6_FAKE_MOST_DELAY_MS="10")
+    with subprocess.Popen([executable, "--transport", "most"], stdin=subprocess.PIPE,
+                          stdout=subprocess.PIPE, bufsize=0, env=env) as child:
+        try:
+            for page, mask in enumerate((FAST, FAST & ~1, 3 << 39, 63 << 25, FAST & ~1)):
+                child.stdin.write(bytes([page]))
+                frames = packets(child.stdout, timeout=5)
+                start = None
+                grouped, slow = [], []
+                cylinders = 0
+                # Also check the old 8 s coolant and 3 s fuel-flow throttles.
+                check = {1: 8, 2: 42}.get(page)
+                for packet in frames:
+                    flags, current = struct.unpack_from("<II", packet, 16)
+                    if page != current or not flags & (1 << 8):
+                        continue
+                    t, valid, *_ = FRAME.unpack(packet)
+                    updated, *_ = EXCHANGE.unpack_from(packet, EXCHANGE_OFFSET)
+                    if start is None:
+                        start = t
+                    if page == 3:
+                        # Even when a group would succeed, MOST should stream
+                        # consecutive cylinders and finish each six-way sweep.
+                        if updated & mask:
+                            assert updated == 1 << (25 + cylinders % 6), (cylinders, updated)
+                            assert valid & updated
+                            cylinders += 1
+                            if cylinders % 6 == 0:
+                                sweep, comparable, *_ = IGNITION.unpack_from(packet, IGNITION_OFFSET)
+                                assert sweep and comparable == 63
+                            if cylinders == 18:
+                                break
+                        elif cylinders % 6:
+                            raise AssertionError(("interrupted MOST ignition sweep", cylinders, updated))
+                        continue
+                    if valid & updated & mask == mask:
+                        grouped.append(t)
+                    if check and valid & updated & (1 << check):
+                        slow.append(t)
+                    if len(grouped) >= 3 and (not check or len(slow) >= 2):
+                        break
+                    assert t-start < 3600, (page, grouped, slow)
+                if page == 3:
+                    assert cylinders == 18
+                    continue
+                gaps = sorted(b-a for a, b in zip(grouped, grouped[1:]))
+                assert gaps[len(gaps)//2] < (350 if page == 2 else 65), (page, gaps)
+                if check:
+                    assert slow[1]-slow[0] < (2600 if page == 1 else 1500), (page, slow)
+        finally:
+            child.terminate()
+            child.wait(timeout=4)
+    # A busy tunnel is temporary. Keep singles working, retry grouping on revisit.
+    env["ID6_FAKE_MOST_GROUPS"] = "busy"
+    with subprocess.Popen([executable, "--transport", "most"], stdin=subprocess.PIPE,
+                          stdout=subprocess.PIPE, bufsize=0, env=env) as child:
+        try:
+            singles = 0
+            for packet in packets(child.stdout, timeout=3):
+                updated, *_ = EXCHANGE.unpack_from(packet, EXCHANGE_OFFSET)
+                if updated == FAST:
+                    assert singles >= 3
+                    break
+                if updated == 1:
+                    singles += 1
+                    if singles == 3:
+                        child.stdin.write(bytes([0]))
+        finally:
+            child.terminate()
+            child.wait(timeout=4)
+    print("PASS: MOST streams individual ignition angles and groups fast readings on the other four pages")
+
+
+def intake_fuel_most_replay(executable):
+    fuel_bits = sum(1 << ch for ch in range(38, 43))
+    env = dict(os.environ, ID6_FAKE_MOST="up", ID6_FAKE_MOST_DELAY_MS="30")
+    with subprocess.Popen([executable], stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+                          bufsize=0, env=env) as child:
+        try:
+            child.stdin.write(bytes([2]))
+            for packet in packets(child.stdout, timeout=12):
+                flags, page = struct.unpack_from("<II", packet, 16)
+                _, valid, *values = FRAME.unpack(packet)
+                if page == 2 and flags & (1 << 8) and valid & fuel_bits == fuel_bits:
+                    assert math.isclose(values[39],0x1387*.002*145.038)
+                    assert math.isclose(values[40],0x158c*.002*145.038)
+                    assert values[41] == 48
+                    assert math.isclose(values[42],12.3)
+                    print("PASS: pre-throttle air, both rail pressures, temperature and fuel flow decode over fake MOST")
+                    return
+            raise AssertionError("Intake & Fuel readings did not arrive on MOST")
+        finally:
+            child.terminate()
+            child.wait(timeout=4)
 
 
 def cooling_most_replay(executable):
@@ -397,18 +495,24 @@ def main(executable, reference=None):
             set_phase(0)
             # Every page must publish exactly its own dependencies. Return to
             # Overview to exercise wheel identity and cache re-acquisition.
-            for page,indices in ((1,[1,7,18,8,19]),(2,[5,6,24]),
+            for page,indices in ((1,[1,7,18,8,19]),(2,[0,1,4,5,6,24,*range(38,43)]),
                                  (3,range(25,34)),(4,[1,18]),(0,[])):
                 child.stdin.write(bytes([page]))
                 mask=sum(1<<i for i in indices) if page else expected
                 _,v=receive(receiver,lambda bits,v: bits==mask)
+                if page==2:
+                    assert math.isclose(v[38],0x34cb*.0234375-273.15)
+                    assert math.isclose(v[39],0x1387*.002*145.038)
+                    assert math.isclose(v[40],0x158c*.002*145.038)
+                    assert math.isclose(v[41],48)
+                    assert math.isclose(v[42],12.3)
                 if reference: compare_reference(reference,v,0,mask)
             allowed={("0x12",r) for r in DME if r not in ("225545", "224306", "2258ea", "2258ed", "224ab1")}
             allowed.update(("0x29",r) for r in ("22f150","22dc98","22dc99","22dc9a","22dc9b"))
             actual={(addr,req) for _,addr,req,_ in map(json.loads,server.trace.read_text().splitlines())}
             # A short visit can end just after the first single readings,
             # before the optional grouped request.
-            optional={("0x12",req) for req in (OVERVIEW_GROUP,OIL_GROUP,CYLINDER_GROUP,"2240e6","225910","225593")}
+            optional={("0x12",req) for req in (OVERVIEW_GROUP,OIL_GROUP,CYLINDER_GROUP,RAIL_GROUP,"2240e6","225910","225593")}
             assert actual-optional==allowed,(actual,allowed)
             print("PASS: page-specific requests, AFR, wheel assignments, parked readings and signal loss")
         finally:
@@ -417,6 +521,8 @@ if __name__=="__main__":
     p=argparse.ArgumentParser(); p.add_argument("worker")
     p.add_argument("--supra-tree",type=Path)
     args=p.parse_args()
+    grouped_most_replay(args.worker)
+    intake_fuel_most_replay(args.worker)
     cooling_replay(args.worker)
     cooling_most_replay(args.worker)
     g_meter_replay(args.worker)
