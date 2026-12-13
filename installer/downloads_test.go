@@ -305,6 +305,38 @@ func TestLegacyDownloadExtractsVerifiedDashboard(t *testing.T) {
 	}
 }
 
+func TestNewestReleaseFollowsGitHubOrder(t *testing.T) {
+	store := func(releases string) *offlineStore {
+		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if r.URL.Path != "/releases" {
+				http.NotFound(w, r)
+				return
+			}
+			fmt.Fprint(w, releases)
+		}))
+		t.Cleanup(srv.Close)
+		return &offlineStore{root: t.TempDir(), api: srv.URL, client: srv.Client()}
+	}
+	sum := "sha256:" + strings.Repeat("a", 64)
+	// GitHub lists the most recently published release first. Drafts and
+	// releases without a SupraLink archive do not count, and a beta published
+	// after a stable release is newer, although the list shows stable releases first.
+	s := store(fmt.Sprintf(`[{"tag_name":"v4","draft":true,"assets":[{"id":40,"name":"SupraLink-v4-T24081I-Dashboard.zip","digest":%q}]},`+
+		`{"tag_name":"v3","assets":[{"id":30,"name":"notes.txt","digest":%q}]},`+
+		`{"tag_name":"v2-beta","prerelease":true,"assets":[{"id":20,"name":"SupraLink-v2-beta-T24081I-Dashboard.zip","digest":%q}]},`+
+		`{"tag_name":"v1","assets":[{"id":10,"name":%q,"digest":%q}]}]`, sum, sum, sum, dashboardArchive, sum))
+	newest, err := s.newestRelease(context.Background())
+	if err != nil || newest.ID != "20" || newest.Tag != "v2-beta" || newest.Archive != "SupraLink-v2-beta-T24081I-Dashboard.zip" {
+		t.Fatal(newest, err)
+	}
+	if len(s.releases) != 2 || s.releases[0].Tag != "v1" {
+		t.Fatal("the release list order changed", s.releases)
+	}
+	if _, err := store(`[]`).newestRelease(context.Background()); err == nil || !strings.Contains(err.Error(), "No published") {
+		t.Fatal("an empty release list must not select a release", err)
+	}
+}
+
 func TestLegacyDownloadRejectsMissingFile(t *testing.T) {
 	var buf bytes.Buffer
 	z := zip.NewWriter(&buf)

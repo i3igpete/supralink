@@ -60,6 +60,7 @@ type offlineStore struct {
 	root, api string
 	client    *http.Client
 	releases  []releaseOption
+	newest    string // ID of the most recently published release
 }
 type savedRelease struct {
 	releaseOption
@@ -72,6 +73,7 @@ type offlineView struct {
 	Chart, ChartDigest, Message string
 	ChartResult, ChartError     string
 	PreferredID                 string
+	NewestID                    string `json:",omitempty"` // Set after "Get newest release" saved it
 }
 
 func (s *offlineStore) get(ctx context.Context, endpoint, accept string, limit int64) ([]byte, error) {
@@ -147,12 +149,32 @@ func (s *offlineStore) refreshReleases(ctx context.Context) error {
 			break
 		}
 	}
+	// GitHub lists the most recently published release first.
+	newest := ""
+	if len(options) != 0 {
+		newest = options[0].ID
+	}
 	// Keep GitHub's release order within the stable and prerelease groups.
 	sort.SliceStable(options, func(i, j int) bool { return !options[i].Beta && options[j].Beta })
 	s.cache.Lock()
-	s.releases = options
+	s.releases, s.newest = options, newest
 	s.cache.Unlock()
 	return nil
+}
+
+// newestRelease refreshes the list and returns the most recently published
+// release, beta or not, that offers a SupraLink archive.
+func (s *offlineStore) newestRelease(ctx context.Context) (releaseOption, error) {
+	if err := s.refreshReleases(ctx); err != nil {
+		return releaseOption{}, err
+	}
+	s.cache.Lock()
+	defer s.cache.Unlock()
+	index := slices.IndexFunc(s.releases, func(r releaseOption) bool { return r.ID == s.newest })
+	if index < 0 {
+		return releaseOption{}, errors.New("No published installer packages are available.")
+	}
+	return s.releases[index], nil
 }
 
 func (o releaseOption) archiveName() string {

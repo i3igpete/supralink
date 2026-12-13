@@ -133,6 +133,50 @@ def test_cached_payload_without_archive():
         browser.close()
 
 
+def test_newest_release_button():
+    html = (Path(__file__).resolve().parents[2] / "installer/index.html").read_text(encoding="utf-8")
+    url = "http://127.0.0.1:63147/app/"
+    library = {"Chart": "Bundled chart", "ChartDigest": "chart-a", "Saved": [], "Releases": []}
+    beta6 = {"ID": "6", "Tag": "v0.1.0-beta.6", "Beta": True}
+    beta7 = {"ID": "7", "Tag": "v0.1.0-beta.7", "Beta": True}
+    with sync_playwright() as playwright:
+        browser = playwright.chromium.launch(executable_path=os.getenv("SUPRALINK_TEST_CHROMIUM"))
+        page = browser.new_page()
+        page.route(url, lambda route: route.fulfill(body=html, content_type="text/html"))
+        page.route("**/app/offline", lambda route: route.fulfill(json=library))
+        page.route("**/app/releases", lambda route: route.fulfill(json={**library, "Releases": [beta6, beta7]}))
+        lookups = []
+        page.route("**/app/newest", lambda route: lookups.append(route))
+        page.goto(url)
+        release = page.locator("#release")
+        newest = page.locator("#newest")
+        expect(newest).to_be_enabled()
+        expect(release).to_have_value("")
+
+        # A failed lookup keeps the current selection.
+        newest.click()
+        expect(page.locator("#downloadStatus")).to_have_text("Finding, downloading and checking the newest release…")
+        expect(newest).to_be_disabled()
+        lookups.pop().fulfill(json={**library, "Message": "Cannot reach GitHub. Check your internet connection and retry."})
+        expect(newest).to_be_enabled()
+        expect(release).to_have_value("")
+        expect(page.locator("#downloadStatus")).to_contain_text("Cannot reach GitHub")
+
+        page.route("**/app/install", lambda route: route.fulfill(json={"State": "checked", "Message": "Compatibility check passed."}))
+        page.locator("#check").click()
+        expect(page.locator("#install")).to_be_enabled()
+        newest.click()
+        message = "v0.1.0-beta.7 is the newest release. It is selected and saved for offline use."
+        lookups.pop().fulfill(json={**library, "Releases": [beta6, beta7], "Saved": [beta7], "NewestID": "7", "Message": message})
+        expect(release).to_have_value("7")
+        expect(page.locator("#ready")).to_be_visible()
+        expect(page.locator("#downloadStatus")).to_have_text(message)
+        # The selected dashboard changed, so the vehicle must be checked again.
+        expect(page.locator("#install")).to_be_disabled()
+        browser.close()
+
+
 if __name__ == "__main__":
     test_release_ui()
     test_cached_payload_without_archive()
+    test_newest_release_button()

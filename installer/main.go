@@ -83,7 +83,7 @@ func main() {
 		}
 		action := strings.TrimPrefix(r.URL.Path, prefix)
 		switch action {
-		case "offline", "releases", "download", "chart":
+		case "offline", "releases", "download", "newest", "chart":
 			if !library.TryLock() {
 				reply(offlineView{Message: "Another download library operation is running."})
 				return
@@ -95,7 +95,7 @@ func main() {
 				return
 			}
 			var err error
-			var message, chartResult, chartError string
+			var message, chartResult, chartError, newestID string
 			ctx, cancel := context.WithTimeout(r.Context(), 3*time.Minute)
 			defer cancel()
 			switch action {
@@ -111,10 +111,21 @@ func main() {
 				} else {
 					chartError = err.Error()
 				}
-			case "download":
-				err = downloads.download(ctx, in.ID)
+			case "download", "newest":
+				var newest releaseOption
+				if action == "newest" {
+					newest, err = downloads.newestRelease(ctx)
+					in.ID = newest.ID
+				}
+				if err == nil {
+					err = downloads.download(ctx, in.ID)
+				}
 				if err == nil {
 					message = "Release saved for offline use."
+					if action == "newest" {
+						message = newest.Tag + " is the newest release. It is selected and saved for offline use."
+						newestID = newest.ID
+					}
 					if chartErr := downloads.refreshChart(ctx); chartErr != nil {
 						chartError = chartErr.Error()
 					} else {
@@ -126,7 +137,7 @@ func main() {
 				message = err.Error()
 			}
 			view := downloads.view(message)
-			view.ChartResult, view.ChartError = chartResult, chartError
+			view.ChartResult, view.ChartError, view.NewestID = chartResult, chartError, newestID
 			reply(view)
 		case "local-keys":
 			reply(inspection{Result: localKeyStatus(openLocalAgent)})
