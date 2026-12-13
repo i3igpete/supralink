@@ -4,7 +4,41 @@
 #include <stdio.h>
 #include <string.h>
 
+/* Expected intervals are deliberately independent of the scheduler constants. */
+static void check_most_interval(unsigned page,unsigned channel,unsigned expected_ms) {
+    assert(page_channels(page) & BIT(channel));
+    for(unsigned i=0;i<sizeof channels/sizeof channels[0];++i) {
+        if(channels[i].channel!=channel) continue;
+        unsigned actual_ms=most_interval(page,channels+i);
+        if(actual_ms!=expected_ms)
+            fprintf(stderr,"MOST page %u DID %04X: expected %u ms, got %u ms\n",
+                    page,channels[i].id,expected_ms,actual_ms);
+        assert(actual_ms==expected_ms);
+        return;
+    }
+    assert(0 && "Missing MOST channel definition");
+}
+
+static void check_most_polling_targets(void) {
+    check_most_interval(OVERVIEW_PAGE,BOOST,20);
+    check_most_interval(OVERVIEW_PAGE,RPM,20);
+    check_most_interval(OVERVIEW_PAGE,PRESSURE,20);
+    check_most_interval(OVERVIEW_PAGE,AFR,50);
+    check_most_interval(INTAKE_PAGE,BOOST,50);
+    check_most_interval(INTAKE_PAGE,RPM,50);
+    check_most_interval(INTAKE_PAGE,MANIFOLD,33);
+    check_most_interval(INTAKE_PAGE,AFR,50);
+    check_most_interval(INTAKE_PAGE,RAIL_ACTUAL,50);
+    check_most_interval(INTAKE_PAGE,RAIL_TARGET,50);
+    check_most_interval(INTAKE_PAGE,FUEL_FLOW,50);
+    check_most_interval(OIL_PAGE,RPM,20);
+    check_most_interval(OIL_PAGE,PRESSURE,20);
+    check_most_interval(G_METER_PAGE,RPM,20);
+    check_most_interval(G_METER_PAGE,PRESSURE,20);
+}
+
 int main(void) {
+    check_most_polling_targets();
     /* Acceleration comes from CDS. The worker only reads these two DME channels here. */
     assert(page_channels(G_METER_PAGE)==(BIT(RPM)|BIT(PRESSURE)));
     assert(page_channels(INTAKE_PAGE)==(BIT(INTAKE)|BIT(OUTSIDE)|BIT(MANIFOLD)|BIT(BOOST)|BIT(RPM)|
@@ -92,6 +126,6 @@ int main(void) {
             assert(!scalar_value(channels+i,&missing,1,&c));
         }
     }
-    puts("PASS: shift lights, independent wheel fields and scalar lengths");
+    puts("PASS: fixed MOST polling targets, shift lights, independent wheel fields and scalar lengths");
     return 0;
 }

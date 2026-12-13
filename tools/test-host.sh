@@ -20,7 +20,7 @@ cc "${flags[@]}" -pthread -DMOST_HOST -Isrc -Itests supralink/collector.c supral
 cc "${flags[@]}" supralink/test_factory_tires.c -o "$out/test-factory-tires"
 "$out/test-factory-tires"
 python3 -Bu supralink/test_most_fallback.py "$out/host-worker"
-for cost in 10 20 50 100 150 200 300; do
+for cost in 5 10 20 50 100 150 200 300; do
     python3 -Bu supralink/test_most_cadence.py --reply-ms "$cost"
     python3 -Bu supralink/test_most_cadence.py --single-only --reply-ms "$cost"
 done

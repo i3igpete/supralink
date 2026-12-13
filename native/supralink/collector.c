@@ -323,7 +323,7 @@ static int collect(struct diag_link *link,int parent,struct page_subscription *s
         if(sample.page==INTAKE_PAGE && !on_most && !(previous_read & BIT(MANIFOLD)))
             reserved|=BIT(MANIFOLD);
         enum { NORMAL_TURN, FLOW_TURN, RESERVED_TURN, BOOST_TURN, OVERDUE_TURN, RPM_TURN };
-        enum { OVERVIEW_SERVICE_MS=1500 };
+        enum { OVERVIEW_PRIORITY_MS=40, OVERVIEW_SERVICE_MS=1500 };
         int reserved_selected=NORMAL_TURN;
         int read_wheels=!on_most && sample.page==0;
         uint64_t earliest=read_wheels ? chassis_due : UINT64_MAX, best=0;
@@ -396,20 +396,23 @@ static int collect(struct diag_link *link,int parent,struct page_subscription *s
                     turn=RESERVED_TURN;
                     score=1+missed-turns;
                 }
-                /* One grouped reply refreshes every fast gauge. With single
-                 * reads protect shift lights while pressure and AFR get turns. */
-                if(sample.page==OVERVIEW_PAGE && !grouped) {
-                    if(ch==BOOST && missed>=MOST_RPM_TURNS &&
+                /* With separate Overview reads, let oil pressure compete at
+                 * 20 ms before boost and RPM claim their highest priority.
+                 * Otherwise they can take two of every three slots indefinitely. */
+                const int separate=sample.page==OVERVIEW_PAGE && !grouped;
+                const uint64_t wait_ms=now-(last[i]?last[i]:started);
+                const int urgent=!separate || !last[i] || wait_ms>=OVERVIEW_PRIORITY_MS;
+                if(separate) {
+                    if(ch==BOOST && urgent && missed>=MOST_RPM_TURNS &&
                        now-last_secondary<OVERVIEW_SERVICE_MS) turn=BOOST_TURN;
                     /* Keep a fixed service deadline for pressure and AFR
                      * even if the link cannot complete a full round in time. */
-                    const uint64_t wait_ms=now-(last[i]?last[i]:started);
                     if((ch==PRESSURE || ch==AFR) && wait_ms>=OVERVIEW_SERVICE_MS) {
                         turn=OVERDUE_TURN;
                         score=wait_ms;
                     }
                 }
-                if(ch==RPM && sample.page!=INTAKE_PAGE && !(previous_read & BIT(RPM)) &&
+                if(ch==RPM && urgent && sample.page!=INTAKE_PAGE && !(previous_read & BIT(RPM)) &&
                    (grouped || !(penultimate_read & BIT(RPM)))) turn=RPM_TURN;
             }
             if(turn>reserved_selected || (turn==reserved_selected && score>best)) {

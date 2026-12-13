@@ -102,9 +102,8 @@ static inline unsigned page_interval(unsigned page, const struct scalar *r,int g
 static inline unsigned most_interval(unsigned page,const struct scalar *r) {
     if(r->channel==BOOST || r->channel==RPM || r->channel==PRESSURE)
         return page==INTAKE_PAGE ? 50 : 20;
-    /* Allow separate boost, RPM and pressure reads between AFR samples. */
-    if(r->channel==AFR) return page==OVERVIEW_PAGE ? 125 : 100;
-    if(r->channel==FUEL_FLOW) return 250;
+    if(r->channel==AFR || r->channel==RAIL_ACTUAL ||
+       r->channel==RAIL_TARGET || r->channel==FUEL_FLOW) return 50;
     return page_interval(page,r,0);
 }
 /* supra-can origin/main 351aeee: config/pids.json, diagnostic_readings.json.

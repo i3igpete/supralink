@@ -34,9 +34,9 @@ The [per-page polling reference](../../docs/DASHBOARD_POLLING.md) lists every di
 
 | Page | Active inputs and target intervals |
 |---|---|
-| Overview | MOST requests boost, shift-light RPM and oil pressure every 20 ms and AFR every 125 ms. HSFZ targets 20 ms grouped or 40 ms individually and AFR every 250 ms. Both request intake/oil/coolant/transmission temperatures every second and outside air every 2 s. Wheel readings target about 1 s. Local CDS supplies both pedal bars. |
+| Overview | MOST requests boost, shift-light RPM and oil pressure every 20 ms and AFR every 50 ms. HSFZ targets 20 ms grouped or 40 ms individually and AFR every 250 ms. Both request intake/oil/coolant/transmission temperatures every second and outside air every 2 s. Wheel readings target about 1 s. Local CDS supplies both pedal bars. |
 | Oil & Cooling | RPM and pressure target 20 ms on MOST. HSFZ targets 20 ms for RPM and 50 ms for separate pressure reads. Oil temperature targets 1 s. Coolant, radiator outlet, turbo pump feedback and target, and fan request target 2 s. |
-| Intake & Fuel | Manifold 33 ms and rail pressures 250 ms. MOST requests boost/RPM every 50 ms, lambda every 100 ms and fuel flow every 250 ms. HSFZ targets 100, 250 and 1000 ms respectively. Both request intake air every second, outside and pre-throttle air every 2 s, and fuel temperature every 2.5 s. |
+| Intake & Fuel | Both transports target 33 ms for manifold pressure. MOST targets 50 ms for boost, RPM, lambda, both rail pressures and fuel flow. HSFZ targets 100 ms for boost and RPM, 250 ms for lambda and both rail pressures, and 1000 ms for fuel flow. Both request intake air every second, outside and pre-throttle air every 2 s, and fuel temperature every 2.5 s. |
 | Ignition | MOST reads and publishes cylinders 1–6 individually in order, as in beta 7. HSFZ can read all six together. Each angle targets 20 ms, subject to the time for a complete sweep. The three summary angles target 100 ms and share the available bandwidth. |
 | G-meter | RPM and oil pressure target 20 ms on MOST. HSFZ targets 20 ms for RPM and 50 ms for separate pressure reads. Local CDS supplies lateral and longitudinal acceleration. |
 

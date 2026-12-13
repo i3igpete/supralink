@@ -11,12 +11,12 @@ PAGES = ["Overview", "Oil & Cooling", "Intake", "Ignition", "G-meter"]
 # Expected request intervals are independent of simulated response time
 # and grouped-read support. Background reads have their own schedule.
 TARGETS = [
-    {"4205": 20, "4807": 20, "4436": 20, "5889": 125, "580F": 1000, "4402": 1000,
+    {"4205": 20, "4807": 20, "4436": 20, "5889": 50, "580F": 1000, "4402": 1000,
      "4300": 1000, "4650": 1000, "5512": 2000},
     {"4807": 20, "4436": 20, "4402": 1000, "4300": 2000, "5890": 2000,
      "40E6": 2000, "5910": 2000, "5593": 2000},
-    {"4205": 50, "4807": 50, "4A2D": 33, "5889": 100, "5658": 250, "56C1": 250,
-     "4521": 250, "580F": 1000, "5512": 2000, "59D4": 2000, "4AD5": 2500},
+    {"4205": 50, "4807": 50, "4A2D": 33, "5889": 50, "5658": 50, "56C1": 50,
+     "4521": 50, "580F": 1000, "5512": 2000, "59D4": 2000, "4AD5": 2500},
     {"4A49": 20, "4A4A": 20, "4A4C": 20, "4A4D": 20, "4A4E": 20, "4A4F": 20,
      "5624": 100, "59FA": 100, "59FD": 100},
     {"4807": 20, "4436": 20},
@@ -47,13 +47,19 @@ def measure(executable, page, cost, mode):
         assert warm, (page, did, "no steady-state samples")
         if page == 2 and did == "4521":
             assert statistics.median(warm) <= max(450, 16 * cost), ("fuel flow", mode, cost)
+        # With capacity to spare, the collector must deliver the 50 ms
+        # targets. Separate Overview reads can put the fast trio ahead of AFR.
+        if cost == 5 and did in {"5889", "5658", "56C1", "4521"} and requested != "0":
+            limit = 60 if page == 0 and mode == "single" else 50
+            assert statistics.median(warm) <= limit, ("fast link", page, mode, did)
+            assert max(warm) <= 60, ("fast link gap", page, mode, did, max(warm))
         if requested != "0" and cost == 10:
             if page in (0, 1, 4) and did in {"4205", "4807", "4436"}:
                 assert statistics.median(warm) <= 35, ("fast gauges", page, mode, did)
-            if page == 2 and did in {"4205", "4807", "4521"}:
-                assert statistics.median(warm) <= (350 if did == "4521" else 85), ("Intake", mode, did)
+            if page == 2 and did in {"4205", "4807", "5658", "56C1", "4521"}:
+                assert statistics.median(warm) <= 85, ("Intake", mode, did)
             if did == "5889":
-                assert statistics.median(warm) <= 150, ("lambda", page, mode)
+                assert statistics.median(warm) <= (110 if page == 0 else 85), ("lambda", page, mode)
         if requested == "0":
             assert max(warm) <= 40000, ("background", page, did, max(warm))
             continue
