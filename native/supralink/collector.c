@@ -227,7 +227,7 @@ static int collect(struct diag_link *link,int parent,struct page_subscription *s
     uint64_t most_cost=0;
     unsigned confirmed_groups=0;
     unsigned slow_groups=0,costly_pages=0;
-    int deferred=0,serial_comparison=0;
+    int deferred=0;
     struct ignition_sweep ignition={0};
     unsigned next_cylinder=CYL1;
     uint64_t sweep_finished=0;
@@ -281,7 +281,7 @@ static int collect(struct diag_link *link,int parent,struct page_subscription *s
                 next_cylinder=CYL1;
                 sweep_finished=0;
                 primed=rail_singles=0;
-                deferred=serial_comparison=0;
+                deferred=0;
                 slow_groups=0;
                 previous_read=penultimate_read=0;
                 started=now;
@@ -296,7 +296,11 @@ static int collect(struct diag_link *link,int parent,struct page_subscription *s
         int selected=-1;
         const uint64_t wanted=page_channels(sample.page);
         unsigned page_bit=1u<<sample.page;
-        uint64_t group=deferred || ((*disabled_groups | costly_pages) & page_bit) ? 0 : fast_group(sample.page);
+        /* Stream angles in cylinder order on MOST as in beta 7. A slow
+         * six-angle reply blocks every update until the whole group arrives. */
+        const int individual=deferred || (on_most && sample.page==IGNITION_PAGE) ||
+                             ((*disabled_groups | costly_pages) & page_bit);
+        uint64_t group=individual ? 0 : fast_group(sample.page);
         /* Get the first readings on screen before an unknown group can time out. */
         int grouped=group && ((confirmed_groups & page_bit) || (primed & group)==group);
         /* Once a due boost or shift-light RPM read has missed two turns, it
@@ -541,9 +545,7 @@ static int collect(struct diag_link *link,int parent,struct page_subscription *s
                 int lost_reading=(sample.page==IGNITION_PAGE || (on_most && sample.page!=INTAKE_PAGE)) &&
                                  (single_values & group & ~sample.valid);
                 int costly=measured && elapsed>=40 && 10*elapsed>=9*separate;
-                int lost_comparison=on_most && sample.page==IGNITION_PAGE &&
-                                    serial_comparison && elapsed>IGNITION_SWEEP_MS;
-                if(!group_only_values && (costly || lost_reading || lost_comparison)) {
+                if(!group_only_values && (costly || lost_reading)) {
                     if(++slow_groups>=3) costly_pages |= page_bit;
                 } else slow_groups=0;
             } else {
@@ -580,10 +582,7 @@ static int collect(struct diag_link *link,int parent,struct page_subscription *s
                 if(r->channel>=CYL1 && r->channel<=CYL6) {
                     record_cylinder(&ignition,&sample,r->channel,bd_mono_ms());
                     next_cylinder=r->channel==CYL6 ? CYL1 : r->channel+1;
-                    if(r->channel==CYL6) {
-                        sweep_finished=bd_mono_ms();
-                        serial_comparison=sample.ignition.time>=now;
-                    }
+                    if(r->channel==CYL6) sweep_finished=bd_mono_ms();
                 }
                 last[selected]=now;
                 primed |= BIT(r->channel);

@@ -64,6 +64,7 @@ def grouped_most_replay(executable):
                 frames = packets(child.stdout, timeout=5)
                 start = None
                 grouped, slow = [], []
+                cylinders = 0
                 # Also check the old 8 s coolant and 3 s fuel-flow throttles.
                 check = {1: 8, 2: 42}.get(page)
                 for packet in frames:
@@ -74,6 +75,21 @@ def grouped_most_replay(executable):
                     updated, *_ = EXCHANGE.unpack_from(packet, EXCHANGE_OFFSET)
                     if start is None:
                         start = t
+                    if page == 3:
+                        # Even when a group would succeed, MOST should stream
+                        # consecutive cylinders and finish each six-way sweep.
+                        if updated & mask:
+                            assert updated == 1 << (25 + cylinders % 6), (cylinders, updated)
+                            assert valid & updated
+                            cylinders += 1
+                            if cylinders % 6 == 0:
+                                sweep, comparable, *_ = IGNITION.unpack_from(packet, IGNITION_OFFSET)
+                                assert sweep and comparable == 63
+                            if cylinders == 18:
+                                break
+                        elif cylinders % 6:
+                            raise AssertionError(("interrupted MOST ignition sweep", cylinders, updated))
+                        continue
                     if valid & updated & mask == mask:
                         grouped.append(t)
                     if check and valid & updated & (1 << check):
@@ -81,6 +97,9 @@ def grouped_most_replay(executable):
                     if len(grouped) >= 3 and (not check or len(slow) >= 2):
                         break
                     assert t-start < 3600, (page, grouped, slow)
+                if page == 3:
+                    assert cylinders == 18
+                    continue
                 gaps = sorted(b-a for a, b in zip(grouped, grouped[1:]))
                 assert gaps[len(gaps)//2] < (350 if page == 2 else 65), (page, gaps)
                 if check:
@@ -106,7 +125,7 @@ def grouped_most_replay(executable):
         finally:
             child.terminate()
             child.wait(timeout=4)
-    print("PASS: all five MOST pages publish grouped DME readings and fast links use ENET targets")
+    print("PASS: MOST streams individual ignition angles and groups fast readings on the other four pages")
 
 
 def intake_fuel_most_replay(executable):

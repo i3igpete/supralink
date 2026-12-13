@@ -83,6 +83,9 @@ int most_fake_bind(void)
         fake_dme_raw("2248074436", oil, sizeof oil);
         fake_dme_raw("22565856C1", rail, sizeof rail);
         fake_dme_raw("224A494A4A4A4C4A4D4A4E4A4F", ignition, sizeof ignition);
+        /* Cylinder 1 already has a single reply. Offer both paths for 2-6. */
+        for (i = 5; i < sizeof ignition; i += 4)
+            fake_dme_plain((ignition[i] << 8) | ignition[i+1], ignition+i+2, 2);
     }
     fake_dme_raw("010C", rpm, sizeof rpm);
     fake_dme_raw("010D", kph, sizeof kph);
