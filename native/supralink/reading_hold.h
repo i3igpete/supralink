@@ -12,26 +12,35 @@
 // would turn STALE (and the temperatures expire to "--") between two replies,
 // and each flip repaints a whole page.
 class ReadingHold {
-    enum { MaxPeriodMs=60000 };
+    enum { MaxPeriodMs=60000, RailPairSkewMs=750, RailPairLifetimeMs=2500 };
+    uint64_t railPairOldest;
+    double railDeltaPsi;
     uint64_t at[CHANNELS], freshUntil[CHANNELS], expires[CHANNELS], lastPacket, chain;
     double value[CHANNELS];
     unsigned page, visit, link, source, mostSlotMs;
     uint64_t lastUpdate;
     bool changingPage;
+    bool slowMost;
     // Measured time between two successful reads, per collector page and
     // channel (0 until known). It lasts across visits of a page on the same
     // link type: the page gets the same share of the link each time, and a
     // switch between HSFZ and MOST changes the timing completely.
     unsigned period[LAST_PAGE+1][CHANNELS], periodSource;
 
-    unsigned requestedPeriod(const scalar& r) const {
-        return page_interval(page,&r,0)*cooling_interval_scale(page,r.channel,source!=0);
+    unsigned freshnessPeriod(const scalar& r) const {
+        // Rail reads can arrive in bursts. Keep the original freshness window
+        // between successful reads; an explicit failure still marks the input stale.
+        if(page==INTAKE_PAGE && (r.channel==RAIL_ACTUAL || r.channel==RAIL_TARGET))
+            return source ? 1500 : 500;
+        // Flow keeps its 1 s target, but can wait several rounds for a
+        // secondary slot on a busy tunnel. Keep the slow-link hold floor.
+        if(page==INTAKE_PAGE && slowMost && r.channel==FUEL_FLOW) return 3000;
+        return page_interval(page,&r,0)*transport_interval_scale(page,r.channel,slowMost);
     }
     // Until two reads establish a channel's cadence, estimate its first
-    // round from traffic on this link. Overview serves two RPM turns and
-    // one each for boost, AFR, pressure and a rotating temperature in six.
+    // round from traffic on this link. Assume separate reads until measured.
     unsigned firstPeriod(const scalar& r) const {
-        const unsigned asked=requestedPeriod(r);
+        const unsigned asked=freshnessPeriod(r);
         if(!source) return asked;
         // RPM is the first Overview read. Allow its nominal three exchanges
         // before the adjacent replies can establish the actual slot cost.
@@ -41,9 +50,10 @@ class ReadingHold {
             return page==OIL_PAGE && r.channel==OIL && 10*mostSlotMs>asked ?
                    10*mostSlotMs : asked;
         }
-        unsigned turns=5*MOST_SCALAR_TURNS; // five temperatures sharing the sixth turn
+        const unsigned round=overview_turns(mostSlotMs);
+        unsigned turns=5*round; // five temperatures sharing a turn
         if(r.channel==RPM) turns=MOST_RPM_TURNS;
-        if(r.channel==BOOST || r.channel==PRESSURE || r.channel==AFR) turns=MOST_SCALAR_TURNS;
+        if(r.channel==BOOST || r.channel==PRESSURE || r.channel==AFR) turns=round;
         const unsigned estimate=turns*mostSlotMs;
         return estimate>asked ? estimate : asked;
     }
@@ -64,14 +74,14 @@ class ReadingHold {
     // Fix both deadlines at receipt. Navigating or changing link speed
     // cannot make an old sample fresh again.
     void setDeadlines(const scalar& r,uint64_t now) {
-        const unsigned asked=requestedPeriod(r), measured=expectedPeriod(r);
+        const unsigned asked=freshnessPeriod(r), measured=expectedPeriod(r);
         unsigned overdue=asked+asked/2<250 ? 250 : asked+asked/2;
         if(measured>asked) overdue=measured+measured/2+250;
         if(fast(r.channel)) {
             unsigned cap=1000; // shift lights must stop on stale RPM
             if(source && r.channel!=RPM) {
                 // Leave at least 250 ms of STALE before hard expiry.
-                const unsigned budget=MOST_SCALAR_TURNS*mostSlotMs+250;
+                const unsigned budget=overview_turns(mostSlotMs)*mostSlotMs+250;
                 if(budget>cap) cap=budget<2250 ? budget : 2250;
             }
             if(overdue>cap) overdue=cap;
@@ -121,7 +131,8 @@ public:
 
     void clear() {
         __builtin_memset(at,0,sizeof at);
-        lastPacket=chain=0;
+        lastPacket=chain=railPairOldest=0;
+        slowMost=false;
         page=visit=link=source=0;
         changingPage=false;
         mostSlotMs=0; lastUpdate=0;
@@ -134,6 +145,7 @@ public:
         for(unsigned ch=0;ch<CHANNELS;++ch)
             if(!(shared & BIT(ch)) || (at[ch] && now>expires[ch])) at[ch]=0;
         chain=0;
+        railPairOldest=0;
         page=next;
         changingPage=true;
     }
@@ -163,6 +175,7 @@ public:
             clear();
             link=s.link_generation; source=nextSource;
         }
+        slowMost=source && !(s.recent_tires & SNAPSHOT_MOST_FAST);
         // Adjacent, distinct successful reads reveal the cost of a MOST
         // turn. Ignore long interruptions and repeated reads of one DID.
         const uint64_t gap=s.time-lastPacket;
@@ -176,6 +189,26 @@ public:
         lastPacket=s.time;
         const uint64_t attempts=s.updated & page_channels(page);
         record(s,attempts,true);
+        const uint64_t rail=BIT(RAIL_ACTUAL)|BIT(RAIL_TARGET);
+        if(!(attempts & rail)) return;
+        if((chain & rail)!=rail) {
+            railPairOldest=0;
+            return;
+        }
+        // Keep a completed comparison while the next individual read is in flight.
+        const uint64_t oldest=at[RAIL_ACTUAL]<at[RAIL_TARGET] ? at[RAIL_ACTUAL] : at[RAIL_TARGET];
+        if(s.time-oldest<=RailPairSkewMs) {
+            railPairOldest=oldest;
+            railDeltaPsi=value[RAIL_ACTUAL]-value[RAIL_TARGET];
+        }
+    }
+
+    bool railDifference(const snapshot& sample,uint64_t stale,uint64_t now,double& psi) const {
+        const uint64_t rail=BIT(RAIL_ACTUAL)|BIT(RAIL_TARGET);
+        if((sample.valid & ~stale & rail)!=rail || !railPairOldest ||
+           now<railPairOldest || now-railPairOldest>RailPairLifetimeMs) return false;
+        psi=railDeltaPsi;
+        return true;
     }
 
     // Apply after per-wheel source selection. Wheel eligibility and expiry are

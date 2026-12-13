@@ -22,6 +22,7 @@ cc "${flags[@]}" supralink/test_factory_tires.c -o "$out/test-factory-tires"
 python3 -Bu supralink/test_most_fallback.py "$out/host-worker"
 for cost in 20 50 100 150 200 300; do
     python3 -Bu supralink/test_most_cadence.py --reply-ms "$cost"
+    python3 -Bu supralink/test_most_cadence.py --single-only --reply-ms "$cost"
 done
 python3 -Bu supralink/test_replay.py "$out/host-worker"
 python3 -Bu supralink/test_latency.py "$out/host-worker"
@@ -58,7 +59,10 @@ c++ -std=gnu++98 -O2 -Wall -Wextra -Werror supralink/test_worker_process.cpp -o 
 "$out/test-worker-process"
 c++ -std=gnu++98 -O2 -Wall -Wextra -Werror -I"$base/assets/generated" supralink/test_topics.cpp -lz -o "$out/test-topics"
 (cd "$out" && ./test-topics)
-python3 -B supralink/fullscreen_art.py "$base/installer/payload/SupraLink" "$out/fullscreen_atlas.inc"
+mkdir -p "$out/SupraLink"
+cp "$base/installer/payload/SupraLink"/{SupraLink.xml,SupraLink_ALL_Images.zip} "$out/SupraLink/"
+python3 -B supralink/footer_icons.py --image-database "$out/SupraLink/SupraLink_ALL_Images.zip"
+python3 -B supralink/fullscreen_art.py "$out/SupraLink" "$out/fullscreen_atlas.inc"
 c++ -std=c++17 -O2 -Wall -Wextra -Werror -I"$out" -I"$base/assets/generated" supralink/test_fullscreen.cpp -lz -o "$out/test-fullscreen"
 "$out/test-fullscreen"
 c++ -std=c++17 -O2 -Wall -Wextra -Werror -I"$out" -I"$base/assets/generated" supralink/test_peak_markers.cpp -lz -o "$out/test-peak-markers"

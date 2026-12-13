@@ -2,6 +2,7 @@
 #include "dashboard.h"
 #include "factory_tires.h"
 #include "cds_pedals.h"
+#include "cds_fuel.h"
 #include "full_load.h"
 #include "cds_acceleration.h"
 #include "g_meter.h"
@@ -101,6 +102,7 @@ class SupraLink: public bmw::PluginApp {
     DashboardPreferences preferences;
     unsigned generation, images[FooterImage+1];
     CdsPedals pedals;
+    CdsFuel fuel;
     CdsAcceleration acceleration;
     gm::Model meter;
     uint64_t meterSince;
@@ -425,7 +427,7 @@ class SupraLink: public bmw::PluginApp {
     static bool blinkOn(uint64_t now) { return (now/500)%2==0; }
     void warningMarkers(uint64_t now) {
         const unsigned tab=unsigned(topics.page);
-        watch.seen(tab);
+        watch.seen(tab,now);
         for(unsigned i=0;i<topics::Screen::FOOTER_TABS;++i) {
             bool blink=false;
             const unsigned band=i==tab ? 0 : watch.marker(i,now,blink);
@@ -451,6 +453,12 @@ class SupraLink: public bmw::PluginApp {
         image(FooterImage,topics.footerImage());
         select_tire_source(&data,&primary,&factory,now);
         topics.staleChannels=hold.display(data,now);
+        topics.railDifference.ok=hold.railDifference(data,topics.staleChannels,now,topics.railDifference.value);
+        if(topics.page==INTAKE_PAGE) {
+            const double litres=fuel.litres(now);
+            topics.tankLitres=topics::Reading(litres,litres>=0);
+        }
+        topics.boostPeakPsi=peak.value;
         topics.bar=barUnit();
         if(valid(BOOST)) {
             snprintf(s,sizeof s,barUnit()?"%.2f":"%.1f",pressure(data.value[BOOST]));
@@ -530,8 +538,8 @@ class SupraLink: public bmw::PluginApp {
                 markedImage(3+i,resource,homepeaks::tick(homepeaks::frame(watch.peak(highest),hot)));
             else image(3+i,resource);
         }
-        // A red warning on any tab takes over the shift lights until that tab is opened.
-        if(watch.redAlert(now)) image(6,51600+(blinkOn(now)?13:15));
+        // When enabled, active or latched red alerts take priority over RPM.
+        if(preferences.alertFlashEnabled() && watch.redAlert(now)) image(6,51600+(blinkOn(now)?13:15));
         else image(6,51600+(preferences.shiftLights()?(valid(RPM) && !stale(RPM)?lights(data.value[RPM],now):0):15));
     }
     void refresh(uint64_t now) {
@@ -597,13 +605,13 @@ public:
               const bmw::Bundle& cfg,const bmw::Bundle& res)
        : PluginApp(d,n,a,b,v,cfg,res),child(-1),input(-1),watcher(0),streamGeneration(0),watching(false),sentPage(0),sentGeneration(0),load(),sentFullLoad(false),newGVisit(false),tireSettings(),focusedTireField(tires::NoField),tireState(0),used(0),pending(),primary(),
          tireChild(-1),tireInput(-1),tireUsed(0),tireRetry(0),tireCompleteAt(0),tirePending(),factory(),visible(false),preferences(),
-         generation(0),images(),pedals(),acceleration(accelerationChanged,this),meterSince(0),cdsFault(0),retry(0),peak(),data(),boostArcNeedsPublish(true),dashboardVisible(false),pageFramePending(false),hideAt(0),dashboardFocused(false),dashboardFocusKnown(false),fullscreenVisible(false),fullscreenGeometry(false),returnToOptions(false),previous_text(),previous_band() {
+         generation(0),images(),pedals(),fuel(milliseconds),acceleration(accelerationChanged,this),meterSince(0),cdsFault(0),retry(0),peak(),data(),boostArcNeedsPublish(true),dashboardVisible(false),pageFramePending(false),hideAt(0),dashboardFocused(false),dashboardFocusKnown(false),fullscreenVisible(false),fullscreenGeometry(false),returnToOptions(false),previous_text(),previous_band() {
         control[0]=control[1]=-1; topics.watch=&watch;
         focusedLimit=warnings::NoField;
     }
     ~SupraLink() { onFinalize(); }
     bool onFinalize() {
-        pedals.disconnect(*this); acceleration.disconnect(*this);
+        pedals.disconnect(*this); fuel.disconnect(*this); acceleration.disconnect(*this);
         // A request already on the wire finishes on its own; only its result is dropped.
         pageFramePending=false; fullscreen.close(); dashboardVisible=false; dashboardFocused=false; dashboardFocusKnown=false; hideAt=0;
         returnToOptions=false;
@@ -670,6 +678,7 @@ public:
         uint64_t now=milliseconds();
         if(dashboardVisible) {
             hideAt=0;
+            if(topics.page==INTAKE_PAGE) fuel.connect(*this,now);
             if(!wasShown && topics.page==G_METER_PAGE) {
                 meterSince=now; newGVisit=true; acceleration.connect(*this,now);
             }
@@ -684,6 +693,7 @@ public:
         } else {
             hold.clear();
             primary.valid=0;
+            if(wasShown && topics.page==INTAKE_PAGE) fuel.disconnect(*this);
             if(wasShown && topics.page==G_METER_PAGE) {
                 acceleration.disconnect(*this); meter.interrupt();
             }
@@ -710,7 +720,9 @@ public:
         if(topics.page==G_METER_PAGE) {
             acceleration.disconnect(*this); meter.interrupt();
         }
+        if(previous==INTAKE_PAGE) fuel.disconnect(*this);
         topics.select(page,now);
+        if(page==INTAKE_PAGE && dashboardVisible) fuel.connect(*this,now);
         newGVisit=page==G_METER_PAGE;
         if(newGVisit && dashboardVisible) {
             meterSince=now; acceleration.connect(*this,now);
@@ -809,9 +821,13 @@ public:
         refresh(now);
         return true;
     }
-    bool toggleShiftLights(const bmw::Parcel&) {
-        const bool saved=preferences.toggle(DashboardPreferences::ShiftLights,prefs,prefsTemporary);
+    void shiftLightModels() {
         updateModel(3636u,preferences.shiftLights());
+        updateModel(4414u,preferences.alertFlashEnabled());
+    }
+    template<DashboardPreferences::Toggle Flag> bool toggleShiftLights(const bmw::Parcel&) {
+        const bool saved=preferences.toggle(Flag,prefs,prefsTemporary);
+        shiftLightModels();
         if(!saved) {
             trace_event("SupraLink could not save shift-light preference\n");
             return false;
@@ -1035,7 +1051,7 @@ public:
         limitText(2,"Turn to change, press to save");
         limitText(4,"Turn to change, press to save");
         preferences.load(prefs);
-        updateModel(3636u,preferences.shiftLights());
+        shiftLightModels();
         peak.setMetric(barUnit());
         updateModel(153u,preferences.fullscreen());
         typedef bmw::Delegate<bool,const EventMap&> MapHandler;
@@ -1045,8 +1061,10 @@ public:
         addHandlerWithMap(100,1,focusHandler);
         typedef bmw::Delegate<bool,const bmw::Parcel&> Handler;
         Handler h; h.m_obj=this;
-        h.m_exec=&Handler::execImpl<SupraLink,&SupraLink::toggleShiftLights>;
+        h.m_exec=&Handler::execImpl<SupraLink,&SupraLink::toggleShiftLights<DashboardPreferences::ShiftLights> >;
         addHandler(40,h);
+        h.m_exec=&Handler::execImpl<SupraLink,&SupraLink::toggleShiftLights<DashboardPreferences::AlertFlashDisabled> >;
+        addHandler(4413,h);
         h.m_exec=&Handler::execImpl<SupraLink,&SupraLink::toggleFullscreen>;
         addHandler(63,h);
         h.m_exec=&Handler::execImpl<SupraLink,&SupraLink::visibility>;
@@ -1108,6 +1126,7 @@ public:
         addHandler(3902,11,h);
         h.m_exec=&Handler::execImpl<SupraLink,&SupraLink::optionsGroupFocus<false> >;
         addHandler(4260,1,h);  // Tire profile
+        addHandler(4410,1,h);  // Shift lights
         addHandler(3700,1,h);  // Units
         addHandler(3985,1,h);  // Color coding
         addHandler(4270,1,h);  // Developers options
@@ -1152,11 +1171,12 @@ public:
             pedals.disconnect(*this); stopChild(); stopTires();
         }
         if(__atomic_exchange_n(&cdsFault,0,__ATOMIC_ACQ_REL)) {
-            pedals.disconnect(*this); acceleration.disconnect(*this);
+            pedals.disconnect(*this); fuel.disconnect(*this); acceleration.disconnect(*this);
             if(dashboardVisible && topics.page==G_METER_PAGE) meter.acceleration(now,false,0,false,0);
         }
         if(visible) {
             pedals.connect(*this,now);
+            if(dashboardVisible && topics.page==INTAKE_PAGE) fuel.connect(*this,now);
             if(dashboardVisible && topics.page==G_METER_PAGE) acceleration.connect(*this,now);
             start(now);
         }
@@ -1210,6 +1230,7 @@ public:
 };
 extern "C" {
 extern const char supraLinkSnapshotABI[] = SUPRALINK_SNAPSHOT_ABI;
+extern const char supraLinkShiftLightsVersion[] = "SupraLink independent shift lights v2";
 extern const char supraLinkBoostArcVersion[] = "SupraLink live boost arc v1";
 PluginAppInfo pluginAppInfo={1,"SupraLink","owner-development",1,create_app<SupraLink>,destroy_app};
 }

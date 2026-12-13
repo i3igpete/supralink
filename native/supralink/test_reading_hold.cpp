@@ -297,7 +297,93 @@ static void requestedPace() {
     assert(staleAt(hold,packet(1040),1291)==BIT(BOOST));
 }
 
+static void checkRailPair() {
+    ReadingHold hold;
+    double delta=0;
+    snapshot s=most(1000,INTAKE_PAGE);
+    reply(hold,s,RAIL_ACTUAL,1450);
+    s=most(1200,INTAKE_PAGE);
+    reply(hold,s,RAIL_TARGET,1600);
+    uint64_t stale=hold.display(s,1200);
+    assert(hold.railDifference(s,stale,1200,delta) && delta==-150);
+    s=most(2000,INTAKE_PAGE);
+    reply(hold,s,RAIL_ACTUAL,1550);
+    stale=hold.display(s,2000);
+    assert(!stale && s.value[RAIL_ACTUAL]==1550);
+    assert(hold.railDifference(s,stale,2000,delta) && delta==-150);
+    s=most(2100,INTAKE_PAGE);
+    reply(hold,s,RAIL_TARGET,1550);
+    stale=hold.display(s,2100);
+    assert(hold.railDifference(s,stale,2100,delta) && delta==0);
+
+    // Both channels keep updating, but remain too far apart for a new pair.
+    reply(hold,most(3000,INTAKE_PAGE),RAIL_ACTUAL,2000);
+    reply(hold,most(3900,INTAKE_PAGE),RAIL_TARGET,2400);
+    stale=hold.display(s,4500);
+    assert(!stale && hold.railDifference(s,stale,4500,delta) && delta==0);
+    stale=hold.display(s,4501);
+    assert(!stale && !hold.railDifference(s,stale,4501,delta));
+
+    s=most(4600,INTAKE_PAGE);
+    reply(hold,s,RAIL_ACTUAL,2300);
+    stale=hold.display(s,4600);
+    assert(hold.railDifference(s,stale,4600,delta) && delta==-100);
+    assert(!hold.railDifference(s,BIT(RAIL_TARGET),4600,delta));
+    s=most(4650,INTAKE_PAGE);
+    s.updated=BIT(RAIL_TARGET); // explicit failed read
+    hold.observe(s);
+    stale=hold.display(s,4650);
+    assert(!hold.railDifference(s,stale,4650,delta));
+    s=most(5500,INTAKE_PAGE);
+    reply(hold,s,RAIL_TARGET,2350);
+    stale=hold.display(s,5500);
+    assert(!stale && !hold.railDifference(s,stale,5500,delta));
+    reply(hold,s,RAIL_ACTUAL,2300);
+    stale=hold.display(s,5500);
+    assert(hold.railDifference(s,stale,5500,delta) && delta==-50);
+    s=most(5600,INTAKE_PAGE,1);
+    hold.observe(s);
+    stale=hold.display(s,5600);
+    assert(!hold.railDifference(s,stale,5600,delta));
+}
+
+static void railPollingGap() {
+    ReadingHold railHold;
+    double delta=0;
+    for(unsigned t=1000;t<=2000;t+=250) {
+        reply(railHold,most(t,INTAKE_PAGE),RAIL_ACTUAL,1450);
+        reply(railHold,most(t+30,INTAKE_PAGE),RAIL_TARGET,1600);
+    }
+    snapshot rail=most(2030,INTAKE_PAGE);
+    uint64_t stale=railHold.display(rail,2900);
+    assert(railHold.railDifference(rail,stale,2900,delta) && delta==-150);
+}
+
+static void rejectedLambdaAndMisses() {
+    ReadingHold hold;
+    snapshot s=packet(1000);
+    reply(hold,s,AFR,14.7);
+    const unsigned char rejected[]={0xff,0xff};
+    double value=0;
+    const scalar* lambda=channels;
+    while(lambda->channel!=AFR) ++lambda;
+    assert(!scalar_value(lambda,rejected,sizeof rejected,&value));
+    for(unsigned t=1250;t<=2000;t+=250) {
+        s=packet(t);
+        s.updated=BIT(AFR);
+        hold.observe(s);
+        assert(hold.display(s,t)==BIT(AFR) && s.value[AFR]==14.7 && !s.updated);
+    }
+    assert(!hold.display(s,3501) && !s.valid);
+    s=packet(3600);
+    reply(hold,s,AFR,14.3);
+    assert(!hold.display(s,3600) && s.valid==BIT(AFR) && s.value[AFR]==14.3);
+}
+
 int main() {
+    rejectedLambdaAndMisses();
+    checkRailPair();
+    railPollingGap();
     checkOil(0); checkOil(1);
     lifecycle();
     sharedAcrossPages();
@@ -318,6 +404,19 @@ int main() {
         staleAt(h,most(11000),13501,&valid);
         assert(!(valid&BIT(fast[i])));
     }
+    // A fast MOST link follows the same 2 s coolant cadence as Ethernet.
+    ReadingHold responsive;
+    snapshot cooling=most(1000,OIL_PAGE);
+    cooling.recent_tires|=SNAPSHOT_MOST_FAST;
+    reply(responsive,cooling,COOLANT,90);
+    assert(staleAt(responsive,cooling,4001)==BIT(COOLANT));
+    cooling.recent_tires=SNAPSHOT_DME_MOST;
+    cooling.time=4100;
+    responsive.observe(cooling);
+    // A schedule change alone cannot refresh a previously stale reading.
+    assert(staleAt(responsive,cooling,4100)==BIT(COOLANT));
+    reply(responsive,cooling,COOLANT,91);
+    assert(!staleAt(responsive,cooling,8100));
     measuredTemperatures();
     delayedFirstTemperaturePair();
     requestedPace();

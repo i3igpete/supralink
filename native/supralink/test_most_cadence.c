@@ -16,7 +16,7 @@
 enum { START_MS=100000, RUN_MS=3600000 };
 static uint64_t clock_ms=START_MS;
 static unsigned reply_ms, switch_ms, next_page;
-static int stream_frames, selected;
+static int stream_frames, selected, singles;
 volatile sig_atomic_t diag_running=1;
 
 uint64_t bd_mono_ms(void) { return clock_ms; }
@@ -53,19 +53,27 @@ int diag_link_request(struct diag_link *link,unsigned ecu,const unsigned char *r
                       const unsigned char *prefix,unsigned prefix_size,unsigned char *reply,
                       unsigned capacity,unsigned timeout,unsigned *negative) {
     (void)link; (void)timeout; *negative=0;
-    assert(ecu==0x12 && size==3 && req[0]==0x22 && prefix_size==3);
-    for(unsigned i=0;i<COUNT(channels);++i) {
+    assert(ecu==0x12 && size>=3 && size%2 && req[0]==0x22);
+    assert(prefix_size==(size==3 ? 3u : 1u) && prefix[0]==0x62);
+    if(size>3) assert(!singles);
+    reply[0]=0x62;
+    unsigned pos=1;
+    for(unsigned k=1;k<size;k+=2) {
+        unsigned i=0;
+        while(i<COUNT(channels) && channels[i].id!=256u*req[k]+req[k+1]) ++i;
+        assert(i<COUNT(channels));
         const struct scalar *r=&channels[i];
-        if(r->id!=256u*req[1]+req[2]) continue;
-        assert(capacity>=3+r->bytes);
-        memcpy(reply,prefix,3);
-        memset(reply+3,0,r->bytes);
-        if(r->channel==AFR) reply[3]=0x10;
-        if(r->channel==COOLANT) reply[3]=0x0e;
-        clock_ms+=reply_ms;
-        return 3+r->bytes;
+        assert(pos+2+r->bytes<=capacity);
+        memcpy(reply+pos,req+k,2);
+        pos+=2;
+        memset(reply+pos,0,r->bytes);
+        if(r->channel==AFR) reply[pos]=0x10;
+        if(r->channel==COOLANT) reply[pos]=0x0e;
+        if(r->channel==PRE_THROTTLE) reply[pos]=0x30;
+        pos+=r->bytes;
     }
-    abort();
+    clock_ms+=reply_ms;
+    return (int)pos;
 }
 void diag_link_init(struct diag_link *link,const struct diag_link_cfg *cfg) {
     (void)link; (void)cfg; abort();
@@ -80,11 +88,13 @@ int diag_hsfz_exchange(int fd,unsigned ecu,const unsigned char *req,unsigned n,
 }
 
 int main(int argc,char **argv) {
-    if(argc!=3 && argc!=5) return 2;
-    if(argc==5) {
+    if(argc!=4 && argc!=6) return 2;
+    singles=!strcmp(argv[3],"single");
+    if(!singles && strcmp(argv[3],"group")) return 2;
+    if(argc==6) {
         stream_frames=1;
-        next_page=(unsigned)atoi(argv[3]);
-        switch_ms=(unsigned)atoi(argv[4]);
+        next_page=(unsigned)atoi(argv[4]);
+        switch_ms=(unsigned)atoi(argv[5]);
     }
     struct page_subscription page={0};
     page.page=(unsigned)atoi(argv[1]);
@@ -93,14 +103,16 @@ int main(int argc,char **argv) {
     /* Write the visible channel definitions for the same code revision. */
     for(unsigned i=0;i<COUNT(channels);++i) {
         const struct scalar *r=&channels[i];
+        if(!stream_frames && (watch_channels(1)&~page_channels(page.page)&BIT(r->channel)))
+            printf("W %u %04X 0\n",r->channel,r->id);
         if(!stream_frames && (page_channels(page.page)&BIT(r->channel)) && r->target==0x12)
-            printf("D %u %04X %u\n",r->channel,r->id,page_interval(page.page,r,0)*
-                   cooling_interval_scale(page.page,r->channel,1));
+            printf("D %u %04X %u\n",r->channel,r->id,page_interval(page.page,r,!singles)*
+                   transport_interval_scale(page.page,r->channel,reply_ms>MANIFOLD_INTERVAL_MS));
     }
     struct diag_link link={0};
     link.on_most=1;
     struct most_probe probe={0};
-    unsigned disabled=0;
+    unsigned disabled=singles ? ~0u : 0;
     uint64_t retry=0;
     return collect(&link,getppid(),&page,1,&disabled,&probe,&retry);
 }
