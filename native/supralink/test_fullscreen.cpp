@@ -233,12 +233,14 @@ static void checkFullscreenPreference() {
 
 // Map a physical tap on the 1280 x 480 CID into the dashboard's logical
 // coordinates and check every footer target. Overlap makes dispatch ambiguous.
-static int footerButtonAt(bool fullscreen, int screenX, int screenY) {
+template<size_t N>
+static int footerButtonAt(bool fullscreen, int screenX, int screenY,
+                          const expanded::ButtonBounds (&targets)[N], int count) {
     const int x = screenX * 1440 / 1280 - 180;
     const int y = screenY * 540 / 480 - 62;
     int hit = -1;
-    for (const expanded::ButtonBounds& button : expanded::buttonBounds) {
-        if (button.id < 350 || button.id > 354) continue;
+    for (const expanded::ButtonBounds& button : targets) {
+        if (button.id < 350 || int(button.id) >= 350+count) continue;
         const int* r = fullscreen ? button.fullscreen : button.standard;
         if (x >= int(r[0]) && x < int(r[0] + r[2]) &&
             y >= int(r[1]) && y < int(r[1] + r[3])) {
@@ -253,30 +255,39 @@ static int footerButtonAt(bool fullscreen, int screenX, int screenY) {
 // as in tools/test-idrive-navigation.py.
 static const int fullscreenIconX[] = {430,535,640,745,850};
 
-static void checkFooterTapTargets(bool fullscreen) {
+static void checkFooterTapTargets(bool fullscreen, bool stats) {
     // Screen coordinates measured on the visible icons, independently of the
     // generated RHMI hitboxes. A fingertip can land off-center on any icon.
     const int standardX[] = {531,617,702,787,873};
-    const int* centers = fullscreen ? fullscreenIconX : standardX;
+    const int sixStandard[] = {489,574,659,745,830,915};
+    const int sixFull[] = {378,483,588,692,797,902};
+    const int* centers = stats ? (fullscreen ? sixFull : sixStandard) : (fullscreen ? fullscreenIconX : standardX);
+    const int count = stats ? 6 : 5;
+    auto hit = [=](int x, int y) {
+        return stats ? footerButtonAt(fullscreen,x,y,expanded::statsFooterBounds,count)
+                     : footerButtonAt(fullscreen,x,y,expanded::buttonBounds,count);
+    };
     const int row = fullscreen ? 455 : 443;
-    for (int page = 0; page < 5; ++page) {
+    for (int page = 0; page < count; ++page) {
         const int target = 350 + page;
         for (int dx : {-16, 0, 16})
             for (int dy : {-10, 0, 10})
-                assert(footerButtonAt(fullscreen, centers[page] + dx, row + dy) == target);
-        assert(footerButtonAt(fullscreen, centers[page], row - 32) == -1);
-        if (page < 4) {
+                assert(hit(centers[page] + dx, row + dy) == target);
+        assert(hit(centers[page], row - 32) == -1);
+        if (page+1 < count) {
             const int boundary = (centers[page] + centers[page + 1]) / 2;
-            assert(footerButtonAt(fullscreen, boundary - 3, row) == target);
-            assert(footerButtonAt(fullscreen, boundary + 3, row) == target + 1);
+            assert(hit(boundary - 3, row) == target);
+            assert(hit(boundary + 3, row) == target + 1);
         }
     }
 }
 
 int main() {
     checkFullscreenPreference();
-    checkFooterTapTargets(false);
-    checkFooterTapTargets(true);
+    checkFooterTapTargets(false,false);
+    checkFooterTapTargets(false,true);
+    checkFooterTapTargets(true,false);
+    checkFooterTapTargets(true,true);
     // Glyph centers projected onto the 1280 x 480 fullscreen dashboard.
     unsigned checked=0;
     assert(expanded::boundsProperties[0]==20 && expanded::boundsProperties[1]==21);

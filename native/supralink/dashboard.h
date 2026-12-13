@@ -3,7 +3,7 @@
 #include <stdint.h>
 
 /* Bump whenever the collector/plugin pipe record layout changes. */
-#define SUPRALINK_SNAPSHOT_ABI "SupraLink snapshot ABI: 8"
+#define SUPRALINK_SNAPSHOT_ABI "SupraLink snapshot ABI: 9"
 
 enum channel { BOOST, RPM, PEDAL, BRAKE, AFR, INTAKE, OUTSIDE, OIL, COOLANT, TRANS,
                FL_P, FL_T, FR_P, FR_T, RL_P, RL_T, RR_P, RR_T,
@@ -12,6 +12,11 @@ enum channel { BOOST, RPM, PEDAL, BRAKE, AFR, INTAKE, OUTSIDE, OIL, COOLANT, TRA
 #define WHEEL_BITS ((uint64_t)255 << FL_P)
 enum { OVERVIEW_PAGE = 0, OIL_PAGE = 1, INTAKE_PAGE = 2, IGNITION_PAGE = 3,
        G_METER_PAGE = 4, LAST_PAGE = G_METER_PAGE };
+static inline int swipe_page(int page,int gesture,int tabs) {
+    if(gesture!=0 && gesture!=2) return page;
+    const int next=page+(gesture==0?1:-1);
+    return next>=0 && next<tabs ? next : page;
+}
 /* The cooling half of Oil & Cooling. These values change slowly, so they
  * leave most of the link to engine speed and oil pressure (page_interval). */
 #define COOLING_BITS (BIT(COOLANT)|BIT(RADIATOR)|BIT(TURBO_PUMP_ACTUAL)|BIT(TURBO_PUMP_CURRENT)|BIT(TURBO_PUMP_TARGET)|BIT(RADIATOR_FAN_REQUEST))
@@ -67,6 +72,8 @@ enum cooling_probe { PROBE_PUMP_TARGET, PROBE_PUMP_ACTUAL, PROBE_PUMP_AMPS, PROB
 struct pump_test_result {
     unsigned char status, nrc, length, data[16];
 };
+enum { ENET_UNKNOWN, ENET_CONFIGURED, ENET_DEFAULT };
+struct enet_target { unsigned char ip[4], source; };
 struct snapshot {
     uint64_t time, valid;
     unsigned recent_tires, page;
@@ -78,6 +85,8 @@ struct snapshot {
     uint64_t updated;
     unsigned link_generation, page_generation;
     struct pump_test_result pump_test[COOLING_PROBES];
+    /* The selected address belongs to this link generation. Fits the former tail padding. */
+    struct enet_target enet;
 };
 static inline void put(struct snapshot *s, unsigned ch, double value) {
     s->valid |= BIT(ch);
@@ -194,10 +203,5 @@ static inline int wheel(const unsigned char *d,unsigned n,struct wheel_values *v
     if(values->has_pressure) values->psi=pressure*.0145037738;
     if(values->has_temperature) values->celsius=(int)d[7]-50;
     return values->has_pressure || values->has_temperature ? (int)corner : -1;
-}
-static inline int lights(double rpm,uint64_t now) {
-    if(rpm>=6500) return (now/250)%2 ? 13 : 14;
-    if(rpm<=4500) return 0;
-    return (int)((rpm-4500)*12/2000);
 }
 #endif

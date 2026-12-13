@@ -9,11 +9,7 @@
 #include "../src/diag_link.h"
 #include "../src/gauge_core.h"
 #include "guest_io.h"
-#ifdef SUPRALINK_INSTALLER_GATEWAY
 #include "installer_gateway.h"
-#include "app_identity.h"
-static const char *installer_host(char host[16]);
-#endif
 
 #define COUNT(a) (sizeof(a)/sizeof((a)[0]))
 int run_factory_tires(int parent);
@@ -203,10 +199,11 @@ struct page_subscription {
     unsigned char pump_failure[COOLING_PROBES];
 };
 
-static int collect(struct diag_link *link,int parent,struct page_subscription *subscription,
+static int collect(struct diag_link *link,struct enet_target target,int parent,struct page_subscription *subscription,
                    unsigned link_generation,unsigned *disabled_groups,
                    struct most_probe *probe,uint64_t *chassis_retry_at) {
     struct snapshot sample={0};
+    sample.enet=target;
     sample.page=subscription->page;
     sample.page_generation=subscription->generation;
     sample.link_generation=link_generation;
@@ -629,31 +626,6 @@ link_lost:
     }
     return COLLECT_RETRY;
 }
-#ifdef SUPRALINK_INSTALLER_GATEWAY
-static int read_gateway(const char *path,unsigned char ip[4]) {
-    FILE *file=fopen(path,"rb");
-    if(!file) return 0;
-    char text[20];
-    size_t count=fread(text,1,sizeof text,file);
-    fclose(file);
-    return count<sizeof text && parse_installer_gateway(text,(unsigned)count,ip);
-}
-
-/* The Windows installer writes the gateway into SupraLink's own folder, and
- * iDriveDeck's installer shares one file under ID5. An install with neither,
- * such as the NBTApps package, uses the installer's default Ethernet address. */
-static const char *installer_host(char host[16]) {
-    static const char *const files[]={SUPRALINK_APP_DIR "gateway-ip.txt","/var/opt/hmi/data/ID5/gateway-ip.txt"};
-    unsigned char ip[4];
-    for(unsigned i=0;i<COUNT(files);++i) {
-        if(!read_gateway(files[i],ip)) continue;
-        snprintf(host,16,"%u.%u.%u.%u",ip[0],ip[1],ip[2],ip[3]);
-        return host;
-    }
-    return SUPRALINK_DEFAULT_GATEWAY;
-}
-#endif
-
 int main(int argc,char **argv) {
     if(argc==2 && !strcmp(argv[1],"--build-info")) {
         fputs("SupraLink G-meter polling collector v3\n" SUPRALINK_SNAPSHOT_ABI "\n",stderr);
@@ -673,20 +645,10 @@ int main(int argc,char **argv) {
         else if(!strcmp(argv[2],"hsfz")) cfg.transport=DIAG_HSFZ;
         else if(strcmp(argv[2],"auto")) return 2;
     }
-#if defined(SUPRALINK_INSTALLER_GATEWAY)
     char host[16];
-#elif defined(VEHICLE_GATEWAY_BYTES)
-    char host[16];
-    const unsigned char ip[]={VEHICLE_GATEWAY_BYTES};
-    snprintf(host,sizeof host,"%u.%u.%u.%u",ip[0],ip[1],ip[2],ip[3]);
-    cfg.host=host;
-#else
+    struct enet_target target={{0},ENET_UNKNOWN};
+#if !defined(SUPRALINK_INSTALLER_GATEWAY) && !defined(VEHICLE_GATEWAY_BYTES)
     cfg.port=46801;
-#ifdef SUPRALINK_EMULATOR
-    cfg.host="160.48.199.253";
-#else
-    cfg.host="127.0.0.1";
-#endif
 #endif
     struct page_subscription subscription={0};
     /* A MOST tunnel may reject a request the ENET gateway accepts. */
@@ -699,14 +661,16 @@ int main(int argc,char **argv) {
     diag_link_signals();
     diag_link_init(&link,&cfg);
     while(diag_running && getppid()==parent) {
-#ifdef SUPRALINK_INSTALLER_GATEWAY
-        if(link.fd<0 && !link.on_most && link.cfg.transport!=DIAG_MOST)
-            link.cfg.host=installer_host(host);
-#endif
+        if(link.fd<0 && !link.on_most) {
+            target=gateway_target();
+            const unsigned char *ip=target.ip;
+            snprintf(host,sizeof host,"%u.%u.%u.%u",ip[0],ip[1],ip[2],ip[3]);
+            if(link.cfg.transport!=DIAG_MOST) link.cfg.host=host;
+        }
         if(diag_link_up(&link)) {
             if(link.on_most && link.cfg.transport==DIAG_PREFER_MOST) fputs("transport: MOST\n",stderr);
             trace_event("SupraLink telemetry connected\n");
-            int result=collect(&link,parent,&subscription,++link_generation,&disabled_groups[diag_link_on_most(&link)!=0],
+            int result=collect(&link,target,parent,&subscription,++link_generation,&disabled_groups[diag_link_on_most(&link)!=0],
                                &probe,&chassis_retry_at);
             int switched=finish_probe(&probe,&link);
             if(result==COLLECT_STOP) break;
