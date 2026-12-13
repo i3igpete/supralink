@@ -49,6 +49,7 @@ type releaseOption struct {
 	ID, Tag, Digest string
 	Beta            bool
 	Archive         string `json:",omitempty"`
+	Local           bool   `json:",omitempty"` // Added from a ZIP on this PC (local.go)
 }
 type preparedRelease struct {
 	Release releaseOption
@@ -65,6 +66,7 @@ type offlineStore struct {
 type savedRelease struct {
 	releaseOption
 	ArchivePath string `json:",omitempty"`
+	added       time.Time
 }
 
 type offlineView struct {
@@ -74,6 +76,7 @@ type offlineView struct {
 	ChartResult, ChartError     string
 	PreferredID                 string
 	NewestID                    string `json:",omitempty"` // Set after "Get newest release" saved it
+	AddedID                     string `json:",omitempty"` // Set after "Add local build" saved it
 }
 
 func (s *offlineStore) get(ctx context.Context, endpoint, accept string, limit int64) ([]byte, error) {
@@ -219,6 +222,16 @@ func (s *offlineStore) registry() (firmwareRegistry, string, string) {
 }
 
 func (s *offlineStore) saved(id string) (preparedRelease, string, error) {
+	if localID.MatchString(id) {
+		dir := filepath.Join(s.localRoot(), id)
+		data, err := readLocalFile(filepath.Join(dir, "release.json"), 64<<10)
+		var meta preparedRelease
+		if err != nil || json.Unmarshal(data, &meta) != nil || meta.Release.ID != id || !meta.Release.Local ||
+			!sha256Text.MatchString(meta.Release.Digest) {
+			return preparedRelease{}, "", errors.New("add this local build again")
+		}
+		return meta, dir, nil
+	}
 	n, err := strconv.ParseInt(id, 10, 64)
 	if err != nil || n <= 0 || strconv.FormatInt(n, 10) != id {
 		return preparedRelease{}, "", errors.New("invalid download selection")
@@ -273,7 +286,7 @@ func (s *offlineStore) view(message string) offlineView {
 		if info, err := os.Stat(archive); err != nil || !info.Mode().IsRegular() || info.Size() == 0 {
 			archive = ""
 		}
-		v.Saved = append(v.Saved, savedRelease{meta.Release, archive})
+		v.Saved = append(v.Saved, savedRelease{releaseOption: meta.Release, ArchivePath: archive})
 		if info, err := os.Stat(filepath.Join(dir, "release.json")); err == nil && info.ModTime().After(recent) {
 			recent, v.PreferredID = info.ModTime(), meta.Release.ID
 		}
@@ -281,7 +294,40 @@ func (s *offlineStore) view(message string) offlineView {
 	if len(damaged) != 0 {
 		v.Message = strings.TrimSpace(v.Message + "\nDownload the offline files again for " + strings.Join(damaged, ", ") + ".")
 	}
+	var damagedLocal []string
+	locals, _ := os.ReadDir(s.localRoot())
+	for _, entry := range locals {
+		if !entry.IsDir() || !localID.MatchString(entry.Name()) {
+			continue
+		}
+		meta, dir, err := s.saved(entry.Name())
+		if err == nil {
+			_, err = readyPayload(dir, meta)
+		}
+		if err != nil {
+			damagedLocal = append(damagedLocal, entry.Name())
+			continue
+		}
+		var added time.Time
+		if info, err := os.Stat(filepath.Join(dir, "release.json")); err == nil {
+			added = info.ModTime()
+		}
+		v.Saved = append(v.Saved, savedRelease{releaseOption: meta.Release, added: added})
+		if added.After(recent) {
+			recent, v.PreferredID = added, meta.Release.ID
+		}
+	}
+	if len(damagedLocal) != 0 {
+		v.Message = strings.TrimSpace(v.Message + "\nAdd these local builds again: " + strings.Join(damagedLocal, ", ") + ".")
+	}
+	// Local builds first, the most recently added at the top, then releases from newest.
 	sort.Slice(v.Saved, func(i, j int) bool {
+		if v.Saved[i].Local != v.Saved[j].Local {
+			return v.Saved[i].Local
+		}
+		if v.Saved[i].Local {
+			return v.Saved[i].added.After(v.Saved[j].added)
+		}
 		a, _ := strconv.ParseInt(v.Saved[i].ID, 10, 64)
 		b, _ := strconv.ParseInt(v.Saved[j].ID, 10, 64)
 		return a > b

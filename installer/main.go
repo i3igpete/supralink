@@ -83,19 +83,30 @@ func main() {
 		}
 		action := strings.TrimPrefix(r.URL.Path, prefix)
 		switch action {
-		case "offline", "releases", "download", "newest", "chart":
+		case "offline", "releases", "download", "newest", "chart", "local":
 			if !library.TryLock() {
 				reply(offlineView{Message: "Another download library operation is running."})
 				return
 			}
 			defer library.Unlock()
-			var in struct{ ID string }
-			if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 8192)).Decode(&in); err != nil {
-				reply(downloads.view("Invalid download request."))
+			var in struct {
+				ID, Name string
+				Data     []byte // A local dashboard ZIP, sent as base64
+			}
+			limit := int64(8192)
+			if action == "local" {
+				limit = localArchiveLimit/3*4 + 8192
+			}
+			if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, limit)).Decode(&in); err != nil {
+				message := "Invalid download request."
+				if action == "local" {
+					message = "Could not read the local build. Choose a ZIP file below 64 MB."
+				}
+				reply(downloads.view(message))
 				return
 			}
 			var err error
-			var message, chartResult, chartError, newestID string
+			var message, chartResult, chartError, newestID, addedID string
 			ctx, cancel := context.WithTimeout(r.Context(), 3*time.Minute)
 			defer cancel()
 			switch action {
@@ -103,6 +114,13 @@ func main() {
 				err = downloads.refreshReleases(ctx)
 				if err == nil && len(downloads.releases) == 0 {
 					message = "No published installer packages are available."
+				}
+			case "local":
+				var added releaseOption
+				added, err = downloads.importLocal(in.Name, in.Data)
+				if err == nil {
+					message = added.Tag + " is saved and selected. It is a local build, not a published release."
+					addedID = added.ID
 				}
 			case "chart":
 				err = downloads.refreshChart(ctx)
@@ -137,7 +155,7 @@ func main() {
 				message = err.Error()
 			}
 			view := downloads.view(message)
-			view.ChartResult, view.ChartError, view.NewestID = chartResult, chartError, newestID
+			view.ChartResult, view.ChartError, view.NewestID, view.AddedID = chartResult, chartError, newestID, addedID
 			reply(view)
 		case "local-keys":
 			reply(inspection{Result: localKeyStatus(openLocalAgent)})

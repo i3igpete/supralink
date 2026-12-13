@@ -85,8 +85,9 @@ dialog:not([open]){display:none}
 <section class="prep stack release">
 <h3 class="step-heading"><span class="step-number">1</span> Dashboard release</h3>
 <select id="release" aria-label="Dashboard release"><option value="">Bundled dashboard</option></select>
-<div class="actions"><button id="newest" class="primary" type="button">Get newest release</button><button id="download" type="button">Download for offline use</button><button id="refresh" type="button">Refresh releases</button></div>
-<p class="minor">Internet access is required to browse releases, download the selected build, and update the compatibility chart.</p>
+<div class="actions"><button id="newest" class="primary" type="button">Get newest release</button><button id="download" type="button">Download for offline use</button><button id="refresh" type="button">Refresh releases</button><button id="addLocal" type="button">Add local build…</button></div>
+<input id="localFile" type="file" accept=".zip,application/zip" hidden>
+<p class="minor">Internet access is required to browse releases, download the selected build, and update the compatibility chart. <span id="localHint">Add local build takes a dashboard ZIP made on this PC, such as the one tools/package-dashboard.py writes.</span></p>
 <details id="savedFile" open hidden><summary>Saved release file</summary>
 <div class="value-line"><code class="saved-path" id="filename"></code><button type="button" data-copy="filename" aria-label="Copy installer file path">Copy</button></div></details>
 <p class="ready" data-state="pass" id="ready" role="status" hidden><span aria-hidden="true">✓</span> Ready for offline use</p>
@@ -162,10 +163,10 @@ function controls() {
   $('savedFile').hidden = !archivePath;
   $('ready').hidden = !file;
   $('download').disabled = !!preparing || !online.some(r=>r.ID===selected);
-  $('download').textContent = file ? 'Download again' : 'Download for offline use';
+  $('download').textContent = file && !file.Local ? 'Download again' : 'Download for offline use';
   $('check').disabled = !libraryLoaded || busy || (!!selected && !file);
   $('install').disabled = busy || !checked;
-  for(const id of ['newest','refresh','update']) $(id).disabled = !!preparing;
+  for(const id of ['newest','refresh','update','addLocal']) $(id).disabled = !!preparing;
   release.disabled = busy || !libraryLoaded;
   $('connection').inert = busy;
 }
@@ -192,18 +193,18 @@ function chartFeedback(text, error) {
   $('chartIcon').textContent = text ? (error?'✕':'✓') : '';
   $('chartMessage').textContent = text;
 }
-async function prepare(action) {
+async function prepare(action, extra={}) {
   if(preparing)return;
   const before=release.value;
   preparing=action;
   controls();
-  displayStatus('downloadStatus',({releases:'Checking GitHub Releases…',download:'Downloading and checking the selected release…',newest:'Finding, downloading and checking the newest release…'})[action]||'');
+  displayStatus('downloadStatus',({releases:'Checking GitHub Releases…',download:'Downloading and checking the selected release…',newest:'Finding, downloading and checking the newest release…',local:'Checking the local build…'})[action]||'');
   if(action==='chart') {
     chartFeedback('',false);
     $('chartMessage').textContent='Updating…';
   }
   try {
-    const response=await post(action,{ID:before});
+    const response=await post(action,{ID:before,...extra});
     const data=await response.json();
     if(!data.Chart) throw new Error(data.Message||'Could not read the download library.');
     const selected=release.value;
@@ -211,8 +212,8 @@ async function prepare(action) {
     saved=new Map((data.Saved||[]).map(r=>[r.ID,r]));
     online=data.Releases||[];
     const versions=[...online,...[...saved.values()].filter(r=>!online.some(o=>o.ID===r.ID))];
-    release.replaceChildren(new Option('Bundled dashboard',''),...versions.map(r=>new Option(r.Tag+(r.Beta?' · Beta':'')+(saved.has(r.ID)?' · Saved':''),r.ID)));
-    release.value=action==='offline' ? (data.PreferredID || '') : (action==='newest' && data.NewestID) || selected;
+    release.replaceChildren(new Option('Bundled dashboard',''),...versions.map(r=>new Option(r.Tag+(r.Beta?' · Beta':'')+(saved.has(r.ID)&&!r.Local?' · Saved':''),r.ID)));
+    release.value=action==='offline' ? (data.PreferredID || '') : (action==='newest' && data.NewestID) || (action==='local' && data.AddedID) || selected;
     if(release.selectedIndex<0) release.value='';
     if(libraryLoaded && (release.value!==selected || saved.get(selected)?.Digest!==previousDigest ||
        data.ChartDigest!==chartDigest)) clearCheck(changedInputs);
@@ -220,7 +221,7 @@ async function prepare(action) {
     $('chart').textContent=data.Chart;
     if(data.ChartError || data.ChartResult)chartFeedback(data.ChartError||data.ChartResult,!!data.ChartError);
     if(action==='download' && selected===before && saved.has(before))$('savedFile').open=true;
-    displayStatus('downloadStatus',data.Message==='Release saved for offline use.'?'':data.Message||'');
+    displayStatus('downloadStatus',data.Message==='Release saved for offline use.'?'':data.Message||'',action==='local'&&!data.AddedID?'fail':'');
   } catch(e) {
     if(action==='chart')chartFeedback(e.message,true);
     else displayStatus('downloadStatus',e.message,'fail');
@@ -230,6 +231,21 @@ $('download').onclick=()=>prepare('download');
 $('update').onclick=()=>prepare('chart');
 $('refresh').onclick=()=>prepare('releases');
 $('newest').onclick=()=>prepare('newest');
+$('addLocal').onclick=()=>{if(!preparing)$('localFile').click()};
+$('localFile').onchange=async()=>{
+  const file=$('localFile').files[0];
+  $('localFile').value='';
+  if(!file)return;
+  if(file.size>64*1024*1024){displayStatus('downloadStatus','The ZIP file is larger than 64 MB.','fail');return}
+  let data;
+  try {
+    const bytes=new Uint8Array(await file.arrayBuffer());
+    let text='';
+    for(let i=0;i<bytes.length;i+=0x8000)text+=String.fromCharCode(...bytes.subarray(i,i+0x8000));
+    data=btoa(text);
+  } catch(e){displayStatus('downloadStatus','Could not read '+file.name+'.','fail');return}
+  prepare('local',{Name:file.name,Data:data});
+};
 release.onchange=()=>{displayStatus('downloadStatus','');clearCheck()};
 $('connection').oninput=()=>clearCheck();
 $('local-keys').onclick=async()=>{
@@ -376,7 +392,8 @@ $('install').onclick=()=>{
   if(!checked || busy)return;
   const request={...checked,CheckOnly:false};
   busy=true;controls();
-  showPrompt('Confirm installation','Back up the current dashboard and install '+release.selectedOptions[0].textContent+'?','Confirm installation',()=>{
+  const local=saved.get(release.value)?.Local?' This is a local build, not a published release.':'';
+  showPrompt('Confirm installation','Back up the current dashboard and install '+release.selectedOptions[0].textContent+'?'+local,'Confirm installation',()=>{
     showPrompt('Head unit password','Enter the service password, or leave it blank to use an authorized key on this laptop.','Install',()=>run({...request,ServicePassword:$('password').value}),true);
   });
 };
