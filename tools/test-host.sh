@@ -19,6 +19,7 @@ python3 -B supralink/test_oil_cooling_art.py
 python3 -B supralink/test_g_meter_art.py
 python3 -B supralink/test_footer_icons.py
 python3 -B supralink/test_stats_art.py
+python3 -B supralink/test_notice_art.py
 python3 -B supralink/test_stats_menu.py
 python3 -B supralink/test_stats_footer.py
 flags=(-O2 -std=c99 -Wall -Wextra -Werror)

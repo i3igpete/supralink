@@ -9,6 +9,7 @@ extern "C" int uncompress(unsigned char*,unsigned long*,const unsigned char*,uns
 #define dlclose test_dlclose
 #define dlsym test_dlsym
 #include "fullscreen.h"
+#include "free_notice.h"
 #include "boost_arc.h"
 #include "dashboard_preferences.h"
 
@@ -303,6 +304,23 @@ int main() {
         checked|=1u<<page;
     }
     assert(checked==0x1f);
+    // Focus-only moves are delivered before the queued presentation.
+    // Judge the grace period at the event, even when paint follows it.
+    expanded::FooterFocus cursor;
+    cursor.visibility(true);
+    freenotice::Notice notice;
+    notice.visible=notice.counted=true;
+    notice.since=1000;
+    assert(notice.focusChanged(cursor,1,true,0,1799));
+    assert(cursor.takeFocus()==1 && notice.visible);
+    assert(notice.focusChanged(cursor,1,true,1,1800));
+    assert(cursor.takeFocus()==1 && notice.visible);
+    assert(notice.rotarySelect(cursor,1,1,1810) && notice.visible);
+    assert(!notice.focusChanged(cursor,1,false,1,1820) && notice.visible);
+    assert(notice.focusChanged(cursor,2,true,1,1830));
+    assert(cursor.takeFocus()==2 && !notice.visible);
+    notice.visible=true;
+    assert(notice.rotarySelect(cursor,3,2,1840) && !notice.visible);
     expanded::FooterFocus footer;
     assert(!footer.selects(0)); // initial selection may precede dashboard entry
     footer.visibility(true);

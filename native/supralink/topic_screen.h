@@ -9,6 +9,7 @@ extern "C" int snprintf(char*,__SIZE_TYPE__,const char*,...);
 #include "value_display.h"
 #include "peak_markers.h"
 #include "head_unit_stats.h"
+#include "free_notice.h"
 namespace topics {
 enum { WIDTH=1172, HEIGHT=400, PIXELS=WIDTH*HEIGHT };
 enum PageMotion { Slide, Immediate };
@@ -53,6 +54,8 @@ struct Screen {
     // Head unit stats (set by the plugin): what the page shows.
     const hustats::View* stats;
     unsigned long statsHash;
+    freenotice::Notice notice;
+    enum { NOTICE_BACKGROUND=-1 };
     int footerLeft() const { return (WIDTH-(tabs*64+(tabs-1)*32))/2; }
     Screen():page(0),direction(0),backgroundPage(0),began(0),painted(),lastHash(0),meterHash(0),hasFrame(false),force(true),
              bar(false),boostPeakPsi(0),paintedBoostPeakPsi(0),paintedUnits(-1),staleChannels(0),paintedStale(0),watch(0),paintedRevision(0),
@@ -651,6 +654,7 @@ struct Screen {
         return width;
     }
     bool render(const snapshot& data,bool fahrenheit,uint64_t now,const gm::View* meter=0) {
+        if(notice.visible && backgroundPage==NOTICE_BACKGROUND && hasFrame && !force) return false;
         uint64_t relevant=data.valid & page_channels(page);
         bool changed=page && relevant!=(painted.valid & page_channels(page));
         for(unsigned ch=0;page && !changed && ch<CHANNELS;++ch)
@@ -685,14 +689,17 @@ struct Screen {
         }
         for(int i=0;i<hustats::MAX_TABS;++i) if(markers[i]!=paintedMarkers[i]) changed=true;
         if(tabs!=paintedTabs) changed=true;
+        const int background=notice.visible?int(NOTICE_BACKGROUND):page;
+        if(backgroundPage!=background) changed=true;
         if(!force && !direction && !changed) return false;
-        if(backgroundPage!=page) {
+        if(backgroundPage!=background) {
             // Read the latest selected page once even if several detents arrived
             // between presentations.
             unsigned long size=PIXELS;
-            if(!page || uncompress(back,&size,art[page].data,art[page].size)!=0 || size!=PIXELS)
+            const Backplate& plate=notice.visible?noticeBackplate:art[page];
+            if((!notice.visible && !page) || uncompress(back,&size,plate.data,plate.size)!=0 || size!=PIXELS)
                 memset(back,0,PIXELS);
-            backgroundPage=page;
+            backgroundPage=background;
         }
         if(force || changed) {
             memcpy(next,back,PIXELS);
@@ -701,7 +708,9 @@ struct Screen {
             paintedRailDifference=railDifference;
             paintedTankLitres=tankLitres;
             paintedBoostPeakPsi=boostPeakPsi;
-            if(page==G_METER_PAGE) {
+            if(notice.visible) {
+                // The opaque backplate is the whole notice.
+            } else if(page==G_METER_PAGE) {
                 static const gm::View missing={};
                 paintMeter(meter?*meter:missing);
             } else if(page==hustats::STATS_PAGE) {
@@ -719,7 +728,7 @@ struct Screen {
                     if(slots[i].page==page) paint(slots[i],values,fahrenheit);
                 if(watch) paintPeaks(fahrenheit);
             }
-            paintMarkers();
+            if(!notice.visible) paintMarkers();
             memcpy(paintedMarkers,markers,sizeof markers);
             paintedTabs=tabs;
             paintedRevision=revision;
@@ -770,6 +779,21 @@ struct Screen {
 
 // Native rotary, touch and swipe callbacks all select a complete dashboard page.
 struct DashboardScreen : Screen {
+    // A marker above a footer tab while one of its values is beyond a limit
+    // (blinking) and afterwards until the tab is opened: steady after amber,
+    // still blinking after red.
+    static bool blinkOn(uint64_t now) { return (now/500)%2==0; }
+    void warningMarkers(drive::Watch& watch,uint64_t now) {
+        const unsigned tab=unsigned(page);
+        // A covered page cannot acknowledge a warning, even if it is selected.
+        if(notice.visible) return;
+        watch.seen(tab,now);
+        for(unsigned i=0;i<unsigned(tabs);++i) {
+            bool blink=false;
+            const unsigned band=i==tab ? 0 : watch.marker(i,now,blink);
+            markers[i]=(unsigned char)(band && (!blink || blinkOn(now)) ? band : 0);
+        }
+    }
     void select(int target,uint64_t now) { Screen::select(target,now,Immediate); }
     // 52010 on: the footers of the six-tab list with Head unit stats.
     unsigned footerImage() const { return (tabs>FOOTER_TABS?52010u:52000u)+page; }

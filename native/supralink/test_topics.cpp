@@ -531,6 +531,87 @@ static void check_peaks_and_markers() {
     assert(count_band(display,0,0,w,topics::HEIGHT-10,4)==before);
     assert(!count_band(display,worst->x,worst->y+34,120,22,0));
 }
+// The same opaque notice covers all pages, including the optional sixth tab.
+static void check_free_notice() {
+    static topics::DashboardScreen display;
+    static unsigned char plate[topics::PIXELS];
+    unsigned long size=topics::PIXELS;
+    assert(uncompress(plate,&size,topics::noticeBackplate.data,topics::noticeBackplate.size)==0 && size==topics::PIXELS);
+    assert(!memchr(plate,0,topics::PIXELS)); // Overview must not show through.
+    display.markers[1]=4;
+    const unsigned marker=topics::WIDTH*(topics::HEIGHT-3)+display.footerLeft()+topics::Screen::BUTTON_PITCH+8+24;
+    snapshot data={};
+    display.notice.visible=true;
+    assert(display.render(data,false,1000) && !memcmp(display.next,plate,topics::PIXELS));
+    capture("host-free-notice.png",display.encode(),display);
+    assert(!display.render(data,false,1001));
+    display.notice.visible=false;
+    assert(display.render(data,false,1100) && display.next[marker]==display.ink(4) && !display.next[topics::WIDTH*200+600]);
+    display.tabs=hustats::MAX_TABS;
+    for(int page=1;page<display.tabs;++page) {
+        display.select(page,1200);
+        display.notice.visible=true;
+        assert(display.render(data,false,1200) && !memcmp(display.next,plate,topics::PIXELS));
+        assert(!display.render(reading(1250,::RPM,3000),true,1250));
+        display.notice.visible=false;
+        assert(display.render(data,false,1300) && memcmp(display.next,plate,topics::PIXELS));
+    }
+}
+
+static void check_notice_starts() {
+    const char path[]="free-notice-test", temporary[]="free-notice-test.tmp";
+    remove(path);
+    freenotice::Notice preview;
+    preview.appear(path,temporary,false,100);
+    assert(preview.visible && freenotice::load(path)==0);
+    assert(!preview.dismiss(2000) && preview.visible); // a late preview echo cannot dismiss it
+    preview.appear(path,temporary,false,3000);
+    assert(preview.visible && freenotice::load(path)==0);
+    for(unsigned start=1;start<=3;++start) {
+        freenotice::Notice notice;
+        notice.appear(path,temporary,start==2,100);
+        assert(notice.visible && freenotice::load(path)==(start==2?start:start-1));
+        notice.opened(path,temporary,1000);
+        assert(notice.consumeGesture(1799) && notice.visible);
+        if(start==1) {
+            assert(notice.consumeGesture(1800) && !notice.visible);
+            assert(!notice.consumeGesture(1801)); // the next gesture reaches the page
+        } else {
+            assert(notice.dismiss(1800) && !notice.visible); // explicit footer press
+        }
+        notice.appear(path,temporary,true,2000);
+        assert(!notice.visible && freenotice::load(path)==start);
+    }
+    freenotice::Notice later;
+    later.appear(path,temporary,true,3000);
+    assert(!later.visible && freenotice::load(path)==3);
+    FILE* f=fopen(path,"wb");
+    assert(f && fputs("x",f)>=0 && !fclose(f));
+    assert(freenotice::load(path)==0);
+    assert(!freenotice::save(path,temporary,4));
+    remove(path);
+}
+
+// A short excursion that recovers behind the notice still needs to be seen.
+static void check_covered_warning() {
+    static topics::DashboardScreen display;
+    drive::Watch watch;
+    display.select(OIL_PAGE,1000);
+    display.notice.visible=true;
+    watch.observe(reading(1100,COOLANT,121));
+    display.warningMarkers(watch,1100);
+    watch.observe(reading(1200,COOLANT,98));
+    display.warningMarkers(watch,1200);
+    assert(watch.redAlert(1200));
+    display.notice.visible=false;
+    display.select(OVERVIEW_PAGE,1300);
+    display.warningMarkers(watch,1300);
+    assert(display.markers[OIL_PAGE]==4);
+    display.select(OIL_PAGE,1400);
+    display.warningMarkers(watch,1400);
+    assert(!watch.redAlert(1400));
+}
+
 // Head unit stats, the optional sixth tab: the page paints the View the
 // plugin builds from a sample and repaints only when that View changes. The
 // six-tab footer and its markers follow the tab count.
@@ -876,6 +957,9 @@ int main() {
     check_intake_fuel();
     check_peaks_and_markers();
     check_stats_page();
+    check_free_notice();
+    check_notice_starts();
+    check_covered_warning();
     check_peak_markers();
     check_peaks_clear_of_stale();
     check_ignition_table();

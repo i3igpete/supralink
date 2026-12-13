@@ -19,6 +19,12 @@ def test_release_ui():
         check_result = {"State": "checked", "Message": "Compatibility check passed."}
         page.route("**/app/install", lambda route: route.fulfill(json=check_result))
         page.goto(url)
+        notice = page.get_by_role("complementary", name="SupraLink is free.")
+        expect(notice).to_be_visible()
+        expect(notice.get_by_role("link", name="its GitHub page")).to_have_attribute(
+            "href", "https://github.com/kchan438/supralink")
+        expect(notice.get_by_role("link", name="supralinkgithub@gmail.com")).to_have_attribute(
+            "href", "mailto:supralinkgithub@gmail.com?subject=SupraLink%20was%20sold%20to%20me")
         check = page.locator("#check")
         install = page.locator("#install")
         expect(page.locator("#downloadStatus")).to_have_text("Checking GitHub Releases…")

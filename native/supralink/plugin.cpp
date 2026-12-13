@@ -60,6 +60,8 @@ const char peakPreference[]=SUPRALINK_APP_DIR "peak-markers";
 const char peakTemporary[]=SUPRALINK_APP_DIR "peak-markers.tmp";
 const char statsPreference[]=SUPRALINK_APP_DIR "head-unit-stats";
 const char statsTemporary[]=SUPRALINK_APP_DIR "head-unit-stats.tmp";
+const char noticePath[]=SUPRALINK_APP_DIR "free-notice";
+const char noticeTemporary[]=SUPRALINK_APP_DIR "free-notice.tmp";
 const unsigned poll_key=0x53554c4b;
 const unsigned sample_key=0x53554c53;
 const unsigned page_frame_key=0x53554c50;
@@ -520,19 +522,6 @@ class SupraLink: public bmw::PluginApp {
         const unsigned bit=unitBit(unsigned(topics.page));
         return bit?fahrenheit(bit):!barUnit();
     }
-    // A marker above a footer tab while one of its values is beyond a limit
-    // (blinking) and afterwards until the tab is opened: steady after amber,
-    // still blinking after red.
-    static bool blinkOn(uint64_t now) { return (now/500)%2==0; }
-    void warningMarkers(uint64_t now) {
-        const unsigned tab=unsigned(topics.page);
-        watch.seen(tab,now);
-        for(unsigned i=0;i<unsigned(topics.tabs);++i) {
-            bool blink=false;
-            const unsigned band=i==tab ? 0 : watch.marker(i,now,blink);
-            topics.markers[i]=(unsigned char)(band && (!blink || blinkOn(now)) ? band : 0);
-        }
-    }
     bool barUnit() const { return preferences.metric(); }
     double pressure(double psi) const { return barUnit()?psi/14.5038:psi; }
     const char *psiUnit() const { return barUnit()?"bar":"PSI"; }
@@ -563,7 +552,7 @@ class SupraLink: public bmw::PluginApp {
             snprintf(s,sizeof s,barUnit()?"%.2f":"%.1f",pressure(data.value[BOOST]));
         } else snprintf(s,sizeof s,"--");
         if(visible) {
-            warningMarkers(now);
+            topics.warningMarkers(watch,now);
             gm::View view;
             const bool showMeter=topics.page==G_METER_PAGE;
             if(showMeter) {
@@ -638,7 +627,7 @@ class SupraLink: public bmw::PluginApp {
             else image(3+i,resource);
         }
         // When enabled, active or latched red alerts take priority over RPM.
-        if(preferences.alertFlashEnabled() && watch.redAlert(now)) image(6,51600+(blinkOn(now)?13:15));
+        if(preferences.alertFlashEnabled() && watch.redAlert(now)) image(6,51600+(topics.blinkOn(now)?13:15));
         else image(6,51600+(preferences.shiftLights()?(valid(RPM) && !stale(RPM)?shiftpoints::frame(shiftSettings,data.value[RPM],now):0):15));
     }
     void refresh(uint64_t now) {
@@ -752,6 +741,7 @@ public:
         if(dashboardFocusKnown && focused==dashboardFocused) return true;
         dashboardFocusKnown=true;
         dashboardFocused=focused;
+        if(focused && dashboardVisible) topics.notice.opened(noticePath,noticeTemporary,milliseconds());
         // Back from a direct Options child focuses the dashboard underneath
         // the factory overlay. Restore it once, so its own Back exits normally.
         if(focused && returnToOptions) {
@@ -778,6 +768,7 @@ public:
         footerFocus.visibility(shown && (!dashboardFocusKnown || dashboardFocused));
         if(shown && !wasShown) {
             invalidateFrame();
+            topics.notice.appear(noticePath,noticeTemporary,dashboardFocused,milliseconds());
             if(footerFocus.needsFocus(topics.page)) focusPage();
             statsOpen=false;
         }
@@ -856,6 +847,11 @@ public:
         int gesture;
         if(!p.readInt32(gesture)) return false;
         if(!footerFocus.enabled()) return true;
+        // A tap or swipe on the notice must never reach the page underneath.
+        if(topics.notice.consumeGesture(milliseconds())) {
+            if(!topics.notice.visible) queuePageFrame();
+            return true;
+        }
         // The native widget commits exactly one value on release.
         if(gesture==1) return TapAction==0 || action<TapAction>(p);
         const int page=swipe_page(topics.page,gesture,topics.tabs);
@@ -869,13 +865,13 @@ public:
     template<unsigned Page> bool focus(const bmw::Parcel& p) {
         if(int(Page)>=topics.tabs) return true;  // a tab the list does not hold
         bool gained=false;
-        if(p.readBool(gained) && footerFocus.focusChanged(Page,gained)) queuePageFrame();
+        if(p.readBool(gained) && topics.notice.focusChanged(footerFocus,Page,gained,topics.page,milliseconds())) queuePageFrame();
         return true;
     }
     template<unsigned Page> bool rotarySelect(const bmw::Parcel&) {
         // RHMI invokes selectAction on a detent, without a gained/lost flag.
         if(int(Page)>=topics.tabs) return true;
-        if(footerFocus.selects(Page)) select(Page);
+        if(topics.notice.rotarySelect(footerFocus,Page,topics.page,milliseconds())) select(Page);
         return true;
     }
     // When the Units submenu opens, show the current setting as the radio indicator.
@@ -931,6 +927,7 @@ public:
         if(A==17) {
             // The Head unit stats tab, while Options shows it.
             if(!hustats::shown()) return true;
+            if(topics.notice.dismiss(now)) queuePageFrame();
             footerFocus.takeFocus();
             select(hustats::STATS_PAGE);
             focusPage();
@@ -940,6 +937,7 @@ public:
             // The former Coolant action (50) opens the combined Oil & Cooling page.
             const unsigned page=A==8?OVERVIEW_PAGE:A<=10?OIL_PAGE:A==11?INTAKE_PAGE:
                                 A==12?IGNITION_PAGE:G_METER_PAGE;
+            if(topics.notice.dismiss(now)) queuePageFrame();
             footerFocus.takeFocus();
             select(page);
             focusPage();
