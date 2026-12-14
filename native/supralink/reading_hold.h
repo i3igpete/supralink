@@ -57,6 +57,10 @@ class ReadingHold {
         unsigned turns=5*round; // five temperatures sharing a turn
         if(r.channel==RPM) turns=MOST_RPM_TURNS;
         if(r.channel==BOOST || r.channel==PRESSURE || r.channel==AFR) turns=round;
+        // A successful Overview group refreshes the trio together with
+        // at most one intervening exchange. Reserve nine turns for singles.
+        const uint64_t trio=BIT(RPM)|BIT(BOOST)|BIT(PRESSURE);
+        if((lastUpdate & trio)==trio && (trio & BIT(r.channel))) turns=2;
         const unsigned estimate=turns*mostSlotMs;
         return estimate>asked ? estimate : asked;
     }

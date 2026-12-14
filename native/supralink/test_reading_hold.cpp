@@ -380,7 +380,24 @@ static void rejectedLambdaAndMisses() {
     assert(!hold.display(s,3600) && s.valid==BIT(AFR) && s.value[AFR]==14.3);
 }
 
+// Repeated grouped replies establish a 600 ms cadence. Once learned,
+// a silent group must go stale before the hard expiry at 2500 ms.
+static void interruptedOverviewGroup() {
+    ReadingHold hold;
+    for(unsigned t=1000;t<=4000;t+=600) {
+        reply(hold,most(t),AFR,14.7);
+        snapshot s=most(t+300);
+        s.updated=BIT(PRESSURE)|BIT(RPM)|BIT(BOOST);
+        put(&s,PRESSURE,42); put(&s,RPM,850); put(&s,BOOST,1);
+        hold.observe(s);
+    }
+    const uint64_t pair=BIT(PRESSURE)|BIT(BOOST);
+    assert(!(staleAt(hold,most(4300),5450)&pair));
+    assert((staleAt(hold,most(4300),5451)&pair)==pair);
+}
+
 int main() {
+    interruptedOverviewGroup();
     rejectedLambdaAndMisses();
     checkRailPair();
     railPollingGap();

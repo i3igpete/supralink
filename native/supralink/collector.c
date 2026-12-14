@@ -230,7 +230,7 @@ static int collect(struct diag_link *link,struct enet_target target,int parent,s
     uint64_t sweep_finished=0;
     uint64_t single_cost[CHANNELS]={0};
     uint64_t single_values=0, rail_singles=0;
-    uint64_t primed=0;
+    uint64_t primed=0,carried=0;
     uint64_t previous_read=0,penultimate_read=0;
     uint64_t received_at[COUNT(channels)]={0};
     uint64_t started=bd_mono_ms(), last[COUNT(channels)]={0}, chassis_due=started;
@@ -270,6 +270,7 @@ static int collect(struct diag_link *link,struct enet_target target,int parent,s
                 /* A repeated G-meter selection can represent a new visit after
                  * the user switched away and back before the previous ack. */
                 const uint64_t shared=page_channels(sample.page) & page_channels(selected);
+                carried=on_most ? shared & sample.valid : 0;
                 sample.page_generation=++subscription->generation;
                 subscription->page=sample.page=selected;
                 subscription->flow_dropped_link=0;
@@ -283,11 +284,12 @@ static int collect(struct diag_link *link,struct enet_target target,int parent,s
                 primed=rail_singles=0;
                 deferred=0;
                 slow_groups=0;
-                previous_read=penultimate_read=0;
+                previous_read&=carried;
+                penultimate_read&=carried;
                 started=now;
-                turn_number=0;
                 last_secondary=now;
-                memset(last_turn,0,sizeof last_turn);
+                for(unsigned ch=0;ch<CHANNELS;++ch)
+                    if(!(shared & BIT(ch))) last_turn[ch]=turn_number;
                 /* Preserve shared polling history. Reacquire coolant on entry
                  * to Oil before its shorter Overview deadline expires. */
                 for(unsigned i=0;i<COUNT(channels);++i) {
@@ -319,7 +321,7 @@ static int collect(struct diag_link *link,struct enet_target target,int parent,s
         /* HSFZ gives a due manifold read alternate turns. */
         if(sample.page==INTAKE_PAGE && !on_most && !(previous_read & BIT(MANIFOLD)))
             reserved|=BIT(MANIFOLD);
-        enum { NORMAL_TURN, FLOW_TURN, RESERVED_TURN, BOOST_TURN, OVERDUE_TURN, RPM_TURN };
+        enum { NORMAL_TURN, FLOW_TURN, RESERVED_TURN, BOOST_TURN, OVERDUE_TURN, RPM_TURN, CARRY_TURN };
         enum { OVERVIEW_PRIORITY_MS=40, OVERVIEW_SERVICE_MS=1500 };
         int reserved_selected=NORMAL_TURN;
         int read_wheels=!on_most && sample.page==0;
@@ -349,6 +351,10 @@ static int collect(struct diag_link *link,struct enet_target target,int parent,s
             unsigned interval=on_most ? most_interval(sample.page,r) : page_interval(sample.page,r,grouped);
             if(interval<fastest) fastest=interval;
             uint64_t due=last[i]?last[i]+interval:started;
+            /* A carried temperature can already be due on entry. Keep it
+             * eligible without charging the new page for its previous wait. */
+            if(on_most && sample.page==INTAKE_PAGE && due<started &&
+               (r->channel==INTAKE || r->channel==OUTSIDE)) due=started;
             if(due<earliest) earliest=due;
             if(now<due) continue;
             unsigned priority=interval<r->interval ? 75 : 0;
@@ -411,6 +417,18 @@ static int collect(struct diag_link *link,struct enet_target target,int parent,s
                 }
                 if(ch==RPM && urgent && sample.page!=INTAKE_PAGE && !(previous_read & BIT(RPM)) &&
                    (grouped || !(penultimate_read & BIT(RPM)))) turn=RPM_TURN;
+                /* Give shared gauges nearing expiry a turn before new work
+                 * on the destination page. A reply consumes this priority. */
+                if(carried & BIT(ch)) {
+                    if(ch==BOOST || ch==RPM || ch==PRESSURE || ch==AFR) {
+                        if(now-received_at[i]>=OVERVIEW_SERVICE_MS) {
+                            turn=CARRY_TURN;
+                            score=now-received_at[i];
+                        }
+                    } else if(turn==NORMAL_TURN && sample.page==OVERVIEW_PAGE) {
+                        score+=OVERVIEW_SERVICE_MS;
+                    }
+                }
             }
             if(turn>reserved_selected || (turn==reserved_selected && score>best)) {
                 selected=(int)i; chassis=0; best=score; reserved_selected=turn;
@@ -653,6 +671,7 @@ static int collect(struct diag_link *link,struct enet_target target,int parent,s
         sample.time=bd_mono_ms();
         if(on_most && !(read_channels & (fast_group(OVERVIEW_PAGE)|BIT(AFR))))
             last_secondary=now;
+        carried&=~read_channels;
         sample.updated=read_channels;
         for(unsigned i=0;i<COUNT(channels);++i) {
             const uint64_t bit=BIT(channels[i].channel);

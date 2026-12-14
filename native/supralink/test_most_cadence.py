@@ -131,7 +131,12 @@ if __name__ == "__main__":
                            check=True)
             for start, end in ((0, 2), (2, 0), (0, 1), (1, 0), (0, 4), (4, 0), (1, 4), (4, 1)):
                 # Select during an exchange, including the Oil -> Overview regression.
-                for when in (70750, 71150, 71750):
+                switches = [70750, 71150, 71750]
+                if args.reply_ms in (200, 300):
+                    # Exercise every exchange boundary during acquisition and
+                    # the first busy rounds, including a pending watch read.
+                    switches.extend(range(3003, 15000, args.reply_ms))
+                for when in switches:
                     frames = subprocess.check_output([executable, str(start), str(args.reply_ms), mode,
                                                       str(end), str(when)])
                     subprocess.run([display, str(start), str(end), str(when)], input=frames, check=True)

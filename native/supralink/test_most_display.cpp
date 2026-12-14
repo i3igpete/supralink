@@ -38,6 +38,11 @@ int main(int argc,char** argv) {
         }
         if(s.page==page) {
             hold.observe(s);
+            // A successful destination read must replace any carried STALE flag.
+            snapshot received=s;
+            const uint64_t fresh=s.updated & s.valid & page_channels(page);
+            assert(!(hold.display(received,s.time) & fresh));
+            assert((received.valid & fresh)==fresh);
             uint64_t monitored=page==OVERVIEW_PAGE ? page_channels(page) :
                                page==INTAKE_PAGE ? BIT(AFR)|BIT(FUEL_FLOW) : BIT(PRESSURE);
             if(page==OIL_PAGE) monitored|=COOLING_BITS;
