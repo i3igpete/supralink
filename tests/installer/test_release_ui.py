@@ -205,26 +205,6 @@ def test_offline_start_explains_how_to_get_the_newest_release():
         browser.close()
 
 
-def test_startup_keeps_a_selected_local_build():
-    html = (Path(__file__).resolve().parents[2] / "installer/index.html").read_text(encoding="utf-8")
-    url = "http://127.0.0.1:63147/app/"
-    local = {"ID": "local-0123456789ab", "Tag": "Local custom (0123456789ab)", "Local": True}
-    beta8 = {"ID": "8", "Tag": "v0.1.0-beta.8", "Beta": True}
-    library = {"Chart": "Bundled chart", "ChartDigest": "chart-a", "Saved": [local], "Releases": [], "PreferredID": local["ID"]}
-    message = "v0.1.0-beta.8 is the newest release. It is selected and saved for offline use."
-    with sync_playwright() as playwright:
-        browser = playwright.chromium.launch(executable_path=os.getenv("SUPRALINK_TEST_CHROMIUM"))
-        page = browser.new_page()
-        page.route(url, lambda route: route.fulfill(body=html, content_type="text/html"))
-        page.route("**/app/offline", lambda route: route.fulfill(json=library))
-        page.route("**/app/newest", lambda route: route.fulfill(json={**library, "Saved": [local, beta8], "Releases": [beta8], "NewestID": "8", "Message": message}))
-        page.goto(url)
-        expect(page.locator("#downloadStatus")).to_have_text(message)
-        expect(page.locator("#release")).to_have_value(local["ID"])
-        expect(page.locator("#release option")).to_have_count(3)
-        browser.close()
-
-
 def test_outdated_bundled_dashboard_is_not_offered():
     html = (Path(__file__).resolve().parents[2] / "installer/index.html").read_text(encoding="utf-8")
     url = "http://127.0.0.1:63147/app/"
@@ -286,6 +266,7 @@ def test_developer_mode_shortcut():
         page.goto(url)
         release = page.locator("#release")
         expect(page.locator("#refresh")).to_be_hidden()
+        expect(page.locator("#addLocal")).to_be_hidden()
         expect(page.locator("#developerHint")).to_be_hidden()
         expect(release.locator("option")).to_have_count(2)
 
@@ -301,6 +282,7 @@ def test_developer_mode_shortcut():
         expect(page.locator("#developerHint")).to_be_visible()
         expect(page.locator("#newestHint")).to_be_hidden()
         expect(page.locator("#refresh")).to_be_visible()
+        expect(page.locator("#addLocal")).to_be_visible()
         assert switches == [True]
         release.select_option("7")
         expect(page.locator("#check")).to_be_disabled()
@@ -313,6 +295,7 @@ def test_developer_mode_shortcut():
         page.keyboard.press("Control+Shift+D")
         expect(page.locator("#developerHint")).to_be_hidden()
         expect(page.locator("#download")).to_be_hidden()
+        expect(page.locator("#addLocal")).to_be_hidden()
         expect(release).not_to_have_value("7")
         assert switches == [True, False]
         browser.close()
@@ -323,6 +306,5 @@ if __name__ == "__main__":
     test_cached_payload_without_archive()
     test_newest_release_button()
     test_offline_start_explains_how_to_get_the_newest_release()
-    test_startup_keeps_a_selected_local_build()
     test_outdated_bundled_dashboard_is_not_offered()
     test_developer_mode_shortcut()

@@ -19,11 +19,11 @@ import (
 const newestFile = "newest-release.json"
 
 // Developer mode lists and installs older releases too, for example to test an
-// update from one. Ctrl+Shift+D on the installer page turns it on or off. It
-// lasts until the installer closes and is never saved.
-var olderReleases atomic.Bool
+// update from one, and local builds. Ctrl+Shift+D on the installer page turns
+// it on or off. It lasts until the installer closes and is never saved.
+var developer atomic.Bool
 
-func developerMode() bool { return olderReleases.Load() }
+func developerMode() bool { return developer.Load() }
 
 // outdated reports whether this installer refuses a release as too old.
 func outdated(tag, newest string) bool { return !developerMode() && !current(tag, newest) }

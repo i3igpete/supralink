@@ -173,15 +173,6 @@ func TestOnlyTheNewestReleaseInstalls(t *testing.T) {
 	}
 	dashboardRelease = ""
 
-	// Local builds are custom versions and always install.
-	local, err := offline.importLocal("custom.zip", zipFixture(t, "SupraLink/payload/SupraLink/", localFixture(t, "custom")))
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err := offline.build(local.ID); err != nil {
-		t.Fatal("local build must install", err)
-	}
-
 	// Caches from installers before this rule have no record of the newest
 	// release. The highest saved release number decides.
 	if err := os.Remove(filepath.Join(store.root, newestFile)); err != nil {
@@ -227,12 +218,12 @@ func TestBundledDashboardOlderThanTheNewestReleaseExplainsWhatToDo(t *testing.T)
 
 func TestDeveloperModeInstallsOlderReleases(t *testing.T) {
 	bundled := dashboardRelease
-	t.Cleanup(func() { dashboardRelease = bundled; olderReleases.Store(false) })
+	t.Cleanup(func() { dashboardRelease = bundled; developer.Store(false) })
 	if developerMode() {
 		t.Fatal("the installer must start with developer mode off")
 	}
 	dashboardRelease = "v0.1.0-beta.7"
-	olderReleases.Store(true)
+	developer.Store(true)
 	fixture, store := newReleaseFixture(t, "v0.1.0-beta.7", "v0.1.0-beta.8")
 	fixture.publish("v0.1.0-beta.8", "v0.1.0-beta.7")
 	ctx := context.Background()
@@ -253,7 +244,7 @@ func TestDeveloperModeInstallsOlderReleases(t *testing.T) {
 		t.Fatal("developer mode must install an older bundled dashboard", err)
 	}
 	// Turning developer mode off refuses older releases again.
-	olderReleases.Store(false)
+	developer.Store(false)
 	if _, err := store.build("1"); err == nil {
 		t.Fatal("installed an older release after developer mode was turned off")
 	}
@@ -272,5 +263,39 @@ func TestAMissingConnectionIsReportedAsSuch(t *testing.T) {
 	srv.Close()
 	if _, err := store.newestRelease(context.Background()); !errors.Is(err, errNoConnection) {
 		t.Fatal("no connection to GitHub must be reported as such", err)
+	}
+}
+
+// developerModeOn turns developer mode on for one test.
+func developerModeOn(t *testing.T) {
+	t.Helper()
+	developer.Store(true)
+	t.Cleanup(func() { developer.Store(false) })
+}
+
+func TestLocalBuildsNeedDeveloperMode(t *testing.T) {
+	store := &offlineStore{root: t.TempDir()}
+	archive := zipFixture(t, "SupraLink/payload/SupraLink/", localFixture(t, "custom"))
+	if _, err := store.importLocal("custom.zip", archive); err == nil || !strings.Contains(err.Error(), "developer mode") {
+		t.Fatal("added a local build outside developer mode", err)
+	}
+	developerModeOn(t)
+	local, err := store.importLocal("custom.zip", archive)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if v := store.view(""); len(v.Saved) != 1 || v.PreferredID != local.ID {
+		t.Fatalf("%+v", v)
+	}
+	if _, err := store.build(local.ID); err != nil {
+		t.Fatal("a local build must install in developer mode", err)
+	}
+	// Turned off, developer mode hides local builds and refuses them.
+	developer.Store(false)
+	if v := store.view(""); len(v.Saved) != 0 || v.PreferredID != "" || v.Message != "" {
+		t.Fatalf("%+v", v)
+	}
+	if _, err := store.build(local.ID); err == nil || !strings.Contains(err.Error(), "developer mode") {
+		t.Fatal("installed a local build outside developer mode", err)
 	}
 }

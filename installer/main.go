@@ -125,10 +125,10 @@ func main() {
 					addedID = added.ID
 				}
 			case "developer":
-				olderReleases.Store(in.On)
-				message = "Developer mode is off. Only the newest release or a local build can be installed."
+				developer.Store(in.On)
+				message = "Developer mode is off. Only the newest release can be installed."
 				if in.On {
-					message = "Developer mode is on until the installer closes. Older releases can be installed."
+					message = "Developer mode is on until the installer closes. Older releases and local builds can be installed."
 				}
 			case "chart":
 				err = downloads.refreshChart(ctx)

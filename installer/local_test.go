@@ -73,6 +73,7 @@ func zipFixture(t *testing.T, folder string, files map[string][]byte) []byte {
 
 func TestLocalBuildInstallsLikeARelease(t *testing.T) {
 	store := offlineStore{root: t.TempDir()}
+	developerModeOn(t)
 	files := localFixture(t, "first")
 	archive := zipFixture(t, "SupraLink/payload/SupraLink/", files)
 	added, err := store.importLocal(`C:\Builds\SupraLink-Dashboard.zip`, archive)
@@ -187,6 +188,7 @@ func TestLocalBuildRejectsWhatWouldNotRunInTheCar(t *testing.T) {
 	}
 	for name, c := range cases {
 		store := offlineStore{root: t.TempDir()}
+		developerModeOn(t)
 		if _, err := store.importLocal(name+".zip", c.archive); err == nil || !strings.Contains(err.Error(), c.want) {
 			t.Errorf("%s: got %v, want %q", name, err, c.want)
 		}
@@ -198,6 +200,7 @@ func TestLocalBuildRejectsWhatWouldNotRunInTheCar(t *testing.T) {
 
 func TestLocalBuildsKeepTheMostRecent(t *testing.T) {
 	store := offlineStore{root: t.TempDir()}
+	developerModeOn(t)
 	start := time.Now().Add(-time.Hour)
 	var ids []string
 	for i := 0; i <= localBuildsKept; i++ {
@@ -258,6 +261,7 @@ func TestLocalLabel(t *testing.T) {
 // Current builds name a widget database for swipe gestures in their manifest.
 func TestLocalBuildKeepsTheWidgetDatabase(t *testing.T) {
 	store := offlineStore{root: t.TempDir()}
+	developerModeOn(t)
 	files := localFixture(t, "widgets")
 	files["SupraLink.manifest"] = []byte("<plugin><name>SupraLink</name><config><dependencies><pluginAppConnector><id>130</id>" +
 		"</pluginAppConnector></dependencies><parameters><WidgetDBFile>{pluginDir}/" + widgetDB +

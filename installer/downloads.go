@@ -327,7 +327,10 @@ func (s *offlineStore) view(message string) offlineView {
 		v.Message = strings.TrimSpace(v.Message + "\nDownload the offline files again for " + strings.Join(damaged, ", ") + ".")
 	}
 	var damagedLocal []string
-	locals, _ := os.ReadDir(s.localRoot())
+	var locals []os.DirEntry
+	if developerMode() { // Local builds are for developers (newest.go).
+		locals, _ = os.ReadDir(s.localRoot())
+	}
 	for _, entry := range locals {
 		if !entry.IsDir() || !localID.MatchString(entry.Name()) {
 			continue
@@ -385,6 +388,9 @@ func (s *offlineStore) build(id string) (dashboardBuild, error) {
 	meta, dir, err := s.saved(id)
 	if err != nil {
 		return b, err
+	}
+	if meta.Release.Local && !developerMode() {
+		return b, errors.New("Local builds install in developer mode only.")
 	}
 	if !meta.Release.Local && outdated(meta.Release.Tag, newest) {
 		return b, fmt.Errorf("%s is not the newest release. Choose Get newest release to install %s.", meta.Release.Tag, newest)
