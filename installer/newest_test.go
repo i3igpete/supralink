@@ -223,3 +223,40 @@ func TestBundledDashboardOlderThanTheNewestReleaseExplainsWhatToDo(t *testing.T)
 		t.Fatal(err)
 	}
 }
+
+func TestDeveloperModeInstallsOlderReleases(t *testing.T) {
+	bundled := dashboardRelease
+	t.Cleanup(func() { dashboardRelease = bundled; olderReleases.Store(false) })
+	if developerMode() {
+		t.Fatal("the installer must start with developer mode off")
+	}
+	dashboardRelease = "v0.1.0-beta.7"
+	olderReleases.Store(true)
+	fixture, store := newReleaseFixture(t, "v0.1.0-beta.7", "v0.1.0-beta.8")
+	fixture.publish("v0.1.0-beta.8", "v0.1.0-beta.7")
+	ctx := context.Background()
+	if err := store.refreshReleases(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if err := store.download(ctx, "1"); err != nil {
+		t.Fatal(err)
+	}
+	v := store.view("")
+	if !v.Developer || v.BundledOutdated || v.Newest != "v0.1.0-beta.8" || len(v.Releases) != 2 || !slices.Equal(releaseIDs(v.Saved), []string{"1"}) {
+		t.Fatalf("developer mode hides older releases: %+v", v)
+	}
+	if b, err := store.build("1"); err != nil || b.release != "v0.1.0-beta.7" {
+		t.Fatal("developer mode must install an older release", err)
+	}
+	if _, err := store.build(""); err != nil {
+		t.Fatal("developer mode must install an older bundled dashboard", err)
+	}
+	// Turning developer mode off refuses older releases again.
+	olderReleases.Store(false)
+	if _, err := store.build("1"); err == nil {
+		t.Fatal("installed an older release after developer mode was turned off")
+	}
+	if v := store.view(""); v.Developer || len(v.Releases) != 1 {
+		t.Fatalf("%+v", v)
+	}
+}

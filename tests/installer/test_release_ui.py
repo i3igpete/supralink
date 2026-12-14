@@ -198,6 +198,9 @@ def test_outdated_bundled_dashboard_is_not_offered():
         # newest release is offered, and it must be downloaded first.
         expect(release).to_have_value("8")
         expect(release.locator("option")).to_have_count(1)
+        expect(page.locator("#download")).to_be_hidden()
+        expect(page.locator("#refresh")).to_be_hidden()
+        expect(page.locator("#developerHint")).to_be_hidden()
         expect(page.locator("#downloadStatus")).to_have_text(message)
         expect(page.locator("#check")).to_be_disabled()
         page.locator("#newest").click()
@@ -209,8 +212,65 @@ def test_outdated_bundled_dashboard_is_not_offered():
         browser.close()
 
 
+def test_developer_mode_shortcut():
+    html = (Path(__file__).resolve().parents[2] / "installer/index.html").read_text(encoding="utf-8")
+    url = "http://127.0.0.1:63147/app/"
+    beta7 = {"ID": "7", "Tag": "v0.1.0-beta.7", "Beta": True}
+    beta8 = {"ID": "8", "Tag": "v0.1.0-beta.8", "Beta": True}
+    library = {"Chart": "Bundled chart", "ChartDigest": "chart-a", "Saved": [], "Releases": [beta8], "Newest": "v0.1.0-beta.8"}
+    switches = []
+
+    def developer(route):
+        on = route.request.post_data_json["On"]
+        switches.append(on)
+        route.fulfill(json={**library, "Releases": [beta8, beta7] if on else [beta8], "Developer": on})
+
+    with sync_playwright() as playwright:
+        browser = playwright.chromium.launch(executable_path=os.getenv("SUPRALINK_TEST_CHROMIUM"))
+        page = browser.new_page()
+        page.route(url, lambda route: route.fulfill(body=html, content_type="text/html"))
+        page.route("**/app/offline", lambda route: route.fulfill(json=library))
+        page.route("**/app/releases", lambda route: route.fulfill(json=library))
+        page.route("**/app/developer", developer)
+        page.route("**/app/download", lambda route: route.fulfill(json={**library, "Releases": [beta8, beta7], "Developer": True, "Saved": [beta7], "Message": "Release saved for offline use."}))
+        page.goto(url)
+        release = page.locator("#release")
+        expect(page.locator("#refresh")).to_be_hidden()
+        expect(page.locator("#developerHint")).to_be_hidden()
+        expect(release.locator("option")).to_have_count(2)
+
+        # Ctrl+Shift+D asks first. Cancel leaves developer mode off.
+        page.keyboard.press("Control+Shift+D")
+        expect(page.locator("#promptTitle")).to_have_text("Developer mode")
+        page.locator("#cancel").click()
+        expect(page.locator("#operation")).to_be_hidden()
+        assert switches == []
+
+        page.keyboard.press("Control+Shift+D")
+        page.locator("#next").click()
+        expect(page.locator("#developerHint")).to_be_visible()
+        expect(page.locator("#newestHint")).to_be_hidden()
+        expect(page.locator("#refresh")).to_be_visible()
+        assert switches == [True]
+        release.select_option("7")
+        expect(page.locator("#check")).to_be_disabled()
+        page.locator("#download").click()
+        expect(page.locator("#ready")).to_be_visible()
+        expect(page.locator("#check")).to_be_enabled()
+        expect(page.locator("#downloadStatus")).to_have_text("")
+
+        # Pressed again, the shortcut turns developer mode off without asking.
+        page.keyboard.press("Control+Shift+D")
+        expect(page.locator("#developerHint")).to_be_hidden()
+        expect(page.locator("#download")).to_be_hidden()
+        expect(release).not_to_have_value("7")
+        assert switches == [True, False]
+        browser.close()
+
+
 if __name__ == "__main__":
     test_release_ui()
     test_cached_payload_without_archive()
     test_newest_release_button()
     test_outdated_bundled_dashboard_is_not_offered()
+    test_developer_mode_shortcut()

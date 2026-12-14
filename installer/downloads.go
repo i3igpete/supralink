@@ -90,6 +90,7 @@ type offlineView struct {
 	AddedID                     string `json:",omitempty"` // Set after "Add local build" saved it
 	Newest                      string `json:",omitempty"` // The newest release number known (newest.go)
 	BundledOutdated             bool   `json:",omitempty"` // The bundled dashboard is older than Newest
+	Developer                   bool   `json:",omitempty"` // Developer mode: older releases install too (newest.go)
 }
 
 func (s *offlineStore) get(ctx context.Context, endpoint, accept string, limit int64) ([]byte, error) {
@@ -275,10 +276,11 @@ func (s *offlineStore) view(message string) offlineView {
 	newest := s.newestTag()
 	s.cache.Lock()
 	defer s.cache.Unlock()
-	v := offlineView{Chart: chart, ChartDigest: chartDigest, Message: message, Newest: newest, BundledOutdated: !bundledCurrent(newest)}
+	v := offlineView{Chart: chart, ChartDigest: chartDigest, Message: message, Newest: newest,
+		BundledOutdated: !bundledCurrent(newest), Developer: developerMode()}
 	// Only the newest release is offered; older ones stay saved but hidden.
 	for _, r := range s.releases {
-		if current(r.Tag, newest) {
+		if !outdated(r.Tag, newest) {
 			v.Releases = append(v.Releases, r)
 		}
 	}
@@ -299,7 +301,7 @@ func (s *offlineStore) view(message string) offlineView {
 			}
 			continue
 		}
-		if !current(meta.Release.Tag, newest) {
+		if outdated(meta.Release.Tag, newest) {
 			continue
 		}
 		if _, err := readyPayload(dir, meta); err != nil {
@@ -380,7 +382,7 @@ func (s *offlineStore) build(id string) (dashboardBuild, error) {
 	if err != nil {
 		return b, err
 	}
-	if !meta.Release.Local && !current(meta.Release.Tag, newest) {
+	if !meta.Release.Local && outdated(meta.Release.Tag, newest) {
 		return b, fmt.Errorf("%s is not the newest release. Choose Get newest release to install %s.", meta.Release.Tag, newest)
 	}
 	source, err := readyPayload(dir, meta)
@@ -653,7 +655,7 @@ func (s *offlineStore) download(ctx context.Context, id string) error {
 	index := slices.IndexFunc(s.releases, func(r releaseOption) bool { return r.ID == id })
 	if index < 0 {
 		s.cache.Unlock()
-		return errors.New("Choose Get newest release again.")
+		return errors.New("refresh releases and select a published version")
 	}
 	release := s.releases[index]
 	s.cache.Unlock()

@@ -83,7 +83,7 @@ func main() {
 		}
 		action := strings.TrimPrefix(r.URL.Path, prefix)
 		switch action {
-		case "offline", "releases", "newest", "chart", "local":
+		case "offline", "releases", "download", "newest", "chart", "local", "developer":
 			if !library.TryLock() {
 				reply(offlineView{Message: "Another download library operation is running."})
 				return
@@ -92,6 +92,7 @@ func main() {
 			var in struct {
 				ID, Name string
 				Data     []byte // A local dashboard ZIP, sent as base64
+				On       bool   // Turns developer mode on or off (newest.go)
 			}
 			limit := int64(8192)
 			if action == "local" {
@@ -122,6 +123,12 @@ func main() {
 					message = added.Tag + " is saved and selected. It is a local build, not a published release."
 					addedID = added.ID
 				}
+			case "developer":
+				olderReleases.Store(in.On)
+				message = "Developer mode is off. Only the newest release or a local build can be installed."
+				if in.On {
+					message = "Developer mode is on until the installer closes. Older releases can be installed."
+				}
 			case "chart":
 				err = downloads.refreshChart(ctx)
 				if err == nil {
@@ -129,16 +136,22 @@ func main() {
 				} else {
 					chartError = err.Error()
 				}
-			case "newest":
-				// Only the newest release installs, so it is the only one to download.
+			case "download", "newest":
+				// The page offers "download" in developer mode only (newest.go).
 				var newest releaseOption
-				newest, err = downloads.newestRelease(ctx)
-				if err == nil {
-					err = downloads.download(ctx, newest.ID)
+				if action == "newest" {
+					newest, err = downloads.newestRelease(ctx)
+					in.ID = newest.ID
 				}
 				if err == nil {
-					message = newest.Tag + " is the newest release. It is selected and saved for offline use."
-					newestID = newest.ID
+					err = downloads.download(ctx, in.ID)
+				}
+				if err == nil {
+					message = "Release saved for offline use."
+					if action == "newest" {
+						message = newest.Tag + " is the newest release. It is selected and saved for offline use."
+						newestID = newest.ID
+					}
 					if chartErr := downloads.refreshChart(ctx); chartErr != nil {
 						chartError = chartErr.Error()
 					} else {

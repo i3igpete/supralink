@@ -6,6 +6,7 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
+	"sync/atomic"
 )
 
 // The installer installs only the newest release, a local build, or the
@@ -16,6 +17,16 @@ import (
 
 // The newest release from the last GitHub lookup, kept for use at the car.
 const newestFile = "newest-release.json"
+
+// Developer mode lists and installs older releases too, for example to test an
+// update from one. Ctrl+Shift+D on the installer page turns it on or off. It
+// lasts until the installer closes and is never saved.
+var olderReleases atomic.Bool
+
+func developerMode() bool { return olderReleases.Load() }
+
+// outdated reports whether this installer refuses a release as too old.
+func outdated(tag, newest string) bool { return !developerMode() && !current(tag, newest) }
 
 type releaseVersion struct {
 	core []int
@@ -188,5 +199,5 @@ func current(tag, newest string) bool {
 }
 
 func bundledCurrent(newest string) bool {
-	return !bundledIsRelease() || current(dashboardRelease, newest)
+	return !bundledIsRelease() || !outdated(dashboardRelease, newest)
 }
