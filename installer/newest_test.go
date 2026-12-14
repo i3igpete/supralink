@@ -1,0 +1,225 @@
+package main
+
+import (
+	"archive/zip"
+	"bytes"
+	"context"
+	"fmt"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+	"sync"
+	"testing"
+)
+
+func TestReleaseNumbersCompareLikeSemanticVersions(t *testing.T) {
+	ordered := []string{"v0.1.0-beta.1", "v0.1.0-beta.2", "v0.1.0-beta.9", "v0.1.0-beta.10", "v0.1.0-rc.1", "v0.1.0", "v0.1.1", "v0.2", "v1.0.0-alpha", "v1.0.0"}
+	for i, a := range ordered {
+		for j, b := range ordered {
+			v, ok := parseVersion(a)
+			w, ok2 := parseVersion(b)
+			if !ok || !ok2 {
+				t.Fatal("not a release number", a, b)
+			}
+			if got, want := compareVersions(v, w), compareInts(i, j); got != want {
+				t.Errorf("compare %s %s = %d, want %d", a, b, got, want)
+			}
+		}
+	}
+	for _, tag := range []string{"", "v", "latest", "v1..2", "v1.x", "v1.0-", "v1.0-beta..1", "Local build (abc)"} {
+		if _, ok := parseVersion(tag); ok {
+			t.Errorf("%q read as a release number", tag)
+		}
+	}
+	if !newerTag("v0.1.0-beta.8", "") || newerTag("latest", "") || newerTag("v0.1.0-beta.8", "v0.1.0-beta.8") {
+		t.Error("newerTag")
+	}
+	if !current("v0.1.0-beta.8", "") || !current("v0.1.0-beta.9", "v0.1.0-beta.8") || current("v0.1.0-beta.7", "v0.1.0-beta.8") || current("latest", "v0.1.0-beta.8") {
+		t.Error("current")
+	}
+}
+
+// releaseFixture serves GitHub's release list and the dashboard ZIPs of the
+// given tags. Asset IDs follow the order of tags.
+type releaseFixture struct {
+	mu       sync.Mutex
+	list     string
+	archives map[string][]byte
+	entries  map[string]string
+}
+
+func newReleaseFixture(t *testing.T, tags ...string) (*releaseFixture, *offlineStore) {
+	f := &releaseFixture{archives: map[string][]byte{}, entries: map[string]string{}}
+	for i, tag := range tags {
+		id := fmt.Sprint(i + 1)
+		root := "SupraLink-" + tag + "-T24081I-Dashboard"
+		var buf bytes.Buffer
+		z := zip.NewWriter(&buf)
+		for _, name := range append(append([]string(nil), dashboardFiles...), "SupraLink_ALL_Widgets.zip") {
+			w, err := z.Create(root + "/" + dashboardPayload + name)
+			if err != nil {
+				t.Fatal(err)
+			}
+			fmt.Fprint(w, offlineFixtureContent(name, "downloaded "))
+		}
+		if err := z.Close(); err != nil {
+			t.Fatal(err)
+		}
+		f.archives[id] = buf.Bytes()
+		f.entries[tag] = fmt.Sprintf(`{"tag_name":%q,"prerelease":true,"assets":[{"id":%s,"name":%q,"digest":"sha256:%s"}]}`,
+			tag, id, root+".zip", digest(buf.Bytes()))
+	}
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		f.mu.Lock()
+		defer f.mu.Unlock()
+		if r.URL.Path == "/releases" {
+			fmt.Fprint(w, f.list)
+			return
+		}
+		if data, ok := f.archives[strings.TrimPrefix(r.URL.Path, "/releases/assets/")]; ok {
+			w.Write(data)
+			return
+		}
+		http.NotFound(w, r)
+	}))
+	t.Cleanup(srv.Close)
+	return f, &offlineStore{root: t.TempDir(), api: srv.URL, client: srv.Client()}
+}
+
+// publish sets the release list in GitHub's order, most recently published first.
+func (f *releaseFixture) publish(tags ...string) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	var entries []string
+	for _, tag := range tags {
+		entries = append(entries, f.entries[tag])
+	}
+	f.list = "[" + strings.Join(entries, ",") + "]"
+}
+
+func releaseIDs[T interface{ option() releaseOption }](items []T) []string {
+	var ids []string
+	for _, item := range items {
+		if r := item.option(); !r.Local {
+			ids = append(ids, r.ID)
+		}
+	}
+	return ids
+}
+
+func (r releaseOption) option() releaseOption { return r }
+
+func TestOnlyTheNewestReleaseInstalls(t *testing.T) {
+	bundled := dashboardRelease
+	t.Cleanup(func() { dashboardRelease = bundled })
+	dashboardRelease = ""
+	const beta7, beta8 = "v0.1.0-beta.7", "v0.1.0-beta.8"
+	fixture, store := newReleaseFixture(t, beta7, beta8)
+	ctx := context.Background()
+
+	// GitHub lists beta.7 first, as after its notes were edited, but beta.8 is newer.
+	// An older installer may have saved both.
+	fixture.publish(beta7, beta8)
+	newest, err := store.newestRelease(ctx)
+	if err != nil || newest.Tag != beta8 {
+		t.Fatal(newest, err)
+	}
+	for _, id := range []string{"1", "2"} {
+		if err := store.download(ctx, id); err != nil {
+			t.Fatal(id, err)
+		}
+	}
+	expectOnlyNewest := func(s *offlineStore) {
+		t.Helper()
+		v := s.view("")
+		// The preselected entry is the newest release or the most recently added local build.
+		if v.Newest != beta8 || !slices.Equal(releaseIDs(v.Saved), []string{"2"}) || v.PreferredID == "1" {
+			t.Fatalf("older release offered: %+v", v)
+		}
+		if _, err := s.build("1"); err == nil || !strings.Contains(err.Error(), beta7+" is not the newest release") {
+			t.Fatalf("installed an older release: %v", err)
+		}
+		if b, err := s.build("2"); err != nil || b.release != beta8 {
+			t.Fatal("newest release must install", err)
+		}
+	}
+	if v := store.view(""); !slices.Equal(releaseIDs(v.Releases), []string{"2"}) {
+		t.Fatalf("older release listed: %+v", v.Releases)
+	}
+	expectOnlyNewest(store)
+	// At the car, without internet, the newest release of the last lookup still decides.
+	offline := &offlineStore{root: store.root}
+	expectOnlyNewest(offline)
+
+	// The bundled dashboard installs only when it is not older than the newest release.
+	for tag, installs := range map[string]bool{beta7: false, beta8: true, "v0.1.0-beta.9": true, "local-0123456789ab": true, "": true} {
+		dashboardRelease = tag
+		_, err := offline.build("")
+		if v := offline.view(""); (err == nil) != installs || v.BundledOutdated == installs {
+			t.Fatalf("bundled %q: install error %v, view %+v", tag, err, v)
+		}
+		if !installs && !strings.Contains(err.Error(), beta8+" is newer") {
+			t.Fatal(err)
+		}
+	}
+	// An installer built before its release is published still installs the newest published one.
+	dashboardRelease = "v0.1.0-beta.9"
+	if _, err := offline.build("2"); err != nil {
+		t.Fatal(err)
+	}
+	dashboardRelease = ""
+
+	// Local builds are custom versions and always install.
+	local, err := offline.importLocal("custom.zip", zipFixture(t, "SupraLink/payload/SupraLink/", localFixture(t, "custom")))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := offline.build(local.ID); err != nil {
+		t.Fatal("local build must install", err)
+	}
+
+	// Caches from installers before this rule have no record of the newest
+	// release. The highest saved release number decides.
+	if err := os.Remove(filepath.Join(store.root, newestFile)); err != nil {
+		t.Fatal(err)
+	}
+	expectOnlyNewest(&offlineStore{root: store.root})
+
+	// If beta.8 is withdrawn, beta.7 is the newest release again and installs.
+	fixture.publish(beta7)
+	if newest, err := store.newestRelease(ctx); err != nil || newest.Tag != beta7 {
+		t.Fatal(newest, err)
+	}
+	if _, err := store.build("1"); err != nil {
+		t.Fatal("the newest published release must install", err)
+	}
+}
+
+func TestBundledDashboardOlderThanTheNewestReleaseExplainsWhatToDo(t *testing.T) {
+	bundled := dashboardRelease
+	t.Cleanup(func() { dashboardRelease = bundled })
+	store := &offlineStore{root: t.TempDir()}
+
+	// A first start without internet knows of no newer release.
+	dashboardRelease = "v0.1.0-beta.7"
+	if v := store.view(""); v.BundledOutdated || v.Message != "" {
+		t.Fatalf("%+v", v)
+	}
+	if _, err := store.build(""); err != nil {
+		t.Fatal(err)
+	}
+
+	if err := store.rememberNewest(releaseOption{ID: "8", Tag: "v0.1.0-beta.8"}); err != nil {
+		t.Fatal(err)
+	}
+	v := store.view("")
+	if !v.BundledOutdated || v.Newest != "v0.1.0-beta.8" || !strings.Contains(v.Message, "v0.1.0-beta.8 is the newest release. Choose Get newest release") {
+		t.Fatalf("%+v", v)
+	}
+	if _, err := store.build(""); err == nil || !strings.Contains(err.Error(), "Choose Get newest release") {
+		t.Fatal(err)
+	}
+}

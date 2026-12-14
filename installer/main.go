@@ -83,7 +83,7 @@ func main() {
 		}
 		action := strings.TrimPrefix(r.URL.Path, prefix)
 		switch action {
-		case "offline", "releases", "download", "newest", "chart", "local":
+		case "offline", "releases", "newest", "chart", "local":
 			if !library.TryLock() {
 				reply(offlineView{Message: "Another download library operation is running."})
 				return
@@ -129,21 +129,16 @@ func main() {
 				} else {
 					chartError = err.Error()
 				}
-			case "download", "newest":
+			case "newest":
+				// Only the newest release installs, so it is the only one to download.
 				var newest releaseOption
-				if action == "newest" {
-					newest, err = downloads.newestRelease(ctx)
-					in.ID = newest.ID
+				newest, err = downloads.newestRelease(ctx)
+				if err == nil {
+					err = downloads.download(ctx, newest.ID)
 				}
 				if err == nil {
-					err = downloads.download(ctx, in.ID)
-				}
-				if err == nil {
-					message = "Release saved for offline use."
-					if action == "newest" {
-						message = newest.Tag + " is the newest release. It is selected and saved for offline use."
-						newestID = newest.ID
-					}
+					message = newest.Tag + " is the newest release. It is selected and saved for offline use."
+					newestID = newest.ID
 					if chartErr := downloads.refreshChart(ctx); chartErr != nil {
 						chartError = chartErr.Error()
 					} else {

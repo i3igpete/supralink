@@ -72,7 +72,7 @@ type offlineStore struct {
 	folder    string // The user's Downloads folder for release ZIPs; empty keeps them in the cache
 	client    *http.Client
 	releases  []releaseOption
-	newest    string // ID of the most recently published release
+	newest    string // ID of the newest release (newest.go)
 }
 type savedRelease struct {
 	releaseOption
@@ -88,6 +88,8 @@ type offlineView struct {
 	PreferredID                 string
 	NewestID                    string `json:",omitempty"` // Set after "Get newest release" saved it
 	AddedID                     string `json:",omitempty"` // Set after "Add local build" saved it
+	Newest                      string `json:",omitempty"` // The newest release number known (newest.go)
+	BundledOutdated             bool   `json:",omitempty"` // The bundled dashboard is older than Newest
 }
 
 func (s *offlineStore) get(ctx context.Context, endpoint, accept string, limit int64) ([]byte, error) {
@@ -163,10 +165,14 @@ func (s *offlineStore) refreshReleases(ctx context.Context) error {
 			break
 		}
 	}
-	// GitHub lists the most recently published release first.
+	// The highest release number is the newest. GitHub lists the most recently
+	// published release first, which decides only between tags without one.
 	newest := ""
-	if len(options) != 0 {
-		newest = options[0].ID
+	if i := newestOption(options); i >= 0 {
+		newest = options[i].ID
+		if err := s.rememberNewest(options[i]); err != nil {
+			return fmt.Errorf("could not save the newest release for use at the car: %w", err)
+		}
 	}
 	// Keep GitHub's release order within the stable and prerelease groups.
 	sort.SliceStable(options, func(i, j int) bool { return !options[i].Beta && options[j].Beta })
@@ -176,8 +182,8 @@ func (s *offlineStore) refreshReleases(ctx context.Context) error {
 	return nil
 }
 
-// newestRelease refreshes the list and returns the most recently published
-// release, beta or not, that offers a SupraLink archive.
+// newestRelease refreshes the list and returns the release with the highest
+// release number, beta or not, that offers a SupraLink archive.
 func (s *offlineStore) newestRelease(ctx context.Context) (releaseOption, error) {
 	if err := s.refreshReleases(ctx); err != nil {
 		return releaseOption{}, err
@@ -266,9 +272,16 @@ func (s *offlineStore) saved(id string) (preparedRelease, string, error) {
 
 func (s *offlineStore) view(message string) offlineView {
 	_, chart, chartDigest := s.registry()
+	newest := s.newestTag()
 	s.cache.Lock()
 	defer s.cache.Unlock()
-	v := offlineView{Releases: s.releases, Chart: chart, ChartDigest: chartDigest, Message: message}
+	v := offlineView{Chart: chart, ChartDigest: chartDigest, Message: message, Newest: newest, BundledOutdated: !bundledCurrent(newest)}
+	// Only the newest release is offered; older ones stay saved but hidden.
+	for _, r := range s.releases {
+		if current(r.Tag, newest) {
+			v.Releases = append(v.Releases, r)
+		}
+	}
 	var damaged []string
 	dirs, _ := os.ReadDir(filepath.Join(s.root, "releases"))
 	seen := make(map[string]bool, len(dirs))
@@ -286,7 +299,9 @@ func (s *offlineStore) view(message string) offlineView {
 			}
 			continue
 		}
-
+		if !current(meta.Release.Tag, newest) {
+			continue
+		}
 		if _, err := readyPayload(dir, meta); err != nil {
 			damaged = append(damaged, meta.Release.Tag)
 			continue
@@ -331,6 +346,9 @@ func (s *offlineStore) view(message string) offlineView {
 	if len(damagedLocal) != 0 {
 		v.Message = strings.TrimSpace(v.Message + "\nAdd these local builds again: " + strings.Join(damagedLocal, ", ") + ".")
 	}
+	if v.BundledOutdated && !slices.ContainsFunc(v.Saved, func(r savedRelease) bool { return !r.Local }) {
+		v.Message = strings.TrimSpace(v.Message + "\n" + newest + " is the newest release. Choose Get newest release to install it.")
+	}
 	// Local builds first, the most recently added at the top, then releases from newest.
 	sort.Slice(v.Saved, func(i, j int) bool {
 		if v.Saved[i].Local != v.Saved[j].Local {
@@ -349,7 +367,11 @@ func (s *offlineStore) view(message string) offlineView {
 func (s *offlineStore) build(id string) (dashboardBuild, error) {
 	b := bundledBuild()
 	b.registry, _, _ = s.registry()
+	newest := s.newestTag()
 	if id == "" {
+		if !bundledCurrent(newest) {
+			return b, fmt.Errorf("This installer brings %s, but %s is newer. Choose Get newest release to install it.", dashboardRelease, newest)
+		}
 		return b, nil
 	}
 	s.cache.Lock()
@@ -357,6 +379,9 @@ func (s *offlineStore) build(id string) (dashboardBuild, error) {
 	meta, dir, err := s.saved(id)
 	if err != nil {
 		return b, err
+	}
+	if !meta.Release.Local && !current(meta.Release.Tag, newest) {
+		return b, fmt.Errorf("%s is not the newest release. Choose Get newest release to install %s.", meta.Release.Tag, newest)
 	}
 	source, err := readyPayload(dir, meta)
 	if err != nil {
@@ -628,7 +653,7 @@ func (s *offlineStore) download(ctx context.Context, id string) error {
 	index := slices.IndexFunc(s.releases, func(r releaseOption) bool { return r.ID == id })
 	if index < 0 {
 		s.cache.Unlock()
-		return errors.New("refresh releases and select a published version")
+		return errors.New("Choose Get newest release again.")
 	}
 	release := s.releases[index]
 	s.cache.Unlock()

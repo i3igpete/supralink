@@ -1,0 +1,192 @@
+package main
+
+import (
+	"encoding/json"
+	"os"
+	"path/filepath"
+	"strconv"
+	"strings"
+)
+
+// The installer installs only the newest release, a local build, or the
+// dashboard it bundles when that is not older than the newest release. Older
+// releases stay saved but are neither listed nor installable, so a release that
+// lacks later fixes or the notice that SupraLink is free cannot be put back on
+// a head unit with this installer.
+
+// The newest release from the last GitHub lookup, kept for use at the car.
+const newestFile = "newest-release.json"
+
+type releaseVersion struct {
+	core []int
+	pre  []string
+}
+
+// parseVersion reads release numbers such as v0.1.0-beta.8: numbers separated
+// by dots, optionally followed by a hyphen and prerelease identifiers.
+func parseVersion(tag string) (releaseVersion, bool) {
+	t := strings.TrimPrefix(tag, "v")
+	t, _, _ = strings.Cut(t, "+")
+	core, pre, hasPre := strings.Cut(t, "-")
+	var v releaseVersion
+	for _, part := range strings.Split(core, ".") {
+		if part == "" || len(part) > 9 || strings.Trim(part, "0123456789") != "" {
+			return releaseVersion{}, false
+		}
+		n, _ := strconv.Atoi(part)
+		v.core = append(v.core, n)
+	}
+	if hasPre {
+		v.pre = strings.Split(pre, ".")
+		for _, id := range v.pre {
+			if id == "" {
+				return releaseVersion{}, false
+			}
+		}
+	}
+	return v, true
+}
+
+func numeric(id string) (int, bool) {
+	if id == "" || len(id) > 9 || strings.Trim(id, "0123456789") != "" {
+		return 0, false
+	}
+	n, _ := strconv.Atoi(id)
+	return n, true
+}
+
+// compareVersions orders release numbers like Semantic Versioning: missing
+// numbers count as zero, and a prerelease comes before its release.
+func compareVersions(a, b releaseVersion) int {
+	for i := 0; i < max(len(a.core), len(b.core)); i++ {
+		x, y := 0, 0
+		if i < len(a.core) {
+			x = a.core[i]
+		}
+		if i < len(b.core) {
+			y = b.core[i]
+		}
+		if x != y {
+			return compareInts(x, y)
+		}
+	}
+	switch {
+	case len(a.pre) == 0 && len(b.pre) == 0:
+		return 0
+	case len(a.pre) == 0:
+		return 1
+	case len(b.pre) == 0:
+		return -1
+	}
+	for i := 0; i < min(len(a.pre), len(b.pre)); i++ {
+		x, xNumber := numeric(a.pre[i])
+		y, yNumber := numeric(b.pre[i])
+		switch {
+		case xNumber && yNumber && x != y:
+			return compareInts(x, y)
+		case xNumber != yNumber:
+			if xNumber {
+				return -1
+			}
+			return 1
+		case !xNumber && a.pre[i] != b.pre[i]:
+			return strings.Compare(a.pre[i], b.pre[i])
+		}
+	}
+	return compareInts(len(a.pre), len(b.pre))
+}
+
+func compareInts(a, b int) int {
+	switch {
+	case a < b:
+		return -1
+	case a > b:
+		return 1
+	}
+	return 0
+}
+
+// newerTag reports whether tag is a release number above current. Any release
+// number is newer than none.
+func newerTag(tag, current string) bool {
+	v, ok := parseVersion(tag)
+	if !ok {
+		return false
+	}
+	w, ok := parseVersion(current)
+	return !ok || compareVersions(v, w) > 0
+}
+
+// newestOption returns the index of the highest release number, or GitHub's
+// most recently published release when no tag is a release number.
+func newestOption(options []releaseOption) int {
+	best := -1
+	for i, r := range options {
+		if best < 0 && newerTag(r.Tag, "") || best >= 0 && newerTag(r.Tag, options[best].Tag) {
+			best = i
+		}
+	}
+	if best < 0 && len(options) != 0 {
+		best = 0
+	}
+	return best
+}
+
+func (s *offlineStore) rememberNewest(r releaseOption) error {
+	data, err := json.Marshal(struct{ ID, Tag string }{r.ID, r.Tag})
+	if err != nil {
+		return err
+	}
+	if err = os.MkdirAll(s.root, 0700); err != nil {
+		return err
+	}
+	return writeCacheFile(filepath.Join(s.root, newestFile), data)
+}
+
+// newestTag returns the newest release: the one the last GitHub lookup found,
+// so "Get newest release" always selects an installable release, even after a
+// release is withdrawn. Caches from installers without this file fall back to
+// the highest saved release number. An empty result means the installer knows
+// of no release, such as a first start without internet.
+// It reads only files that are replaced atomically and takes no lock, so the
+// bundled dashboard never waits for a cache repair.
+func (s *offlineStore) newestTag() string {
+	var remembered struct{ ID, Tag string }
+	if data, err := readLocalFile(filepath.Join(s.root, newestFile), 4096); err == nil && json.Unmarshal(data, &remembered) == nil {
+		if _, ok := parseVersion(remembered.Tag); ok {
+			return remembered.Tag
+		}
+	}
+	newest := ""
+	dirs, _ := os.ReadDir(filepath.Join(s.root, "releases"))
+	for _, entry := range dirs {
+		var meta preparedRelease
+		data, err := readLocalFile(filepath.Join(s.root, "releases", entry.Name(), "release.json"), 64<<10)
+		if entry.IsDir() && err == nil && json.Unmarshal(data, &meta) == nil && !meta.Release.Local && newerTag(meta.Release.Tag, newest) {
+			newest = meta.Release.Tag
+		}
+	}
+	return newest
+}
+
+// A development build of the installer bundles a dashboard named local-<digest>
+// (tools/package-windows.py without --release). Like a local build, it is a
+// custom version and stays installable.
+func bundledIsRelease() bool {
+	return dashboardRelease != "" && !strings.HasPrefix(dashboardRelease, "local-")
+}
+
+// current reports whether a release tag is not older than the newest release.
+// Tags without a release number count as older once a newest release is known.
+func current(tag, newest string) bool {
+	if newest == "" {
+		return true
+	}
+	v, ok := parseVersion(tag)
+	w, _ := parseVersion(newest)
+	return ok && compareVersions(v, w) >= 0
+}
+
+func bundledCurrent(newest string) bool {
+	return !bundledIsRelease() || current(dashboardRelease, newest)
+}

@@ -64,7 +64,7 @@ func exerciseOfflineRelease(t *testing.T, assetName, archiveRoot string) {
 		}
 		switch r.URL.Path {
 		case "/releases":
-			fmt.Fprintf(w, `[{"tag_name":"v2-beta","prerelease":true,"assets":[{"id":2,"name":%q,"digest":"sha256:%s"}]},{"tag_name":"v1","assets":[{"id":1,"name":%q,"digest":"sha256:%s"},{"id":7,"name":%q,"digest":"sha256:%s"}]}]`, releaseArchive, goodDigest, assetName, goodDigest, releaseArchive, goodDigest)
+			fmt.Fprintf(w, `[{"tag_name":"v1-beta","prerelease":true,"assets":[{"id":2,"name":%q,"digest":"sha256:%s"}]},{"tag_name":"v1","assets":[{"id":1,"name":%q,"digest":"sha256:%s"},{"id":7,"name":%q,"digest":"sha256:%s"}]}]`, releaseArchive, goodDigest, assetName, goodDigest, releaseArchive, goodDigest)
 		case "/contents/installer/compatibility-registry.json":
 			w.Write(chart)
 		case "/releases/assets/1", "/releases/assets/2":
@@ -442,7 +442,7 @@ func TestLegacyDownloadExtractsVerifiedDashboard(t *testing.T) {
 	}
 }
 
-func TestNewestReleaseFollowsGitHubOrder(t *testing.T) {
+func TestNewestReleaseIsTheHighestReleaseNumber(t *testing.T) {
 	store := func(releases string) *offlineStore {
 		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			if r.URL.Path != "/releases" {
@@ -455,9 +455,9 @@ func TestNewestReleaseFollowsGitHubOrder(t *testing.T) {
 		return &offlineStore{root: t.TempDir(), api: srv.URL, client: srv.Client()}
 	}
 	sum := "sha256:" + strings.Repeat("a", 64)
-	// GitHub lists the most recently published release first. Drafts and
-	// releases without a SupraLink archive do not count, and a beta published
-	// after a stable release is newer, although the list shows stable releases first.
+	// Drafts and releases without a SupraLink archive do not count. A beta with
+	// a higher release number is newer than a stable release, although the
+	// list shows stable releases first. newest_test.go covers GitHub's order.
 	s := store(fmt.Sprintf(`[{"tag_name":"v4","draft":true,"assets":[{"id":40,"name":"SupraLink-v4-T24081I-Dashboard.zip","digest":%q}]},`+
 		`{"tag_name":"v3","assets":[{"id":30,"name":"notes.txt","digest":%q}]},`+
 		`{"tag_name":"v2-beta","prerelease":true,"assets":[{"id":20,"name":"SupraLink-v2-beta-T24081I-Dashboard.zip","digest":%q}]},`+

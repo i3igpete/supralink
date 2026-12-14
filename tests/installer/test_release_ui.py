@@ -27,7 +27,7 @@ def test_release_ui():
 
         library["Releases"] = [{"ID": "1", "Tag": "new-dashboard"}]
         release_lookups.pop().fulfill(json=library)
-        expect(page.locator("#refresh")).to_be_enabled()
+        expect(page.locator("#newest")).to_be_enabled()
         expect(page.locator("#release")).to_have_value("")
         expect(install).to_be_enabled()
 
@@ -111,6 +111,7 @@ def test_cached_payload_without_archive():
         page = browser.new_page()
         page.route(url, lambda route: route.fulfill(body=html, content_type="text/html"))
         page.route("**/app/offline", lambda route: route.fulfill(json=library))
+        page.route("**/app/releases", lambda route: route.fulfill(json=library))
         checks = []
 
         def check_vehicle(route):
@@ -137,14 +138,14 @@ def test_newest_release_button():
     html = (Path(__file__).resolve().parents[2] / "installer/index.html").read_text(encoding="utf-8")
     url = "http://127.0.0.1:63147/app/"
     library = {"Chart": "Bundled chart", "ChartDigest": "chart-a", "Saved": [], "Releases": []}
-    beta6 = {"ID": "6", "Tag": "v0.1.0-beta.6", "Beta": True}
     beta7 = {"ID": "7", "Tag": "v0.1.0-beta.7", "Beta": True}
     with sync_playwright() as playwright:
         browser = playwright.chromium.launch(executable_path=os.getenv("SUPRALINK_TEST_CHROMIUM"))
         page = browser.new_page()
         page.route(url, lambda route: route.fulfill(body=html, content_type="text/html"))
         page.route("**/app/offline", lambda route: route.fulfill(json=library))
-        page.route("**/app/releases", lambda route: route.fulfill(json={**library, "Releases": [beta6, beta7]}))
+        # The installer lists only the newest release.
+        page.route("**/app/releases", lambda route: route.fulfill(json={**library, "Releases": [beta7]}))
         lookups = []
         page.route("**/app/newest", lambda route: lookups.append(route))
         page.goto(url)
@@ -167,7 +168,7 @@ def test_newest_release_button():
         expect(page.locator("#install")).to_be_enabled()
         newest.click()
         message = "v0.1.0-beta.7 is the newest release. It is selected and saved for offline use."
-        lookups.pop().fulfill(json={**library, "Releases": [beta6, beta7], "Saved": [beta7], "NewestID": "7", "Message": message})
+        lookups.pop().fulfill(json={**library, "Releases": [beta7], "Saved": [beta7], "NewestID": "7", "Message": message})
         expect(release).to_have_value("7")
         expect(page.locator("#ready")).to_be_visible()
         expect(page.locator("#downloadStatus")).to_have_text(message)
@@ -176,7 +177,40 @@ def test_newest_release_button():
         browser.close()
 
 
+def test_outdated_bundled_dashboard_is_not_offered():
+    html = (Path(__file__).resolve().parents[2] / "installer/index.html").read_text(encoding="utf-8")
+    url = "http://127.0.0.1:63147/app/"
+    message = "v0.1.0-beta.8 is the newest release. Choose Get newest release to install it."
+    library = {"Chart": "Bundled chart", "ChartDigest": "chart-a", "Saved": [], "Releases": [],
+               "Newest": "v0.1.0-beta.8", "BundledOutdated": True, "Message": message}
+    beta8 = {"ID": "8", "Tag": "v0.1.0-beta.8", "Beta": True}
+    with sync_playwright() as playwright:
+        browser = playwright.chromium.launch(executable_path=os.getenv("SUPRALINK_TEST_CHROMIUM"))
+        page = browser.new_page()
+        page.route(url, lambda route: route.fulfill(body=html, content_type="text/html"))
+        page.route("**/app/offline", lambda route: route.fulfill(json=library))
+        page.route("**/app/releases", lambda route: route.fulfill(json={**library, "Releases": [beta8]}))
+        lookups = []
+        page.route("**/app/newest", lambda route: lookups.append(route))
+        page.goto(url)
+        release = page.locator("#release")
+        # The bundled dashboard is older than the newest release, so only the
+        # newest release is offered, and it must be downloaded first.
+        expect(release).to_have_value("8")
+        expect(release.locator("option")).to_have_count(1)
+        expect(page.locator("#downloadStatus")).to_have_text(message)
+        expect(page.locator("#check")).to_be_disabled()
+        page.locator("#newest").click()
+        saved = "v0.1.0-beta.8 is the newest release. It is selected and saved for offline use."
+        lookups.pop().fulfill(json={**library, "BundledOutdated": True, "Releases": [beta8], "Saved": [beta8], "NewestID": "8", "Message": saved})
+        expect(release).to_have_value("8")
+        expect(page.locator("#ready")).to_be_visible()
+        expect(page.locator("#check")).to_be_enabled()
+        browser.close()
+
+
 if __name__ == "__main__":
     test_release_ui()
     test_cached_payload_without_archive()
     test_newest_release_button()
+    test_outdated_bundled_dashboard_is_not_offered()
