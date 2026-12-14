@@ -43,7 +43,7 @@ func main() {
 		fmt.Fprintln(os.Stderr, err)
 		os.Exit(1)
 	}
-	downloads := offlineStore{root: filepath.Join(cacheDir, "SupraLink"), api: githubRepoAPI, client: &http.Client{
+	downloads := offlineStore{root: filepath.Join(cacheDir, "SupraLink"), api: githubRepoAPI, folder: userDownloads(), client: &http.Client{
 		Timeout: 90 * time.Second, CheckRedirect: func(req *http.Request, via []*http.Request) error {
 			if len(via) >= 10 || req.URL.Scheme != "https" {
 				return fmt.Errorf("invalid GitHub redirect")

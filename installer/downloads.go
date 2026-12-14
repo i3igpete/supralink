@@ -52,13 +52,24 @@ type releaseOption struct {
 	Local           bool   `json:",omitempty"` // Added from a ZIP on this PC (local.go)
 }
 type preparedRelease struct {
-	Release releaseOption
-	Files   map[string]string
+	Release     releaseOption
+	Files       map[string]string
+	ArchivePath string `json:",omitempty"` // The release ZIP in the Downloads folder; empty if it is kept with the files
 }
+
+// archivePath is where the release ZIP of a saved release in dir was put.
+func (m preparedRelease) archivePath(dir string) string {
+	if m.ArchivePath != "" {
+		return m.ArchivePath
+	}
+	return filepath.Join(dir, m.Release.archiveName())
+}
+
 type offlineStore struct {
 	cache     sync.Mutex // Serializes cache repair, publication and verified snapshots.
 	chart     sync.Mutex
 	root, api string
+	folder    string // The user's Downloads folder for release ZIPs; empty keeps them in the cache
 	client    *http.Client
 	releases  []releaseOption
 	newest    string // ID of the most recently published release
@@ -282,7 +293,7 @@ func (s *offlineStore) view(message string) offlineView {
 		}
 		// A verified payload installs on its own. Keep the original archive
 		// path optional when the archive has been moved or removed.
-		archive := filepath.Join(dir, meta.Release.archiveName())
+		archive := meta.archivePath(dir)
 		if info, err := os.Stat(archive); err != nil || !info.Mode().IsRegular() || info.Size() == 0 {
 			archive = ""
 		}
@@ -377,7 +388,7 @@ func readyPayload(dir string, meta preparedRelease) (fstest.MapFS, error) {
 		return files, nil
 	}
 
-	archive, err := readLocalFile(filepath.Join(dir, meta.Release.archiveName()), 128<<20)
+	archive, err := readLocalFile(meta.archivePath(dir), 128<<20)
 	if err != nil {
 		return nil, err
 	}
@@ -537,12 +548,79 @@ func (s *offlineStore) reuseDownload(release releaseOption) bool {
 	if _, err = readyPayload(dir, meta); err != nil {
 		return false
 	}
-	archive, err := readLocalFile(filepath.Join(dir, meta.Release.archiveName()), 128<<20)
+	archive, err := readLocalFile(meta.archivePath(dir), 128<<20)
 	if err != nil || digest(archive) != release.Digest {
 		return false
 	}
+	// Releases saved by earlier installers kept the ZIP in the cache. Move it
+	// to the Downloads folder.
+	if meta.ArchivePath == "" {
+		if path, err := s.saveToDownloads(release, archive); err == nil {
+			meta.ArchivePath = path
+			if encoded, err := json.Marshal(meta); err == nil && writeCacheFile(filepath.Join(dir, "release.json"), encoded) == nil {
+				_ = os.Remove(filepath.Join(dir, meta.Release.archiveName()))
+			}
+		}
+	}
 	now := time.Now()
 	return os.Chtimes(filepath.Join(dir, "release.json"), now, now) == nil
+}
+
+// downloadName is the release ZIP's file name in the Downloads folder. It
+// names the release, also when the published file name does not.
+func (o releaseOption) downloadName() string {
+	name := o.archiveName()
+	if strings.HasPrefix(name, "SupraLink-"+o.Tag+"-") {
+		return name
+	}
+	rest := strings.TrimPrefix(name, "SupraLink-")
+	if releaseArchives(o.Tag)[0] != dashboardArchive { // The tag is safe in a file name.
+		return "SupraLink-" + o.Tag + "-" + rest
+	}
+	return "SupraLink-release-" + o.ID + "-" + rest
+}
+
+// saveToDownloads saves a verified release ZIP in the Downloads folder, as a
+// browser would, and returns its path. A file of the same name is reused if it
+// is the same ZIP, and kept if it is not.
+func (s *offlineStore) saveToDownloads(release releaseOption, archive []byte) (string, error) {
+	if s.folder == "" {
+		return "", errors.New("no Downloads folder")
+	}
+	if err := os.MkdirAll(s.folder, 0755); err != nil {
+		return "", err
+	}
+	name := release.downloadName()
+	ext := filepath.Ext(name)
+	base := strings.TrimSuffix(name, ext)
+	for n := 0; n < 100; n++ {
+		path := filepath.Join(s.folder, name)
+		if n > 0 {
+			path = filepath.Join(s.folder, fmt.Sprintf("%s (%d)%s", base, n, ext))
+		}
+		if _, err := os.Lstat(path); err == nil {
+			if existing, err := readLocalFile(path, 128<<20); err == nil && digest(existing) == release.Digest {
+				return path, nil
+			}
+			continue
+		} else if !errors.Is(err, fs.ErrNotExist) {
+			continue
+		}
+		part, err := os.CreateTemp(s.folder, "."+base+"-*.part")
+		if err != nil {
+			return "", err
+		}
+		_, err = part.Write(archive)
+		if err = errors.Join(err, part.Close()); err == nil {
+			err = os.Rename(part.Name(), path)
+		}
+		if err != nil {
+			_ = os.Remove(part.Name())
+			return "", err
+		}
+		return path, nil
+	}
+	return "", errors.New("the Downloads folder has too many files with this release's name")
 }
 
 func (s *offlineStore) download(ctx context.Context, id string) error {
@@ -590,8 +668,11 @@ func (s *offlineStore) download(ctx context.Context, id string) error {
 		}
 		meta.Files[name] = digest(data)
 	}
-	if err = os.WriteFile(filepath.Join(dir, meta.Release.archiveName()), archive, 0600); err != nil {
-		return err
+	if meta.ArchivePath, err = s.saveToDownloads(release, archive); err != nil {
+		// Keep the ZIP with the prepared files if the Downloads folder cannot take it.
+		if err = os.WriteFile(filepath.Join(dir, meta.Release.archiveName()), archive, 0600); err != nil {
+			return err
+		}
 	}
 	encoded, err := json.Marshal(meta)
 	if err != nil {
