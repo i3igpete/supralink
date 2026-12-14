@@ -1,0 +1,123 @@
+/* Run the production scheduler with a deterministic clock and one successful
+ * DME reply per request. Simulated time advances only at waits and exchanges. */
+#define _POSIX_C_SOURCE 200809L
+#define main collector_main
+#define poll fixture_poll
+#define write fixture_write
+#define read fixture_read
+#include "collector.c"
+#undef main
+#undef poll
+#undef write
+#undef read
+
+#include <assert.h>
+
+enum { START_MS=100000, RUN_MS=3600000 };
+static uint64_t clock_ms=START_MS;
+static unsigned reply_ms, switch_ms, next_page;
+static int stream_frames, selected, singles, variable;
+volatile sig_atomic_t diag_running=1;
+
+uint64_t bd_mono_ms(void) { return clock_ms; }
+int fixture_poll(struct pollfd *fds,nfds_t count,int timeout) {
+    if(count && stream_frames && !selected && clock_ms-START_MS>=switch_ms) {
+        fds->revents=POLLIN;
+        return 1;
+    }
+    clock_ms+=timeout;
+    return 0;
+}
+ssize_t fixture_read(int fd,void *data,size_t size) {
+    assert(fd==0 && size==1 && !selected);
+    *(unsigned char*)data=(unsigned char)next_page;
+    selected=1;
+    return 1;
+}
+ssize_t fixture_write(int fd,const void *data,size_t size) {
+    const struct snapshot *s=data;
+    assert(fd==1 && size==sizeof *s);
+    if(stream_frames) {
+        assert(fwrite(s,size,1,stdout)==1);
+        if(clock_ms-START_MS>=switch_ms+30000) diag_running=0;
+        return size;
+    }
+    printf("%llu %llu %llu\n",(unsigned long long)(s->time-START_MS),
+           (unsigned long long)s->updated,(unsigned long long)s->valid);
+    if(clock_ms-START_MS>=(variable ? 90000 : RUN_MS)) diag_running=0;
+    return size;
+}
+void diag_link_tick(struct diag_link *link) { (void)link; }
+int diag_link_on_most(const struct diag_link *link) { return link->on_most; }
+int diag_link_request(struct diag_link *link,unsigned ecu,const unsigned char *req,unsigned size,
+                      const unsigned char *prefix,unsigned prefix_size,unsigned char *reply,
+                      unsigned capacity,unsigned timeout,unsigned *negative) {
+    (void)link; (void)timeout; *negative=0;
+    assert(ecu==0x12 && size>=3 && size%2 && req[0]==0x22);
+    assert(prefix_size==(size==3 ? 3u : 1u) && prefix[0]==0x62);
+    if(size>3) assert(!singles);
+    reply[0]=0x62;
+    unsigned pos=1;
+    for(unsigned k=1;k<size;k+=2) {
+        unsigned i=0;
+        while(i<COUNT(channels) && channels[i].id!=256u*req[k]+req[k+1]) ++i;
+        assert(i<COUNT(channels));
+        const struct scalar *r=&channels[i];
+        assert(pos+2+r->bytes<=capacity);
+        memcpy(reply+pos,req+k,2);
+        pos+=2;
+        memset(reply+pos,0,r->bytes);
+        if(r->channel==AFR) reply[pos]=0x10;
+        if(r->channel==COOLANT) reply[pos]=0x0e;
+        if(r->channel==PRE_THROTTLE) reply[pos]=0x30;
+        pos+=r->bytes;
+    }
+    /* Cross the old fast/slow boundary twice without changing pages.
+     * In the middle, a valid two-value reply costs more than two singles. */
+    const uint64_t elapsed=clock_ms-START_MS;
+    if(variable && elapsed>=30000 && elapsed<60000)
+        clock_ms+=size>3 ? 110 : 50;
+    else clock_ms+=reply_ms;
+    return (int)pos;
+}
+void diag_link_init(struct diag_link *link,const struct diag_link_cfg *cfg) {
+    (void)link; (void)cfg; abort();
+}
+int diag_link_try_most(struct diag_link *link) { (void)link; abort(); }
+void diag_link_drop(struct diag_link *link) { (void)link; abort(); }
+int diag_hsfz_exchange(int fd,unsigned ecu,const unsigned char *req,unsigned n,
+                       const unsigned char *prefix,unsigned pn,unsigned char *reply,
+                       unsigned cap,unsigned timeout,unsigned *negative) {
+    (void)fd; (void)ecu; (void)req; (void)n; (void)prefix; (void)pn;
+    (void)reply; (void)cap; (void)timeout; (void)negative; abort();
+}
+
+int main(int argc,char **argv) {
+    if(argc!=4 && argc!=6) return 2;
+    singles=!strcmp(argv[3],"single");
+    variable=!strcmp(argv[3],"variable");
+    if(!singles && !variable && strcmp(argv[3],"group")) return 2;
+    if(argc==6) {
+        stream_frames=1;
+        next_page=(unsigned)atoi(argv[4]);
+        switch_ms=(unsigned)atoi(argv[5]);
+    }
+    struct page_subscription page={0};
+    page.page=(unsigned)atoi(argv[1]);
+    reply_ms=(unsigned)atoi(argv[2]);
+    if(page.page>LAST_PAGE || !reply_ms) return 2;
+    /* Write the visible channel definitions for the same code revision. */
+    for(unsigned i=0;i<COUNT(channels);++i) {
+        const struct scalar *r=&channels[i];
+        if(!stream_frames && (watch_channels(1)&~page_channels(page.page)&BIT(r->channel)))
+            printf("W %u %04X 0\n",r->channel,r->id);
+        if(!stream_frames && (page_channels(page.page)&BIT(r->channel)) && r->target==0x12)
+            printf("D %u %04X %u\n",r->channel,r->id,most_interval(page.page,r));
+    }
+    struct diag_link link={0};
+    link.on_most=1;
+    struct most_probe probe={0};
+    unsigned disabled=singles ? ~0u : 0;
+    uint64_t retry=0;
+    return collect(&link,gateway_target(),getppid(),&page,1,&disabled,&probe,&retry);
+}

@@ -15,10 +15,11 @@ class ReadingHold {
     enum { MaxPeriodMs=60000, RailPairSkewMs=750, RailPairLifetimeMs=2500 };
     uint64_t railPairOldest;
     double railDeltaPsi;
-    uint64_t at[CHANNELS], failed, lastPacket, chain;
+    uint64_t at[CHANNELS], freshUntil[CHANNELS], expires[CHANNELS], lastPacket, chain;
     double value[CHANNELS];
-    unsigned page, visit, link, source;
-    bool slowMost;
+    unsigned page, visit, link, source, mostSlotMs;
+    uint64_t lastUpdate;
+    bool changingPage;
     // Measured time between two successful reads, per collector page and
     // channel (0 until known). It lasts across visits of a page on the same
     // link type: the page gets the same share of the link each time, and a
@@ -30,7 +31,38 @@ class ReadingHold {
         // between successful reads; an explicit failure still marks the input stale.
         if(page==INTAKE_PAGE && (r.channel==RAIL_ACTUAL || r.channel==RAIL_TARGET))
             return source ? 1500 : 500;
-        return page_interval(page,&r,0)*transport_interval_scale(page,r.channel,slowMost);
+        return source ? most_interval(page,&r) : page_interval(page,&r,0);
+    }
+    // Until two reads establish a channel's cadence, estimate its first
+    // round from traffic on this link. Assume separate reads until measured.
+    unsigned firstPeriod(const scalar& r) const {
+        const unsigned asked=freshnessPeriod(r);
+        if(!source) return asked;
+        // RPM is the first Overview read. Allow its nominal three exchanges
+        // before the adjacent replies can establish the actual slot cost.
+        if(!mostSlotMs) return page==OVERVIEW_PAGE && r.channel==RPM ? 900 : asked;
+        if(page!=OVERVIEW_PAGE) {
+            // Estimate display deadlines only. No estimate is sent to the collector.
+            if(page==INTAKE_PAGE && (r.channel==FUEL_FLOW || r.channel==INTAKE ||
+               r.channel==OUTSIDE || r.channel==PRE_THROTTLE || r.channel==FUEL_TEMP))
+                return 20*mostSlotMs>asked ? 20*mostSlotMs : asked;
+            // A first cooling round can take 15 slots with separate reads.
+            if(page==OIL_PAGE && (BIT(r.channel) & COOLING_BITS))
+                return 15*mostSlotMs>asked ? 15*mostSlotMs : asked;
+            // Oil temperature shares startup with the cooling probes.
+            return page==OIL_PAGE && r.channel==OIL && 10*mostSlotMs>asked ?
+                   10*mostSlotMs : asked;
+        }
+        const unsigned round=MOST_OVERVIEW_TURNS;
+        unsigned turns=5*round; // five temperatures sharing a turn
+        if(r.channel==RPM) turns=MOST_RPM_TURNS;
+        if(r.channel==BOOST || r.channel==PRESSURE || r.channel==AFR) turns=round;
+        // A successful Overview group refreshes the trio together with
+        // at most one intervening exchange. Reserve nine turns for singles.
+        const uint64_t trio=BIT(RPM)|BIT(BOOST)|BIT(PRESSURE);
+        if((lastUpdate & trio)==trio && (trio & BIT(r.channel))) turns=2;
+        const unsigned estimate=turns*mostSlotMs;
+        return estimate>asked ? estimate : asked;
     }
     static bool fast(unsigned ch) { return ch==RPM || ch==BOOST || ch==PRESSURE; }
     static unsigned expiry(const scalar& r,unsigned periodMs) {
@@ -38,16 +70,64 @@ class ReadingHold {
         const unsigned ttl=3*(periodMs>r.interval ? periodMs : r.interval);
         return ttl<2500 ? 2500 : ttl;
     }
+    unsigned expectedPeriod(const scalar& r) const {
+        const unsigned learned=page<=LAST_PAGE ? period[page][r.channel] : 0;
+        const unsigned initial=firstPeriod(r);
+        // The first pair can be closer together than a full busy round.
+        if(mostSlotMs && page==OVERVIEW_PAGE && (fast(r.channel) || r.channel==AFR) && initial>learned)
+            return initial;
+        return learned ? learned : initial;
+    }
+    // Fix both deadlines at receipt. Navigating or changing link speed
+    // cannot make an old sample fresh again.
+    void setDeadlines(const scalar& r,uint64_t now) {
+        const unsigned asked=freshnessPeriod(r), measured=expectedPeriod(r);
+        unsigned overdue=asked+asked/2<250 ? 250 : asked+asked/2;
+        if(measured>asked) overdue=measured+measured/2+250;
+        if(fast(r.channel)) {
+            unsigned cap=1000; // shift lights must stop on stale RPM
+            if(source && r.channel!=RPM) {
+                // Leave at least 250 ms of STALE before hard expiry.
+                const unsigned budget=MOST_OVERVIEW_TURNS*mostSlotMs+250;
+                if(budget>cap) cap=budget<2250 ? budget : 2250;
+            }
+            if(overdue>cap) overdue=cap;
+        }
+        freshUntil[r.channel]=now+overdue;
+        expires[r.channel]=now+expiry(r,measured>asked ? measured : asked);
+    }
     // A first pair separated by a stalled pipe counts at most until the old
     // value would expire. Once learned, one late reply counts as two periods
     // at most. A run of slower replies can still raise the estimate.
     void learn(const scalar& r,uint64_t gap) {
         unsigned& p=period[page][r.channel];
-        const unsigned ceiling=p ? 2*p : expiry(r,freshnessPeriod(r));
+        const unsigned ceiling=p ? 2*p : expiry(r,firstPeriod(r));
         if(gap<1) gap=1;
         if(gap>MaxPeriodMs) gap=MaxPeriodMs;
         if(gap>ceiling) gap=ceiling;
         p=p ? (unsigned)((3u*p+gap+2)/4) : (unsigned)gap;
+    }
+
+    void record(const snapshot& s,uint64_t attempts,bool learnPeriod) {
+        for(unsigned i=0;i<sizeof channels/sizeof channels[0];++i) {
+            const unsigned ch=channels[i].channel;
+            const uint64_t bit=BIT(ch);
+            if(!(attempts & bit)) continue;
+            if(!(s.valid & bit)) {
+                chain&=~bit;
+                freshUntil[ch]=0;
+                // A decoded pump feedback reply explicitly reports unavailable
+                // current as FF. Only a lost or malformed reply holds old amps.
+                if(ch==TURBO_PUMP_CURRENT && (attempts & s.valid & BIT(TURBO_PUMP_ACTUAL)))
+                    at[ch]=0;
+                continue;
+            }
+            if(learnPeriod && (chain & bit) && page<=LAST_PAGE) learn(channels[i],s.time-at[ch]);
+            chain|=bit;
+            setDeadlines(channels[i],s.time);
+            at[ch]=s.time;
+            value[ch]=s.value[ch];
+        }
     }
 
 public:
@@ -58,9 +138,36 @@ public:
 
     void clear() {
         __builtin_memset(at,0,sizeof at);
-        failed=lastPacket=chain=railPairOldest=0;
+        lastPacket=chain=railPairOldest=0;
         page=visit=link=source=0;
-        slowMost=false;
+        changingPage=false;
+        mostSlotMs=0; lastUpdate=0;
+    }
+
+    void selectPage(unsigned next,uint64_t now) {
+        // Reuse only readings still displayable on the outgoing page. Keep
+        // their receipt timestamps and start a new cadence estimate chain.
+        const uint64_t shared=page_channels(page) & page_channels(next);
+        for(unsigned ch=0;ch<CHANNELS;++ch)
+            if(!(shared & BIT(ch)) || (at[ch] && now>expires[ch])) at[ch]=0;
+        chain=0;
+        railPairOldest=0;
+        page=next;
+        changingPage=true;
+    }
+
+    // A request already in flight can finish before the collector processes
+    // the selection. Update only shared scalars, never peaks or comparisons.
+    void observeOutgoing(const snapshot& s) {
+        if(!changingPage || !s.time || s.time<lastPacket || s.page_generation<visit) return;
+        if(s.link_generation!=link || (s.recent_tires&SNAPSHOT_DME_MOST)!=source) {
+            clear();
+            return;
+        }
+        lastPacket=s.time;
+        lastUpdate=0;
+        record(s,s.updated & page_channels(s.page) & page_channels(page),false);
+        chain=0;
     }
 
     void observe(const snapshot& s) {
@@ -70,31 +177,23 @@ public:
             __builtin_memset(period,0,sizeof period);
             periodSource=nextSource;
         }
-        if(s.page!=page || s.page_generation!=visit || s.link_generation!=link || nextSource!=source) {
+        if(s.link_generation!=link || nextSource!=source) {
             clear();
-            page=s.page; visit=s.page_generation; link=s.link_generation; source=nextSource;
+            link=s.link_generation; source=nextSource;
         }
-        slowMost=source && !(s.recent_tires & SNAPSHOT_MOST_FAST);
+        // Adjacent, distinct successful reads reveal the cost of a MOST
+        // turn. Ignore long interruptions and repeated reads of one DID.
+        const uint64_t gap=s.time-lastPacket;
+        if(source && lastUpdate && s.updated!=lastUpdate &&
+           (s.updated&s.valid) && gap && gap<=400)
+            mostSlotMs=mostSlotMs ? (3*mostSlotMs+(unsigned)gap+2)/4 : (unsigned)gap;
+        lastUpdate=s.updated&s.valid;
+        if(page!=s.page || visit!=s.page_generation) selectPage(s.page,s.time);
+        changingPage=false;
+        visit=s.page_generation;
         lastPacket=s.time;
         const uint64_t attempts=s.updated & page_channels(page);
-        failed=(failed & ~attempts) | (attempts & ~s.valid);
-        for(unsigned i=0;i<sizeof channels/sizeof channels[0];++i) {
-            const unsigned ch=channels[i].channel;
-            const uint64_t bit=BIT(ch);
-            if(!(attempts & bit)) continue;
-            if(!(s.valid & bit)) {
-                chain&=~bit;
-                // A decoded pump feedback reply explicitly reports unavailable
-                // current as FF. Only a lost or malformed reply holds old amps.
-                if(ch==TURBO_PUMP_CURRENT && (attempts & s.valid & BIT(TURBO_PUMP_ACTUAL)))
-                    at[ch]=0;
-                continue;
-            }
-            if((chain & bit) && page<=LAST_PAGE) learn(channels[i],s.time-at[ch]);
-            chain|=bit;
-            at[ch]=s.time;
-            value[ch]=s.value[ch];
-        }
+        record(s,attempts,true);
         const uint64_t rail=BIT(RAIL_ACTUAL)|BIT(RAIL_TARGET);
         if(!(attempts & rail)) return;
         if((chain & rail)!=rail) {
@@ -121,32 +220,23 @@ public:
     // owned by the diagnostic/factory selectors and are independent of this cache.
     uint64_t display(snapshot& out,uint64_t now) const {
         uint64_t stale=0;
-        const bool same=page==out.page && visit==out.page_generation && link==out.link_generation;
+        const bool same=link==out.link_generation &&
+                        (changingPage || (page==out.page && visit==out.page_generation));
+        if(changingPage) {
+            out.updated=0;
+            out.ignition.time=0;
+        }
         for(unsigned i=0;i<sizeof channels/sizeof channels[0];++i) {
             const scalar& r=channels[i];
             const unsigned ch=r.channel;
             const uint64_t bit=BIT(ch);
-            // The minimum period used for freshness on this page and link.
-            const unsigned asked=freshnessPeriod(r);
-            const unsigned measured=page<=LAST_PAGE ? period[page][ch] : 0;
-            const unsigned interval=measured>asked ? measured : asked;
-            // Allow half a poll period for scheduling, with 250 ms of jitter
-            // for the fast group. One tunnel timeout can delay a reply for 2 s.
-            // Where the link cannot keep up with the request, the measured
-            // period sets the pace, and its gaps vary by up to 250 ms.
-            unsigned overdue=asked+asked/2<250 ? 250 : asked+asked/2;
-            if(measured>asked && measured+measured/2+250>overdue) overdue=measured+measured/2+250;
-            // A reading polled less often than its own interval (the cooling
-            // half of Oil & Cooling, or any reading over MOST) lasts three of its polls.
-            // A delayed first pair must not prolong shift lights or oil/boost readings.
-            if(fast(ch) && overdue>1000) overdue=1000;
-            if(!same || !at[ch] || now<at[ch] || now-at[ch]>expiry(r,interval)) {
+            if(!same || !at[ch] || now<at[ch] || now>expires[ch]) {
                 out.valid&=~bit;
                 out.updated&=~bit;
                 continue;
             }
             put(&out,ch,value[ch]);
-            if((failed & bit) || now-at[ch]>overdue) stale|=bit;
+            if(now>freshUntil[ch]) stale|=bit;
             if((stale & bit) || at[ch]!=out.time) out.updated&=~bit;
         }
         return stale;

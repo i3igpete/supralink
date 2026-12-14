@@ -7,7 +7,7 @@
 <img src="docs/screenshots/home-display.png" width="100%" alt="The SupraLink Home page on the Supra's 1280 × 480 iDrive display: a boost dial with its peak, accelerator and brake bars, AFR, oil pressure, intake and outside air, oil, coolant and gearbox temperatures with their zones, and pressure and temperature for all four tires">
 
 <p>
-<a href="https://github.com/kchan438/supralink/releases"><b>Download</b></a>
+<a href="https://github.com/kchan438/supralink/releases/tag/v0.1.0-beta.8"><b>Download v0.1.0-beta.8</b></a>
 &nbsp;&nbsp;|&nbsp;&nbsp;
 <a href="docs/INSTALL.md"><b>Installation guide</b></a>
 &nbsp;&nbsp;|&nbsp;&nbsp;
@@ -23,6 +23,13 @@ Open **My Vehicle → SupraLink** on the Toyota GR Supra's NBT Evo (iDrive 6) he
 > [!WARNING]
 > SupraLink is an experimental pre-release and still far from complete. It changes the software of your head unit. Install, configure and test it only while parked, and keep the backup path the Windows installer shows you. You use SupraLink at your own risk. It is provided as is, without warranty: see the [MIT license](LICENSE).
 
+## Highlights of [v0.1.0-beta.8](https://github.com/kchan438/supralink/releases/tag/v0.1.0-beta.8)
+
+- Swipe between pages in either display mode, set your shift points, and enable flashing for red alerts. G Meter now traces the area reached during a drive. An optional sixth tab shows head unit stats.
+- Intake & Fuel adds manifold and rail pressure, measured lambda, fuel remaining and peak fuel flow.
+- MOST uses fixed polling targets. Overview requests boost, RPM and oil pressure every 20 ms. AFR, lambda, both rail pressures and fuel flow target 50 ms on the pages that display them. Actual updates depend on how quickly the car replies. See the [measured polling rates](docs/DASHBOARD_POLLING.md).
+- Switching pages keeps recent shared readings and their original timestamps. Ignition shows **AWAITING SWEEP** when it has individual angles but cannot yet compare all six cylinders.
+
 ## Does it fit my car?
 
 <table>
@@ -30,7 +37,7 @@ Open **My Vehicle → SupraLink** on the Toyota GR Supra's NBT Evo (iDrive 6) he
 <tr><th align="left" valign="top" width="24%">Display</th><td valign="top">1280 × 480 only. Both installers check the display size when available.</td></tr>
 <tr><th align="left" valign="top" width="24%">iDrive software</th><td valign="top">Tested on <b>NBTevo_T24081I</b>. The installers accept other ID6 versions with the same display size. Compatibility still needs verification. Please <a href="https://github.com/kchan438/supralink/issues">tell us how it went</a>.</td></tr>
 <tr><th align="left" valign="top" width="24%">Other apps</th><td valign="top">SupraLink has its own plugin folder, <code>SupraLink</code>, and its own connector, 130. BoostDeck and the other iDriveDeck apps stay installed beside it.</td></tr>
-<tr><th align="left" valign="top" width="24%">State</th><td valign="top">Pre-release. v0.1.0-beta.7 ran all five pages with live readings on a parked T24081I Supra. See <a href="#project-status">Project status</a>.</td></tr>
+<tr><th align="left" valign="top" width="24%">State</th><td valign="top">v0.1.0-beta.8 is a pre-release. The latest changes have passed host tests and still need in-car validation. See <a href="#project-status">Project status</a>.</td></tr>
 </table>
 
 ## The pages
@@ -95,11 +102,11 @@ Use the same installer for updates. A copy installed through NBTApps must be man
 | **Connection** | Wireless | ENET cable to the car's OBD port |
 | **Updates** | In the NBTApps app | Install a newer release over the old one. Your settings carry over. |
 | **Removing** | In the NBTApps app | Not in the installer yet. The guide shows how. |
-| **Available** | Check the NBTApps community catalogue for availability | [GitHub Releases](https://github.com/kchan438/supralink/releases) |
+| **Available** | [Catalogue review pending](https://github.com/tom-pryor/nbtapps-packages/pull/82). Author signing and catalogue approval are separate steps. | [Setup EXE](https://github.com/kchan438/supralink/releases/download/v0.1.0-beta.8/SupraLink-v0.1.0-beta.8-Setup-Windows.exe) or [portable ZIP](https://github.com/kchan438/supralink/releases/download/v0.1.0-beta.8/SupraLink-v0.1.0-beta.8-T24081I-Installer-Windows.zip) |
 
 **Update the Windows installer before installing a dashboard with swipe navigation.** Older installers omit the gesture widget. Use the matching setup EXE or [portable installer](docs/INSTALL.md#1-prepare-at-home). The app requires Microsoft Edge WebView2 Evergreen.
 
-1. At home, download **SupraLink-*version*-Setup-Windows.exe** from [Releases](https://github.com/kchan438/supralink/releases), run it, open **SupraLink Installer** and choose **Download for offline use**.
+1. At home, download [SupraLink-v0.1.0-beta.8-Setup-Windows.exe](https://github.com/kchan438/supralink/releases/download/v0.1.0-beta.8/SupraLink-v0.1.0-beta.8-Setup-Windows.exe), run it, open **SupraLink Installer** and choose **Download for offline use**.
 2. At the car, park, wake iDrive, connect the ENET cable and enable temporary SSH.
 3. Choose **Check compatibility**, then **Install SupraLink**. Write down the backup path it shows.
 4. Restart iDrive: hold the volume knob until the screen goes dark, about 30 to 45 seconds, then release it.
@@ -145,9 +152,9 @@ SupraLink keeps these settings in its plugin folder. The Windows installer carri
 
 <table>
 <tr><th align="left" valign="top" width="24%">Tested in the car</th><td valign="top">v0.1.0-beta.7 on a parked T24081I Supra: all five pages, live readings over MOST and ENET, and installation with the Windows installer.</td></tr>
-<tr><th align="left" valign="top" width="24%">In this branch</th><td valign="top">Intake &amp; Fuel, swipe navigation, Flash for red alerts, the G meter reach area, adjustable shift points, grouped Options and the optional Head unit stats page. Check your release notes for availability.</td></tr>
+<tr><th align="left" valign="top" width="24%">Tested on the host</th><td valign="top">The beta.8 polling replay covered 1,936 page changes and both grouped and individual MOST requests. The host suite also checked navigation, shift points and the optional Head unit stats page.</td></tr>
 <tr><th align="left" valign="top" width="24%">Still to check in a car</th><td valign="top">Swipe and controller navigation in both views, including the optional sixth tab, head-unit readings and load, fuel level and peak flow, shift points, G meter behavior and installation through NBTApps. See the <a href="native/supralink/README.md#t24081i-parked-display-check">test notes</a>.</td></tr>
-<tr><th align="left" valign="top" width="24%">Known issue</th><td valign="top">Readings over MOST can go blank or STALE for a moment (<a href="https://github.com/kchan438/supralink/issues/41">#41</a>).</td></tr>
+<tr><th align="left" valign="top" width="24%">MOST follow-up</th><td valign="top">Beta.8 fixes gaps reproduced during page changes. The AFR dropout during revs reported in <a href="https://github.com/kchan438/supralink/issues/41">#41</a> still needs a parked check.</td></tr>
 <tr><th align="left" valign="top" width="24%">Planned</th><td valign="top">Settings that survive reinstalls and a USB export (<a href="https://github.com/kchan438/supralink/issues/45">#45</a>), MHD+ map controls (<a href="https://github.com/kchan438/supralink/issues/33">#33</a>) and a plain-language developer guide (<a href="https://github.com/kchan438/supralink/issues/47">#47</a>).</td></tr>
 </table>
 
@@ -223,6 +230,8 @@ SupraLink was laid out for the Supra and reads the Supra's engine computer. The 
 
 **Test on Linux.** Run `bash tools/test-host.sh` with GCC, G++, Python 3 with Pillow, zlib development files and loopback access. It builds the host worker and exercises failover, recovery, tires, replay, local CDS pedals and both dashboard renderers.
 
+[Polling rates by dashboard page](docs/DASHBOARD_POLLING.md) lists the fixed targets, measured MOST reply gaps and freshness rules.
+
 **Build the vehicle binaries.** The local native build uses Ubuntu with Clang/LLD, Python with Pillow, a host C++ compiler and zlib development files. It runs the full-screen renderer and footer focus tests against the freshly generated atlas.
 
 - To compile fresh vehicle binaries with Clang/LLD, set `STAGED_ROOT` to the staged T24081I runtime, and set `IDRIVE_QNX_CLANG` and `IDRIVE_QNX_LD` to the ARM-capable Clang and LLD executables. The recipe reads `local-inputs/libc-imports.S` and the five QNX startup objects in `local-inputs/crt/`. Run `bash tools/build-native.sh`, then `python3 tools/package-windows.py --payload build/native/SupraLink` for a local Windows ZIP. Framework libraries and QNX runtime inputs are local prerequisites and are not part of this repository.
@@ -241,7 +250,7 @@ Release tags can be up to 32 characters. Replace the example tag with the versio
 
 The Windows packager verifies x64 and ARM64 executables and their embedded payloads. The setup EXE, portable EXEs, ZIPs and top-level ZIP folders all include the full release number.
 
-**NBTApps.** `python3 tools/package-nbtapps.py --version VERSION --key KEY` builds the signed package and its catalogue record. [nbtapps/README.md](nbtapps/README.md) has the release steps.
+**NBTApps.** `python3 tools/package-nbtapps.py --version VERSION --key KEY` runs the native build, then creates the signed package and its catalogue record. [nbtapps/README.md](nbtapps/README.md) has the release steps.
 
 Please do not commit head unit firmware or files copied from a car. Tests use synthetic data only.
 

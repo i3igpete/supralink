@@ -93,9 +93,9 @@ static inline void put(struct snapshot *s, unsigned ch, double value) {
     s->value[ch] = value;
 }
 struct scalar { unsigned channel, target, service, id, bytes, interval; };
-/* On Oil & Cooling the cooling values take a turn every two seconds; the
- * collector stretches that further on MOST (transport_interval_scale). */
+/* Fixed request intervals and priorities on every MOST connection. */
 enum { COOLING_INTERVAL_MS = 2000, MANIFOLD_INTERVAL_MS = 33 };
+enum { MOST_RPM_TURNS = 3, MOST_SCALAR_TURNS = 6, MOST_OVERVIEW_TURNS = 9 };
 static inline unsigned page_interval(unsigned page, const struct scalar *r,int grouped) {
     unsigned ch=r->channel;
     if(page==OVERVIEW_PAGE && (ch==BOOST || ch==RPM || ch==PRESSURE)) return grouped ? 20 : 40;
@@ -107,14 +107,13 @@ static inline unsigned page_interval(unsigned page, const struct scalar *r,int g
     if(page==IGNITION_PAGE && ch>=IGN_OUTPUT && ch<=IGN_TARGET) return 100;
     return r->interval;
 }
-/* Slow MOST routes need extra space between secondary reads. ReadingHold
- * also uses this conservative schedule until it can measure the actual gaps. */
-static inline unsigned transport_interval_scale(unsigned page,unsigned ch,int on_most) {
-    if(on_most && page==INTAKE_PAGE) {
-        if(ch==RAIL_ACTUAL || ch==RAIL_TARGET) return 1;
-        return 3;
-    }
-    return on_most && page==OIL_PAGE && (COOLING_BITS & BIT(ch)) ? 4 : 1;
+/* MOST uses the same targets for individual and grouped requests. */
+static inline unsigned most_interval(unsigned page,const struct scalar *r) {
+    if(r->channel==BOOST || r->channel==RPM || r->channel==PRESSURE)
+        return page==INTAKE_PAGE ? 50 : 20;
+    if(r->channel==AFR || r->channel==RAIL_ACTUAL ||
+       r->channel==RAIL_TARGET || r->channel==FUEL_FLOW) return 50;
+    return page_interval(page,r,0);
 }
 /* supra-can origin/main 351aeee: config/pids.json, diagnostic_readings.json.
  * Keep temperatures in Celsius until the last display conversion. */
