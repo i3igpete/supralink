@@ -4,6 +4,7 @@ import (
 	"archive/zip"
 	"bytes"
 	"context"
+	"errors"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
@@ -258,5 +259,18 @@ func TestDeveloperModeInstallsOlderReleases(t *testing.T) {
 	}
 	if v := store.view(""); v.Developer || len(v.Releases) != 1 {
 		t.Fatalf("%+v", v)
+	}
+}
+
+func TestAMissingConnectionIsReportedAsSuch(t *testing.T) {
+	srv := httptest.NewServer(http.NotFoundHandler())
+	store := &offlineStore{root: t.TempDir(), api: srv.URL, client: srv.Client()}
+	// GitHub answered with an error: the PC is online.
+	if _, err := store.newestRelease(context.Background()); err == nil || errors.Is(err, errNoConnection) {
+		t.Fatal("an HTTP error is not a missing connection", err)
+	}
+	srv.Close()
+	if _, err := store.newestRelease(context.Background()); !errors.Is(err, errNoConnection) {
+		t.Fatal("no connection to GitHub must be reported as such", err)
 	}
 }

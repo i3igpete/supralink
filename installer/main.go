@@ -6,6 +6,7 @@ import (
 	"embed"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"flag"
 	"fmt"
 	"io"
@@ -164,6 +165,7 @@ func main() {
 			}
 			view := downloads.view(message)
 			view.ChartResult, view.ChartError, view.NewestID, view.AddedID = chartResult, chartError, newestID, addedID
+			view.NoConnection = errors.Is(err, errNoConnection)
 			reply(view)
 		case "local-keys":
 			reply(inspection{Result: localKeyStatus(openLocalAgent)})

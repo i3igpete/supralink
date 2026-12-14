@@ -91,7 +91,11 @@ type offlineView struct {
 	Newest                      string `json:",omitempty"` // The newest release number known (newest.go)
 	BundledOutdated             bool   `json:",omitempty"` // The bundled dashboard is older than Newest
 	Developer                   bool   `json:",omitempty"` // Developer mode: older releases install too (newest.go)
+	NoConnection                bool   `json:",omitempty"` // GitHub could not be reached
 }
+
+// errNoConnection means the PC could not reach GitHub, as opposed to an error GitHub returned.
+var errNoConnection = errors.New("Cannot reach GitHub. Check your internet connection and retry.")
 
 func (s *offlineStore) get(ctx context.Context, endpoint, accept string, limit int64) ([]byte, error) {
 	req, err := http.NewRequestWithContext(ctx, "GET", s.api+endpoint, nil)
@@ -101,7 +105,7 @@ func (s *offlineStore) get(ctx context.Context, endpoint, accept string, limit i
 	req.Header.Set("Accept", accept)
 	resp, err := s.client.Do(req)
 	if err != nil {
-		return nil, errors.New("Cannot reach GitHub. Check your internet connection and retry.")
+		return nil, errNoConnection
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode != 200 {
