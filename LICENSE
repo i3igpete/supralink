@@ -1,33 +1,3 @@
-SupraLink Proprietary License
-
-These terms apply to new original SupraLink code and documentation first
-distributed under this license by or with permission of the copyright
-holders ("Software"). All rights reserved.
-
-You may install and run the Software and make copies reasonably necessary
-for installation, ordinary use, and backup.
-
-Except as permitted above or by applicable law, you must obtain prior
-written permission from the copyright holders to copy, modify, publish,
-distribute, sublicense, or sell the Software or any portion of it. These
-restrictions also apply to modified or renamed versions of the Software.
-
-Third-party components are governed by their respective licenses. See
-licenses/ and windows/Licenses/ for upstream notices. Material previously
-released under MIT, including the ID6 Apps code, remains available under
-the MIT terms reproduced below.
-
-THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
-IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
-FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
-AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
-LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
-OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
-SOFTWARE.
-
--------
-MIT notice for previously licensed material
-
 MIT License
 
 Copyright (c) 2026 ID6 Apps contributors

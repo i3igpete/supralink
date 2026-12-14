@@ -21,7 +21,7 @@
 Open **My Vehicle → SupraLink** on the Toyota GR Supra's NBT Evo (iDrive 6) head unit. Its pages show what the engine computer, the tire sensors and the pedals report, drawn by the head unit itself. There is nothing to plug in while you drive, and no phone or tablet on the dash. SupraLink installs next to BoostDeck and the other iDriveDeck apps and leaves them as they are.
 
 > [!WARNING]
-> SupraLink is an experimental pre-release and still far from complete. It changes the software of your head unit. Install, configure and test it only while parked, and keep the backup path the Windows installer shows you. You use SupraLink at your own risk. It is provided as is, without warranty: see the [SupraLink license](LICENSE).
+> SupraLink is an experimental pre-release and still far from complete. It changes the software of your head unit. Install, configure and test it only while parked, and keep the backup path the Windows installer shows you. You use SupraLink at your own risk. It is provided as is, without warranty: see the [MIT license](LICENSE).
 
 ## Does it fit my car?
 
