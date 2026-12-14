@@ -35,7 +35,7 @@ if [[ ! -r "$root/opt/hmi/ID5/lib/libAppFramework.A.so" ]]; then
 fi
 mkdir -p "$out"/{SupraLink,obj}
 cp "$base/assets/generated"/*.inc "$out/"
-cp "$base/installer/payload/SupraLink"/{SupraLink.xml,SupraLink_ALL_Images.zip} "$out/SupraLink/"
+cp "$base/installer/payload/SupraLink"/{SupraLink.xml,SupraLink_ALL_Images.zip,SupraLink_ALL_Widgets.zip} "$out/SupraLink/"
 python3 - "$src/supralink" "$out" <<'PY'
 from pathlib import Path
 from shlex import quote

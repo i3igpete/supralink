@@ -4,7 +4,7 @@ from pathlib import Path
 from zipfile import ZipFile, ZipInfo, ZIP_DEFLATED
 
 FILES={"SupraLink.xml":0o644,"SupraLink.manifest":0o644,"SupraLink_ALL_Images.zip":0o644,
-       "libSupraLink.so":0o755,"supralink-collector-qnx":0o755}
+       "SupraLink_ALL_Widgets.zip":0o644,"libSupraLink.so":0o755,"supralink-collector-qnx":0o755}
 
 def package(folder,dest):
     with ZipFile(dest,"w") as z:

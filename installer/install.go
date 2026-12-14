@@ -378,7 +378,7 @@ var apps = []plugin{
 
 // SupraLink keeps these files in its plugin folder. An upgrade carries them
 // over from the previous SupraLink, including one in the legacy BoostDeck slot.
-var supraLinkSettings = []string{"tire-profile", "supralink.prefs", "warning-limits", "bar-colors", "value-display", "peak-markers"}
+var supraLinkSettings = []string{"tire-profile", "supralink.prefs", "warning-limits", "bar-colors", "value-display", "peak-markers", "shift-points", "head-unit-stats"}
 
 func checkAppLayouts(screen panel, selection []plugin) error {
 	for _, app := range selection {
@@ -409,6 +409,24 @@ func (p plugin) executables() []string {
 type manifest struct {
 	Name      string `xml:"name"`
 	Connector string `xml:"config>dependencies>pluginAppConnector>id"`
+	WidgetDB  string `xml:"config>parameters>WidgetDBFile"`
+}
+
+const widgetDB = "SupraLink_ALL_Widgets.zip"
+
+func manifestUsesWidgetDB(data []byte) (bool, error) {
+	var spec manifest
+	if err := xml.Unmarshal(data, &spec); err != nil {
+		return false, fmt.Errorf("invalid dashboard manifest: %w", err)
+	}
+	switch strings.TrimSpace(spec.WidgetDB) {
+	case "":
+		return false, nil
+	case "{pluginDir}/" + widgetDB:
+		return true, nil
+	default:
+		return false, fmt.Errorf("unsupported widget database %q", spec.WidgetDB)
+	}
 }
 
 var pluginPath = regexp.MustCompile(`^(/var/opt/hmi/data/ID5/Plugins|/opt/hmi/ID5/data/ro/Plugins)/[A-Za-z0-9_.+/-]+\.manifest$`)
@@ -485,6 +503,19 @@ func (app plugin) payloadFiles(source fs.FS, screen panel, gateway string) (map[
 	}
 	if app.usesImages() {
 		expected = append(expected, app.name+"_ALL_Images.zip")
+	}
+	if app.name == "SupraLink" {
+		raw, err := fs.ReadFile(source, dashboardPayload+"SupraLink.manifest")
+		if err != nil {
+			return nil, err
+		}
+		hasWidgets, err := manifestUsesWidgetDB(raw)
+		if err != nil {
+			return nil, err
+		}
+		if hasWidgets {
+			expected = append(expected, widgetDB)
+		}
 	}
 	for _, file := range files {
 		name := file.Name()

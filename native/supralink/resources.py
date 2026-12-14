@@ -12,9 +12,13 @@ from footer_layout import BUTTON_GAP, BUTTON_WIDTH, TAB_ACTIONS, button_left
 from readout_art import AMBER, BLUE, CAPTION, GREEN, LAYOUT, RED, WHITE, export_atlas
 from tire_menu import add_tire_menus
 from limit_menu import add_limit_menus
+from shift_menu import add_shift_points
 from color_menu import add_display_options
+from option_order import order_options
 from menu_help import add_help
 from value_menu import add_value_checkbox
+from stats_menu import FOOTER_IMAGES, add_stats_option, add_stats_tab
+from swipe_widget import WIDGET_NAME, write_widget_db
 W, H = 1172, 400
 BG, PANEL, EDGE, TRACK = "#000000", "#010303", "#175363", "#0D252D"
 
@@ -84,12 +88,13 @@ def build(out, font, regular, profile_path=Path(__file__).with_name("tire_temper
     menu = ET.SubElement(app.find("hmiStates"), "hmiState", id="4410", parentId="100", text="Shift lights")
     choices = ET.SubElement(menu, "components")
     shift = ET.SubElement(choices, "checkbox", id="300", action="40", model="3636", text="RPM shift lights")
-    add_help(app, shift, 4390, ("Show the RPM lights", "as engine speed", "nears 6,500 RPM."))
+    add_help(app, shift, 4390, ("Show the RPM lights", "as engine speed", "nears the RPM set", "in Shift points."))
     ET.SubElement(actions, "raAction", id="4413")
     ET.SubElement(models, "raBoolModel", id="4414")
     alerts = ET.SubElement(choices, "checkbox", id="4415", action="4413", model="4414",
                            text="Flash for red alerts")
     add_help(app, alerts, 4430, ("Flash for red alerts", "while active or", "until a past alert", "has been viewed."))
+    add_shift_points(app, menu)
     components = ET.SubElement(state,"components")
     def component(kind, cid, x,y,w,h, **attrs):
         item=ET.SubElement(components,kind,id=str(cid),**attrs)
@@ -226,8 +231,23 @@ def build(out, font, regular, profile_path=Path(__file__).with_name("tire_temper
     with ZipFile(out/"SupraLink_ALL_Images.zip","a",ZIP_DEFLATED) as z:
         for i in range(len(TAB_ACTIONS)):
             z.write(ART/f"footer-{i}.png",f"{52000+i}.png")
+        for i in range(len(TAB_ACTIONS)+1):
+            z.write(ART/f"footer6-{i}.png",f"{FOOTER_IMAGES+i}.png")
     ET.SubElement(models,"raImageModel",id="151")
     component("image",281,0,400,W,46,model="151")
+    # The native CID routes drags through the RHMI scene in both display modes.
+    ET.SubElement(models, "raGaugeModel", id="4490", modelType="Balance",
+                  min="0", max="3", value="1", increment="1")
+    ET.SubElement(actions, "raAction", id="4492")
+
+    def body_target(cid, box, action):
+        props = component("gauge", cid, *box, widgetName=WIDGET_NAME,
+                          model="4490", action=str(action))
+        ET.SubElement(props, "property", id="2", value="false")
+        return props
+
+    body_target(4491, (0, 0, W, H), 4492)
+    write_widget_db(out / "SupraLink_ALL_Widgets.zip")
     for i, action in enumerate(TAB_ACTIONS):
         # Give each icon the full space halfway to its neighbors, including the
         # top and bottom of the selected tab's visible background.
@@ -235,16 +255,15 @@ def build(out, font, regular, profile_path=Path(__file__).with_name("tire_temper
         props=component("button",350+i,left,400,BUTTON_WIDTH+BUTTON_GAP,46,
                         action=str(action),selectAction=str(action),text=" ")
         ET.SubElement(props,"property",id="25",value="1")
-    # Buttons provide native controller/touch actions above the display layers.
+    add_stats_tab(component, W)
+    # A drag can begin on any tile. Each target also retains its own tap action.
     for j,(act,box) in enumerate([(47,(0,20,407,370)),(41,(480,208,214,90)),(42,(480,302,214,90)),
                                   (43,(701,20,471,52)),(44,(701,76,471,52)),(45,(701,132,471,52)),(46,(701,190,471,202))]):
-        props=component("button",320+j,*box,action=str(act),text=" ")
-        ET.SubElement(props,"property",id="2",value="false")
+        body_target(320+j, box, act)
     # Temperature hit regions follow the visible readings: the oil temperature
     # row and the coolant and radiator rows of Oil & Cooling, then the Intake cards.
     for j,box in enumerate(((12,188,568,52),(592,80,568,106),(12,7,1148,225),(12,241,567,151))):
-        props=component("button",360+j,*box,action="53",text=" ")
-        ET.SubElement(props,"property",id="2",value="false")
+        props = body_target(360+j, box, 53)
         ET.SubElement(props,"property",id="3",value="false")
     from fullscreen_art import add_view
     add_view(app)
@@ -261,8 +280,10 @@ def build(out, font, regular, profile_path=Path(__file__).with_name("tire_temper
     add_developer_menu(app)
     add_limit_menus(app)
     add_display_options(app)
+    add_stats_option(app)
     if len(components) > 60:
         raise ValueError(f"ID6 handles only 60 dashboard components, not {len(components)}")
+    order_options(app)
     ET.indent(tree)
     (out/"SupraLink.xml").write_bytes(ET.tostring(tree.getroot(), encoding="utf-8", xml_declaration=True))
     export_topics(out.parent/"topic_atlas.inc",font)
@@ -277,14 +298,16 @@ def add_developer_menu(app):
     developers = ET.SubElement(states, "hmiState", id="4270", parentId="100", text="Developers options")
     ET.SubElement(actions, "hmiAction", id="4271", target=developers.get("id"))
     children = ET.SubElement(developers, "components")
-    add_help(app, group, 4330, ("Set the data source", "and stale indicator."))
+    add_help(app, group, 4330, ("Set the data source,", "stale indicator and", "head unit stats."))
 
     stale = add_value_checkbox(app, children, "Show STALE")
     add_help(app, stale, 4340, ("Mark a held reading", "STALE until a fresh", "sample arrives or", "the reading expires."))
 
+    # The data source comes first, then the display settings.
     title = "Diagnostic connection"
     ET.SubElement(actions, "hmiAction", id="4151", target="4150")
-    connection = ET.SubElement(children, "button", id="4152", action="4151", text=title)
+    connection = ET.Element("button", id="4152", action="4151", text=title)
+    children.insert(0, connection)
     state = ET.SubElement(states, "hmiState", id="4150", parentId=developers.get("id"), text=title)
     add_help(app, connection, 4350, ("Select the link for", "vehicle readings."))
     items = ET.SubElement(state, "components")

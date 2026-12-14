@@ -39,6 +39,14 @@ static void check_most_polling_targets(void) {
 
 int main(void) {
     check_most_polling_targets();
+    /* The native body gesture serves both display modes. */
+    assert(swipe_page(4,0,5)==4 && swipe_page(0,2,5)==0);
+    assert(swipe_page(4,0,6)==5 && swipe_page(5,0,6)==5);
+    assert(swipe_page(5,2,6)==4 && swipe_page(3,1,6)==3);
+#if !defined(SUPRALINK_INSTALLER_GATEWAY) && !defined(VEHICLE_GATEWAY_BYTES) && !defined(SUPRALINK_EMULATOR)
+    const struct enet_target standby=gateway_target();
+    assert(standby.ip[0]==127 && standby.ip[3]==1 && standby.source==ENET_CONFIGURED);
+#endif
     /* Acceleration comes from CDS. The worker only reads these two DME channels here. */
     assert(page_channels(G_METER_PAGE)==(BIT(RPM)|BIT(PRESSURE)));
     assert(page_channels(INTAKE_PAGE)==(BIT(INTAKE)|BIT(OUTSIDE)|BIT(MANIFOLD)|BIT(BOOST)|BIT(RPM)|
@@ -88,10 +96,6 @@ int main(void) {
         assert(!parse_installer_gateway(invalid[i],strlen(invalid[i]),ip));
     /* An install without a gateway file falls back to the installer's default. */
     assert(parse_installer_gateway(SUPRALINK_DEFAULT_GATEWAY,strlen(SUPRALINK_DEFAULT_GATEWAY),ip));
-    assert(lights(1500,0)==0 && lights(4500,0)==0);
-    assert(lights(5000,0)==3 && lights(6250,0)==10);
-    assert(lights(6499,0)==11 && lights(6500,0)==14);
-    assert(lights(6500,250)==13 && lights(7000,500)==14);
     unsigned char tire[24]={0};
     tire[4]=0x11; tire[5]=9; tire[6]=46; tire[7]=75;
     struct wheel_values values={0};

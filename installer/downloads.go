@@ -14,6 +14,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"sort"
 	"strconv"
@@ -32,6 +33,17 @@ var dashboardFiles = []string{"SupraLink.manifest", "SupraLink.xml", "SupraLink_
 
 // The folder of a release's dashboard files, as the installer embeds them.
 const dashboardPayload = "payload/SupraLink/"
+
+var releaseNumber = regexp.MustCompile(`^(v?[0-9][A-Za-z0-9.+-]{0,94}[A-Za-z0-9]|v?[0-9])$`)
+
+// Earlier entries are preferred when a release publishes several formats.
+func releaseArchives(tag string) []string {
+	if !releaseNumber.MatchString(tag) || strings.Contains(tag, "..") || strings.HasSuffix(tag, ".lock") {
+		return []string{dashboardArchive, releaseArchive}
+	}
+	prefix := "SupraLink-" + tag + "-T24081I-"
+	return []string{prefix + "Dashboard.zip", dashboardArchive, prefix + "Installer-Windows.zip", releaseArchive}
+}
 
 type releaseOption struct {
 	ID, Tag, Digest string
@@ -112,14 +124,18 @@ func (s *offlineStore) refreshReleases(ctx context.Context) error {
 			if r.Draft || r.Tag == "" {
 				continue
 			}
+			archives := releaseArchives(r.Tag)
+			best := len(archives)
 			var selected releaseOption
 			for _, a := range r.Assets {
-				if (a.Name != releaseArchive && a.Name != dashboardArchive) || a.ID <= 0 || !strings.HasPrefix(a.Digest, "sha256:") || !sha256Text.MatchString(a.Digest[7:]) {
+				rank := slices.Index(archives, a.Name)
+				checksum, ok := strings.CutPrefix(a.Digest, "sha256:")
+				if rank < 0 || rank >= best || a.ID <= 0 || !ok || !sha256Text.MatchString(checksum) {
 					continue
 				}
-				selected = releaseOption{ID: strconv.FormatInt(a.ID, 10), Tag: r.Tag, Digest: a.Digest[7:], Beta: r.Prerelease}
-				if a.Name == dashboardArchive {
-					selected.Archive = dashboardArchive
+				best = rank
+				selected = releaseOption{ID: strconv.FormatInt(a.ID, 10), Tag: r.Tag, Digest: checksum, Beta: r.Prerelease, Archive: a.Name}
+				if best == 0 {
 					break
 				}
 			}
@@ -140,8 +156,8 @@ func (s *offlineStore) refreshReleases(ctx context.Context) error {
 }
 
 func (o releaseOption) archiveName() string {
-	if o.Archive == dashboardArchive {
-		return dashboardArchive
+	if slices.Contains(releaseArchives(o.Tag), o.Archive) {
+		return o.Archive
 	}
 	return releaseArchive
 }
@@ -276,7 +292,11 @@ func (s *offlineStore) build(id string) (dashboardBuild, error) {
 func readyPayload(dir string, meta preparedRelease) (fstest.MapFS, error) {
 	files := fstest.MapFS{}
 	var missing []string
-	for _, name := range dashboardFiles {
+	required := dashboardFiles
+	if _, ok := meta.Files[widgetDB]; ok {
+		required = append(slices.Clone(required), widgetDB)
+	}
+	for _, name := range required {
 		path := dashboardPayload + name
 		data, err := readLocalFile(filepath.Join(dir, path), 32<<20)
 		if err != nil || len(data) == 0 || digest(data) != meta.Files[name] {
@@ -285,7 +305,7 @@ func readyPayload(dir string, meta preparedRelease) (fstest.MapFS, error) {
 		}
 		files[path] = &fstest.MapFile{Data: data}
 	}
-	if len(missing) == 0 {
+	if len(missing) == 0 && checkCachedWidgetDB(files) == nil {
 		return files, nil
 	}
 
@@ -296,17 +316,32 @@ func readyPayload(dir string, meta preparedRelease) (fstest.MapFS, error) {
 	if digest(archive) != meta.Release.Digest {
 		return nil, errors.New("archive checksum mismatch")
 	}
-	recovered, err := readDashboardArchive(archive, missing)
+	recovered, err := readDashboardArchive(archive, dashboardFiles, meta.Release.archiveName())
 	if err != nil {
 		return nil, err
 	}
+	// Older installers extracted only the five base files even when the
+	// published manifest and retained ZIP included a widget database.
+	_, indexedWidget := meta.Files[widgetDB]
+	widget := recovered[dashboardPayload+widgetDB]
+	upgrade := !indexedWidget && widget != nil
+	if upgrade {
+		if meta.Files == nil {
+			return nil, errors.New("missing cached release hashes")
+		}
+		meta.Files[widgetDB] = digest(widget.Data)
+		missing = append(missing, widgetDB)
+	}
 	for _, name := range missing {
 		path := dashboardPayload + name
-		data := recovered[path].Data
-		if digest(data) != meta.Files[name] {
+		entry := recovered[path]
+		if entry == nil || digest(entry.Data) != meta.Files[name] {
 			return nil, fmt.Errorf("checksum mismatch for %s", name)
 		}
-		files[path] = recovered[path]
+		files[path] = entry
+	}
+	if err := checkCachedWidgetDB(files); err != nil {
+		return nil, err
 	}
 	// Every replacement has passed its digest before we change any files. A
 	// partial repair leaves verified entries intact and can resume on next use.
@@ -316,6 +351,24 @@ func readyPayload(dir string, meta preparedRelease) (fstest.MapFS, error) {
 	}
 	for _, name := range missing {
 		if err = writeCacheFile(filepath.Join(dest, name), files[dashboardPayload+name].Data); err != nil {
+			return nil, err
+		}
+	}
+	if upgrade {
+		encoded, err := json.Marshal(meta)
+		if err != nil {
+			return nil, err
+		}
+		metaPath := filepath.Join(dir, "release.json")
+		info, err := os.Stat(metaPath)
+		if err != nil {
+			return nil, err
+		}
+		if err := writeCacheFile(metaPath, encoded); err != nil {
+			return nil, err
+		}
+		// The library uses this date to select the most recently saved release.
+		if err := os.Chtimes(metaPath, info.ModTime(), info.ModTime()); err != nil {
 			return nil, err
 		}
 	}
@@ -406,6 +459,10 @@ func (s *offlineStore) reuseDownload(release releaseOption) bool {
 	s.cache.Lock()
 	defer s.cache.Unlock()
 	meta, dir, err := s.saved(release.ID)
+	// Older caches omitted the filename for the fixed-name portable installer.
+	if meta.Release.Archive == "" && release.Archive == releaseArchive {
+		meta.Release.Archive = releaseArchive
+	}
 	if err != nil || meta.Release != release {
 		return false
 	}
@@ -439,7 +496,7 @@ func (s *offlineStore) download(ctx context.Context, id string) error {
 	if digest(archive) != release.Digest {
 		return errors.New("release archive SHA-256 differs from GitHub; retry the download")
 	}
-	payload, err := readDashboardArchive(archive, dashboardFiles)
+	payload, err := readDashboardArchive(archive, dashboardFiles, release.archiveName())
 	if err != nil {
 		return err
 	}
@@ -457,8 +514,9 @@ func (s *offlineStore) download(ctx context.Context, id string) error {
 		return err
 	}
 	meta := preparedRelease{Release: release, Files: map[string]string{}}
-	for _, name := range dashboardFiles {
-		data := payload[dashboardPayload+name].Data
+	for path, file := range payload {
+		name := filepath.Base(path)
+		data := file.Data
 		if err = os.WriteFile(filepath.Join(dest, name), data, 0600); err != nil {
 			return err
 		}
@@ -499,13 +557,28 @@ func (s *offlineStore) download(ctx context.Context, id string) error {
 	return nil
 }
 
-func readDashboardArchive(archive []byte, names []string) (fstest.MapFS, error) {
+func checkCachedWidgetDB(files fstest.MapFS) error {
+	declared, err := manifestUsesWidgetDB(files[dashboardPayload+"SupraLink.manifest"].Data)
+	if err != nil {
+		return err
+	}
+	if _, included := files[dashboardPayload+widgetDB]; declared != included {
+		return fmt.Errorf("dashboard manifest and cached %s disagree", widgetDB)
+	}
+	return nil
+}
+
+func readDashboardArchive(archive []byte, names []string, archiveName string) (fstest.MapFS, error) {
 	z, err := zip.NewReader(bytes.NewReader(archive), int64(len(archive)))
 	if err != nil {
 		return nil, err
 	}
+	root := "SupraLink"
+	if archiveName != dashboardArchive && archiveName != releaseArchive {
+		root = strings.TrimSuffix(archiveName, ".zip")
+	}
 	var legacy []byte
-	if _, err := fs.Stat(z, "SupraLink/payload"); errors.Is(err, fs.ErrNotExist) {
+	if _, err := fs.Stat(z, root+"/payload"); errors.Is(err, fs.ErrNotExist) {
 		// Early vehicle-specific releases used a different top-level folder.
 		legacy, err = readZipFile(z, "SupraLink/x64/SupraLinkInstaller.exe", 64<<20)
 		if errors.Is(err, fs.ErrNotExist) {
@@ -516,16 +589,17 @@ func readDashboardArchive(archive []byte, names []string) (fstest.MapFS, error) 
 		}
 	}
 	if legacy == nil {
-		if _, err := fs.Stat(z, "SupraLink/"+strings.TrimSuffix(dashboardPayload, "/")); errors.Is(err, fs.ErrNotExist) {
+		if _, err := fs.Stat(z, root+"/"+strings.TrimSuffix(dashboardPayload, "/")); errors.Is(err, fs.ErrNotExist) {
 			return nil, errors.New("this release installs SupraLink in the BoostDeck folder; choose a release with its own SupraLink folder")
 		}
 	}
 	files := make(fstest.MapFS, len(names))
-	for _, name := range names {
+	for index := 0; index < len(names); index++ {
+		name := names[index]
 		path := dashboardPayload + name
 		var data []byte
 		if legacy == nil {
-			data, err = readZipFile(z, "SupraLink/"+path, 32<<20)
+			data, err = readZipFile(z, root+"/"+path, 32<<20)
 		} else {
 			data, err = legacyEmbeddedFile(legacy, path)
 		}
@@ -536,6 +610,15 @@ func readDashboardArchive(archive []byte, names []string) (fstest.MapFS, error) 
 			return nil, fmt.Errorf("empty dashboard file %s", name)
 		}
 		files[path] = &fstest.MapFile{Data: data}
+		if name == "SupraLink.manifest" {
+			usesWidgetDB, err := manifestUsesWidgetDB(data)
+			if err != nil {
+				return nil, err
+			}
+			if usesWidgetDB {
+				names = append(slices.Clone(names), widgetDB)
+			}
+		}
 	}
 	return files, nil
 }

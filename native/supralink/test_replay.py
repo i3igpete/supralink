@@ -22,7 +22,9 @@ PUMP_RESULT = struct.Struct("<BBB16s")
 IGNITION_OFFSET = SCALARS.size + 16  # brake_read and speed_read
 EXCHANGE_OFFSET = IGNITION_OFFSET + IGNITION.size
 PUMP_OFFSET = EXCHANGE_OFFSET + EXCHANGE.size
-FRAME = struct.Struct(SCALARS.format + f"{PUMP_OFFSET - SCALARS.size + 6 * PUMP_RESULT.size + 6}x")
+ENET_OFFSET = PUMP_OFFSET + 6 * PUMP_RESULT.size
+ENET_TARGET = struct.Struct("<4BB")
+FRAME = struct.Struct(SCALARS.format + f"{ENET_OFFSET - SCALARS.size + ENET_TARGET.size + 1}x")
 
 
 OVERVIEW_GROUP = "22420548074436"
@@ -262,6 +264,8 @@ def packets(stream, timeout=10):
             packet = stream.read(FRAME.size)
             if len(packet) != FRAME.size:
                 raise AssertionError(f"Short worker frame ({len(packet)} bytes)")
+            # A new connection must carry the worker's selected ENET address.
+            assert ENET_TARGET.unpack_from(packet, ENET_OFFSET) == (127, 0, 0, 1, 1)
             yield packet
     raise AssertionError("collector condition timed out")
 

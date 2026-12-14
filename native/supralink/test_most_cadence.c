@@ -119,5 +119,5 @@ int main(int argc,char **argv) {
     struct most_probe probe={0};
     unsigned disabled=singles ? ~0u : 0;
     uint64_t retry=0;
-    return collect(&link,getppid(),&page,1,&disabled,&probe,&retry);
+    return collect(&link,gateway_target(),getppid(),&page,1,&disabled,&probe,&retry);
 }

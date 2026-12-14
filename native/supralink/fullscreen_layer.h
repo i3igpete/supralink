@@ -80,7 +80,7 @@ public:
         return true;
     }
     bool shown() const { return attached; }
-    bool show(uint64_t now,int width,int height) {
+    bool show(uint64_t now,int width,int height,void (*prepare)(void*),void *owner) {
         if(now<nextCheck) return true;
         unsigned visible=0;
         if(attached) {
@@ -95,6 +95,9 @@ public:
             nextCheck=now+50;
             return now<registrationDeadline;
         }
+        // Queue RHMI hit rectangles before the first visible frame. A tap on
+        // the fullscreen Oil row falls above its old inset touch rectangle.
+        if(prepare) prepare(owner);
         const unsigned stack[]={surface,FactorySurface};
         if(!expectedOrder(false) || source(surface,0,0,width,height) || destination(surface,0,0,width,height)
            || opacity(surface,1.0) || !expectedOrder(false) || order(CidLayer,stack,2)) return false;

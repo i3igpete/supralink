@@ -12,7 +12,7 @@ This folder holds what SupraLink's package needs. The archive itself is built by
 
 ## What the package installs
 
-The five dashboard files go to `${var_plugins}/SupraLink/`, which is `/var/opt/hmi/data/ID5/Plugins/SupraLink` on a
+The six dashboard files go to `${var_plugins}/SupraLink/`, which is `/var/opt/hmi/data/ID5/Plugins/SupraLink` on a
 car, and iDrive restarts. SupraLink has its own plugin name and its own connector, 130, so it installs next to
 BoostDeck (connector 100) and the other apps. The package needs NBTApps agent 1.6.0 or later, the first agent that
 knows `${var_plugins}`.
