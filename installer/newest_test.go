@@ -188,6 +188,85 @@ func TestOnlyTheNewestReleaseInstalls(t *testing.T) {
 	if _, err := store.build("1"); err != nil {
 		t.Fatal("the newest published release must install", err)
 	}
+	for _, s := range []*offlineStore{store, {root: store.root}} {
+		if v := s.view(""); !slices.Equal(releaseIDs(v.Saved), []string{"1"}) || v.PreferredID != "1" {
+			t.Errorf("withdrawn release offered: %+v", v)
+		}
+		if _, err := s.build("2"); err == nil {
+			t.Error("withdrawn release still installs")
+		}
+	}
+	// A replacement asset can carry the same version number.
+	fixture.entries[beta7] = strings.Replace(fixture.entries[beta7], `"id":1`, `"id":3`, 1)
+	fixture.publish(beta7)
+	if err := store.refreshReleases(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := store.build("1"); err == nil {
+		t.Error("replaced asset still installs")
+	}
+	fixture.publish()
+	if err := store.refreshReleases(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if v := (&offlineStore{root: store.root}).view(""); len(v.Saved) != 0 {
+		t.Error("withdrawing all releases left cached selections", releaseIDs(v.Saved))
+	}
+}
+
+func TestInterruptedLegacyDownloadDoesNotHideCompletedRelease(t *testing.T) {
+	const a, b = "v0.1.0-beta.7", "v0.1.0-beta.8"
+	f, store := newReleaseFixture(t, a, b)
+	f.publish(a, b)
+	ctx := context.Background()
+	if err := store.refreshReleases(ctx); err != nil {
+		t.Fatal(err)
+	}
+	for _, id := range []string{"1", "2"} {
+		if err := store.download(ctx, id); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := os.Remove(filepath.Join(store.root, newestFile)); err != nil {
+		t.Fatal(err)
+	}
+	root := filepath.Join(store.root, "releases")
+	for id, dir := range map[string]string{"1": backupPrefix + "1", "2": ".prepare-123"} {
+		if err := os.Rename(filepath.Join(root, id), filepath.Join(root, dir)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	offline := &offlineStore{root: store.root}
+	if v := offline.view(""); v.Newest != a || v.PreferredID != "1" {
+		t.Fatalf("interrupted download changed the offline selection: %+v", v)
+	}
+	if _, err := offline.build("1"); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestBuildDuringReleaseLookup(t *testing.T) {
+	started, resume := make(chan struct{}), make(chan struct{})
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		close(started)
+		<-resume
+		http.Error(w, "unavailable", http.StatusServiceUnavailable)
+	}))
+	defer server.Close()
+	store := &offlineStore{root: t.TempDir(), api: server.URL, client: server.Client()}
+	done := make(chan error, 1)
+	go func() { done <- store.refreshReleases(context.Background()) }()
+	<-started
+	if _, err := store.build(""); err == nil {
+		t.Error("accepted an install while waiting for the newest version")
+	}
+	close(resume)
+	if err := <-done; err == nil {
+		t.Fatal("expected failed lookup")
+	}
+	if _, err := store.build(""); err != nil {
+		t.Fatal("offline fallback blocked", err)
+	}
 }
 
 func TestBundledDashboardOlderThanTheNewestReleaseExplainsWhatToDo(t *testing.T) {

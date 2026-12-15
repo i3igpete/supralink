@@ -66,7 +66,8 @@ func (m preparedRelease) archivePath(dir string) string {
 }
 
 type offlineStore struct {
-	cache     sync.Mutex // Serializes cache repair, publication and verified snapshots.
+	lookup    sync.RWMutex // Do not approve a build against a superseded release list.
+	cache     sync.Mutex   // Serializes cache repair, publication and verified snapshots.
 	chart     sync.Mutex
 	root, api string
 	folder    string // The user's Downloads folder for release ZIPs; empty keeps them in the cache
@@ -126,6 +127,8 @@ func limitedRead(r io.Reader, limit int64) ([]byte, error) {
 }
 
 func (s *offlineStore) refreshReleases(ctx context.Context) error {
+	s.lookup.Lock()
+	defer s.lookup.Unlock()
 	var options []releaseOption
 	for page := 1; ; page++ {
 		data, err := s.get(ctx, fmt.Sprintf("/releases?per_page=100&page=%d", page), "application/vnd.github+json", 8<<20)
@@ -172,17 +175,17 @@ func (s *offlineStore) refreshReleases(ctx context.Context) error {
 	}
 	// The highest release number is the newest. GitHub lists the most recently
 	// published release first, which decides only between tags without one.
-	newest := ""
+	var newest releaseOption
 	if i := newestOption(options); i >= 0 {
-		newest = options[i].ID
-		if err := s.rememberNewest(options[i]); err != nil {
-			return fmt.Errorf("could not save the newest release for use at the car: %w", err)
-		}
+		newest = options[i]
+	}
+	if err := s.rememberNewest(newest); err != nil {
+		return fmt.Errorf("could not save the newest release for use at the car: %w", err)
 	}
 	// Keep GitHub's release order within the stable and prerelease groups.
 	sort.SliceStable(options, func(i, j int) bool { return !options[i].Beta && options[j].Beta })
 	s.cache.Lock()
-	s.releases, s.newest = options, newest
+	s.releases, s.newest = options, newest.ID
 	s.cache.Unlock()
 	return nil
 }
@@ -243,6 +246,20 @@ func (s *offlineStore) registry() (firmwareRegistry, string, string) {
 	return compatibilityRegistry, "Bundled chart", digest(compatibilityData)
 }
 
+func validAssetID(id string) bool {
+	n, err := strconv.ParseInt(id, 10, 64)
+	return err == nil && n > 0 && strconv.FormatInt(n, 10) == id
+}
+
+// Completed releases and their recoverable backups count. Staging directories do not.
+func savedReleaseID(entry os.DirEntry) string {
+	id := strings.TrimPrefix(entry.Name(), backupPrefix)
+	if !entry.IsDir() || !validAssetID(id) {
+		return ""
+	}
+	return id
+}
+
 func (s *offlineStore) saved(id string) (preparedRelease, string, error) {
 	if localID.MatchString(id) {
 		dir := filepath.Join(s.localRoot(), id)
@@ -254,8 +271,7 @@ func (s *offlineStore) saved(id string) (preparedRelease, string, error) {
 		}
 		return meta, dir, nil
 	}
-	n, err := strconv.ParseInt(id, 10, 64)
-	if err != nil || n <= 0 || strconv.FormatInt(n, 10) != id {
+	if !validAssetID(id) {
 		return preparedRelease{}, "", errors.New("invalid download selection")
 	}
 	parent := filepath.Join(s.root, "releases")
@@ -277,14 +293,14 @@ func (s *offlineStore) saved(id string) (preparedRelease, string, error) {
 
 func (s *offlineStore) view(message string) offlineView {
 	_, chart, chartDigest := s.registry()
-	newest := s.newestTag()
+	newest := s.latestKnown()
 	s.cache.Lock()
 	defer s.cache.Unlock()
-	v := offlineView{Chart: chart, ChartDigest: chartDigest, Message: message, Newest: newest,
-		BundledOutdated: !bundledCurrent(newest), Developer: developerMode()}
+	v := offlineView{Chart: chart, ChartDigest: chartDigest, Message: message, Newest: newest.Tag,
+		BundledOutdated: !bundledCurrent(newest.Tag), Developer: developerMode()}
 	// Only the newest release is offered; older ones stay saved but hidden.
 	for _, r := range s.releases {
-		if !outdated(r.Tag, newest) {
+		if newest.allows(r) {
 			v.Releases = append(v.Releases, r)
 		}
 	}
@@ -293,19 +309,17 @@ func (s *offlineStore) view(message string) offlineView {
 	seen := make(map[string]bool, len(dirs))
 	var recent time.Time
 	for _, entry := range dirs {
-		id := strings.TrimPrefix(entry.Name(), backupPrefix)
-		if !entry.IsDir() || strings.HasPrefix(id, ".") || seen[id] {
+		id := savedReleaseID(entry)
+		if id == "" || seen[id] {
 			continue
 		}
 		seen[id] = true
 		meta, dir, err := s.saved(id)
 		if err != nil {
-			if n, e := strconv.ParseInt(id, 10, 64); e == nil && n > 0 {
-				damaged = append(damaged, "release "+id)
-			}
+			damaged = append(damaged, "release "+id)
 			continue
 		}
-		if outdated(meta.Release.Tag, newest) {
+		if !newest.allows(meta.Release) {
 			continue
 		}
 		if _, err := readyPayload(dir, meta); err != nil {
@@ -356,7 +370,7 @@ func (s *offlineStore) view(message string) offlineView {
 		v.Message = strings.TrimSpace(v.Message + "\nAdd these local builds again: " + strings.Join(damagedLocal, ", ") + ".")
 	}
 	if v.BundledOutdated && !slices.ContainsFunc(v.Saved, func(r savedRelease) bool { return !r.Local }) {
-		v.Message = strings.TrimSpace(v.Message + "\n" + newest + " is the newest release. Choose Get newest release to install it.")
+		v.Message = strings.TrimSpace(v.Message + "\n" + newest.Tag + " is the newest release. Choose Get newest release to install it.")
 	}
 	// Local builds first, the most recently added at the top, then releases from newest.
 	sort.Slice(v.Saved, func(i, j int) bool {
@@ -375,11 +389,15 @@ func (s *offlineStore) view(message string) offlineView {
 
 func (s *offlineStore) build(id string) (dashboardBuild, error) {
 	b := bundledBuild()
+	if !s.lookup.TryRLock() {
+		return b, errors.New("Wait for the release lookup to finish and try again.")
+	}
+	defer s.lookup.RUnlock()
 	b.registry, _, _ = s.registry()
-	newest := s.newestTag()
+	newest := s.latestKnown()
 	if id == "" {
-		if !bundledCurrent(newest) {
-			return b, fmt.Errorf("This installer brings %s, but %s is newer. Choose Get newest release to install it.", dashboardRelease, newest)
+		if !bundledCurrent(newest.Tag) {
+			return b, fmt.Errorf("This installer brings %s, but %s is newer. Choose Get newest release to install it.", dashboardRelease, newest.Tag)
 		}
 		return b, nil
 	}
@@ -392,8 +410,11 @@ func (s *offlineStore) build(id string) (dashboardBuild, error) {
 	if meta.Release.Local && !developerMode() {
 		return b, errors.New("Local builds install in developer mode only.")
 	}
-	if !meta.Release.Local && outdated(meta.Release.Tag, newest) {
-		return b, fmt.Errorf("%s is not the newest release. Choose Get newest release to install %s.", meta.Release.Tag, newest)
+	if !meta.Release.Local && !newest.allows(meta.Release) {
+		if newest.Empty {
+			return b, errors.New("No published installer packages are available.")
+		}
+		return b, fmt.Errorf("%s is not the newest release. Choose Get newest release to install %s.", meta.Release.Tag, newest.Tag)
 	}
 	source, err := readyPayload(dir, meta)
 	if err != nil {

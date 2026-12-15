@@ -170,9 +170,10 @@ function controls() {
   $('ready').hidden = !file;
   $('download').disabled = !!preparing || !online.some(r=>r.ID===selected);
   $('download').textContent = file && !file.Local ? 'Download again' : 'Download for offline use';
-  $('check').disabled = !libraryLoaded || busy || release.selectedIndex<0 || (!!selected && !file);
-  $('install').disabled = busy || !checked;
-  for(const id of ['newest','download','refresh','update','addLocal']) $(id).disabled = !!preparing;
+  const lookingUp = preparing==='newest' || preparing==='releases';
+  $('check').disabled = !libraryLoaded || busy || lookingUp || release.selectedIndex<0 || (!!selected && !file);
+  $('install').disabled = busy || lookingUp || !checked;
+  for(const id of ['newest','refresh','update','addLocal']) $(id).disabled = !!preparing;
   release.disabled = busy || !libraryLoaded;
   $('connection').inert = busy;
 }

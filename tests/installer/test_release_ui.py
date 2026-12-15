@@ -22,13 +22,14 @@ def test_release_ui():
         check = page.locator("#check")
         install = page.locator("#install")
         expect(page.locator("#downloadStatus")).to_have_text("Finding, downloading and checking the newest release…")
-        check.click()
-        expect(install).to_be_enabled()
+        expect(check).to_be_disabled()
+        expect(install).to_be_disabled()
 
         library["Releases"] = [{"ID": "1", "Tag": "new-dashboard"}]
         release_lookups.pop().fulfill(json=library)
         expect(page.locator("#newest")).to_be_enabled()
         expect(page.locator("#release")).to_have_value("")
+        check.click()
         expect(install).to_be_enabled()
 
         chart_response = {**library, "ChartError": "Refresh failed"}
@@ -284,7 +285,10 @@ def test_developer_mode_shortcut():
         expect(page.locator("#refresh")).to_be_visible()
         expect(page.locator("#addLocal")).to_be_visible()
         assert switches == [True]
+        release.select_option("")
+        expect(page.locator("#download")).to_be_disabled()
         release.select_option("7")
+        expect(page.locator("#download")).to_be_enabled()
         expect(page.locator("#check")).to_be_disabled()
         page.locator("#download").click()
         expect(page.locator("#ready")).to_be_visible()

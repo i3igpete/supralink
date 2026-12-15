@@ -25,8 +25,16 @@ var developer atomic.Bool
 
 func developerMode() bool { return developer.Load() }
 
-// outdated reports whether this installer refuses a release as too old.
-func outdated(tag, newest string) bool { return !developerMode() && !current(tag, newest) }
+// An asset can be withdrawn or replaced under the same tag. Only a bundled
+// dashboard may be newer than the selected GitHub release.
+type releaseRef struct {
+	ID, Tag string
+	Empty   bool `json:",omitempty"` // A successful lookup found no installable assets.
+}
+
+func (r releaseRef) allows(asset releaseOption) bool {
+	return developerMode() || !r.Empty && (r.ID == "" || r.ID == asset.ID && r.Tag == asset.Tag)
+}
 
 type releaseVersion struct {
 	core []int
@@ -144,7 +152,7 @@ func newestOption(options []releaseOption) int {
 }
 
 func (s *offlineStore) rememberNewest(r releaseOption) error {
-	data, err := json.Marshal(struct{ ID, Tag string }{r.ID, r.Tag})
+	data, err := json.Marshal(releaseRef{ID: r.ID, Tag: r.Tag, Empty: r.ID == ""})
 	if err != nil {
 		return err
 	}
@@ -154,27 +162,38 @@ func (s *offlineStore) rememberNewest(r releaseOption) error {
 	return writeCacheFile(filepath.Join(s.root, newestFile), data)
 }
 
-// newestTag returns the newest release: the one the last GitHub lookup found,
+// latestKnown returns the newest release: the one the last GitHub lookup found,
 // so "Get newest release" always selects an installable release, even after a
 // release is withdrawn. Caches from installers without this file fall back to
 // the highest saved release number. An empty result means the installer knows
 // of no release, such as a first start without internet.
 // It reads only files that are replaced atomically and takes no lock, so the
 // bundled dashboard never waits for a cache repair.
-func (s *offlineStore) newestTag() string {
-	var remembered struct{ ID, Tag string }
+func (s *offlineStore) latestKnown() releaseRef {
+	var remembered releaseRef
 	if data, err := readLocalFile(filepath.Join(s.root, newestFile), 4096); err == nil && json.Unmarshal(data, &remembered) == nil {
-		if _, ok := parseVersion(remembered.Tag); ok {
-			return remembered.Tag
+		if remembered.Empty || validAssetID(remembered.ID) && remembered.Tag != "" {
+			return remembered
 		}
 	}
-	newest := ""
-	dirs, _ := os.ReadDir(filepath.Join(s.root, "releases"))
+	var newest releaseRef
+	parent := filepath.Join(s.root, "releases")
+	dirs, _ := os.ReadDir(parent)
 	for _, entry := range dirs {
+		id := savedReleaseID(entry)
+		if id == "" {
+			continue
+		}
+		if entry.Name() != id {
+			if _, err := os.Stat(filepath.Join(parent, id)); !os.IsNotExist(err) {
+				continue
+			}
+		}
 		var meta preparedRelease
-		data, err := readLocalFile(filepath.Join(s.root, "releases", entry.Name(), "release.json"), 64<<10)
-		if entry.IsDir() && err == nil && json.Unmarshal(data, &meta) == nil && !meta.Release.Local && newerTag(meta.Release.Tag, newest) {
-			newest = meta.Release.Tag
+		data, err := readLocalFile(filepath.Join(parent, entry.Name(), "release.json"), 64<<10)
+		if err == nil && json.Unmarshal(data, &meta) == nil && meta.Release.ID == id && !meta.Release.Local &&
+			sha256Text.MatchString(meta.Release.Digest) && newerTag(meta.Release.Tag, newest.Tag) {
+			newest = releaseRef{ID: id, Tag: meta.Release.Tag}
 		}
 	}
 	return newest
@@ -194,10 +213,13 @@ func current(tag, newest string) bool {
 		return true
 	}
 	v, ok := parseVersion(tag)
-	w, _ := parseVersion(newest)
+	w, numbered := parseVersion(newest)
+	if !numbered {
+		return ok || tag == newest
+	}
 	return ok && compareVersions(v, w) >= 0
 }
 
 func bundledCurrent(newest string) bool {
-	return !bundledIsRelease() || !outdated(dashboardRelease, newest)
+	return !bundledIsRelease() || developerMode() || current(dashboardRelease, newest)
 }
