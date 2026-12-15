@@ -10,6 +10,7 @@ import zlib
 from PIL import Image
 from footer_layout import BUTTON_GAP, BUTTON_WIDTH, CONTENT_WIDTH, FOOTER_ACTIONS, button_left
 from swipe_widget import WIDGET_NAME
+from notice_art import OK_BUTTON
 
 
 def add_view(app):
@@ -80,6 +81,10 @@ def build(payload, dest):
             rect = tuple(props[key] for key in ("20", "21", "9", "10"))
             out.write("{%s,{%s},{%s}},\n" % (button.get("id"), *bounds(rect)))
         out.write("};\n")
+        # Reuse the Overview tire target directly under the OK artwork.
+        x0, y0, x1, y1 = OK_BUTTON
+        rect = (x0 + 24, y0 + 13, x1 - x0, y1 - y0)
+        out.write("static const ButtonBounds noticeOK={326,{%s},{%s}};\n" % tuple(bounds(rect)))
         # The footer buttons with Head unit stats shown: six tabs, centred.
         out.write("static const ButtonBounds statsFooterBounds[]={\n")
         for tab in range(len(FOOTER_ACTIONS)):
