@@ -16,8 +16,8 @@
 enum { START_MS=100000, RUN_MS=3600000 };
 static uint64_t clock_ms=START_MS;
 static unsigned reply_ms, switch_ms, next_page;
-static int stream_frames, selected, singles, variable, outlier, revisit;
-static unsigned groups;
+static int stream_frames, selected, singles, variable, outlier;
+
 volatile sig_atomic_t diag_running=1;
 
 uint64_t bd_mono_ms(void) { return clock_ms; }
@@ -38,6 +38,11 @@ ssize_t fixture_read(int fd,void *data,size_t size) {
 ssize_t fixture_write(int fd,const void *data,size_t size) {
     const struct snapshot *s=data;
     assert(fd==1 && size==sizeof *s);
+    if(s->page==IGNITION_PAGE && (s->updated & (63ull<<CYL1))) {
+        assert((s->valid & s->updated)==s->updated);
+        if(s->updated==(63ull<<CYL1)) assert(s->ignition.time==s->time);
+        else if(reply_ms>25) assert(!s->ignition.time);
+    }
     if(stream_frames) {
         assert(fwrite(s,size,1,stdout)==1);
         if(clock_ms-START_MS>=switch_ms+30000) diag_running=0;
@@ -58,10 +63,49 @@ int diag_link_request(struct diag_link *link,unsigned ecu,const unsigned char *r
     assert(ecu==0x12 && size>=3 && size%2 && req[0]==0x22);
     assert(prefix_size==(size==3 ? 3u : 1u) && prefix[0]==0x62);
     if(size>3) assert(!singles);
-    if(revisit && size==13 && ++groups==2) {
+    const char *fault=getenv("TEST_IGNITION_FAULT");
+    static unsigned trials, silent;
+    if(fault && !strcmp(fault,"silent") && size>3) {
+        ++silent;
+        assert(silent<=3);
         clock_ms+=2000;
         link->request_timed_out=1;
         return -3;
+    }
+    if(fault && !strcmp(fault,"disconnect") && size==7) {
+        static int lost;
+        assert(!lost);
+        lost=1;
+        return -1;
+    }
+    int inject=fault && size==(!strcmp(fault,"summary-busy")?7u:13u) &&
+               ++trials==(!strcmp(fault,"first-busy")?1u:16u);
+    if(size==13 && fault && (!strcmp(fault,"refusal") || !strcmp(fault,"repeated-timeout"))) {
+        if(!strcmp(fault,"refusal")) {
+            assert(trials==1);
+            clock_ms+=reply_ms;
+            *negative=0x31;
+            return -2;
+        }
+        assert(trials<=3);
+        clock_ms+=2000; /* MOST_WAIT_MIN_MS */
+        link->request_timed_out=1;
+        return -3;
+    }
+    if(inject && (!strcmp(fault,"first-busy") || !strcmp(fault,"busy") || !strcmp(fault,"summary-busy"))) {
+        clock_ms+=reply_ms;
+        *negative=0x21;
+        return -2;
+    }
+    if(inject && !strcmp(fault,"timeout")) {
+        clock_ms+=2000; /* MOST_WAIT_MIN_MS */
+        link->request_timed_out=1;
+        return -3;
+    }
+    if(size==7 && req[1]==0x56 && req[2]==0x24 && getenv("TEST_NO_SUMMARY")) {
+        clock_ms+=reply_ms;
+        *negative=0x31;
+        return -2;
     }
     reply[0]=0x62;
     unsigned pos=1;
@@ -74,6 +118,10 @@ int diag_link_request(struct diag_link *link,unsigned ecu,const unsigned char *r
         memcpy(reply+pos,req+k,2);
         pos+=2;
         memset(reply+pos,0,r->bytes);
+        if(inject && r->channel==CYL3) {
+            if(!strcmp(fault,"missing")) memset(reply+pos,0xff,2);
+            if(!strcmp(fault,"malformed")) reply[pos-1]^=1;
+        }
         if(outlier && size>3 && r->channel==CYL3) reply[pos+1]=100;
         if(r->channel==AFR) reply[pos]=0x10;
         if(r->channel==COOLANT) reply[pos]=0x0e;
@@ -105,8 +153,7 @@ int main(int argc,char **argv) {
     singles=!strcmp(argv[3],"single");
     variable=!strcmp(argv[3],"variable");
     outlier=!strcmp(argv[3],"outlier");
-    revisit=!strcmp(argv[3],"revisit");
-    if(!singles && !variable && !outlier && !revisit && strcmp(argv[3],"group")) return 2;
+    if(!singles && !variable && !outlier && strcmp(argv[3],"group")) return 2;
     if(argc==6) {
         stream_frames=1;
         next_page=(unsigned)atoi(argv[4]);
@@ -114,7 +161,7 @@ int main(int argc,char **argv) {
     }
     struct page_subscription page={0};
     page.page=(unsigned)atoi(argv[1]);
-    page.full_load=outlier || revisit;
+    page.full_load=outlier;
     reply_ms=(unsigned)atoi(argv[2]);
     if(page.page>LAST_PAGE || !reply_ms) return 2;
     /* Write the visible channel definitions for the same code revision. */
@@ -130,5 +177,8 @@ int main(int argc,char **argv) {
     struct most_probe probe={0};
     unsigned disabled=singles ? ~0u : 0;
     uint64_t retry=0;
-    return collect(&link,gateway_target(),getppid(),&page,1,&disabled,&probe,&retry);
+    int result=collect(&link,gateway_target(),getppid(),&page,1,&disabled,&probe,&retry);
+    if(result==COLLECT_RETRY && getenv("TEST_IGNITION_FAULT") && !strcmp(getenv("TEST_IGNITION_FAULT"),"disconnect"))
+        return collect(&link,gateway_target(),getppid(),&page,2,&disabled,&probe,&retry);
+    return result;
 }

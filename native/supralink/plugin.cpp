@@ -89,7 +89,7 @@ class SupraLink: public bmw::PluginApp {
     int control[2];
     unsigned sentPage,sentGeneration;
     FullLoad load;
-    bool sentFullLoad;
+    unsigned char sentLoad;
     bool newGVisit;
     tires::Settings tireSettings;
     tires::Editor tireEditor;
@@ -364,10 +364,8 @@ class SupraLink: public bmw::PluginApp {
     // retain warning checks at the normal rate and track the pedal for return.
     void sendLoad(uint64_t now) {
         load.update(pedals.percent(0),now);
-        const bool full=load.fastSweeps(topics.page==hustats::STATS_PAGE,sentPage==IGNITION_PAGE);
-        if(control[1]<0 || full==sentFullLoad) return;
-        const unsigned char byte=full?CONTROL_FULL_LOAD:CONTROL_PART_LOAD;
-        if(write(control[1],&byte,1)==1) sentFullLoad=full;
+        const unsigned char byte=load.control(topics.page==hustats::STATS_PAGE,sentPage==IGNITION_PAGE);
+        if(control[1]>=0 && byte!=sentLoad && write(control[1],&byte,1)==1) sentLoad=byte;
     }
     void stopChild() { if(child>0) kill(child,15); closeInput(); }
     void closeTires() {
@@ -442,7 +440,7 @@ class SupraLink: public bmw::PluginApp {
                 close(ends[1]);
                 input=ends[0];
                 if(child>0) {
-                    sentFullLoad=false;
+                    sentLoad=CONTROL_PART_LOAD;
                     sentPage=primary.page=data.page=0;
                     sentGeneration=primary.page_generation=primary.link_generation=0;
                     newGVisit=topics.page==G_METER_PAGE;
@@ -695,7 +693,7 @@ class SupraLink: public bmw::PluginApp {
 public:
     SupraLink(bmw::IDispatcher& d,bmw::BasicString<char> n,unsigned a,unsigned b,bmw::RHMIInterfaceVersion v,
               const bmw::Bundle& cfg,const bmw::Bundle& res)
-       : PluginApp(d,n,a,b,v,cfg,res),child(-1),input(-1),watcher(0),streamGeneration(0),watching(false),sentPage(0),sentGeneration(0),load(),sentFullLoad(false),newGVisit(false),tireSettings(),focusedTireField(tires::NoField),tireState(0),used(0),pending(),primary(),
+       : PluginApp(d,n,a,b,v,cfg,res),child(-1),input(-1),watcher(0),streamGeneration(0),watching(false),sentPage(0),sentGeneration(0),load(),sentLoad(CONTROL_PART_LOAD),newGVisit(false),tireSettings(),focusedTireField(tires::NoField),tireState(0),used(0),pending(),primary(),
          tireChild(-1),tireInput(-1),tireUsed(0),tireRetry(0),tireCompleteAt(0),tirePending(),factory(),visible(false),preferences(),
          generation(0),images(),pedals(),fuel(milliseconds),acceleration(accelerationChanged,this),meterSince(0),cdsFault(0),retry(0),peak(),data(),boostArcNeedsPublish(true),dashboardVisible(false),pageFramePending(false),hideAt(0),dashboardFocused(false),dashboardFocusKnown(false),fullscreenVisible(false),footerLayout(0),returnToOptions(false),
          statsSample(),statsView(),statsSerial(0),statsOpenSerial(0),statsBuiltAt(0),statsOpen(false),previous_text(),previous_band() {

@@ -125,7 +125,7 @@ class ReadingHold {
             if(learnPeriod && (chain & bit) && page<=LAST_PAGE) learn(channels[i],s.time-at[ch]);
             chain|=bit;
             setDeadlines(channels[i],s.time);
-            // A group can follow a single angle by just one exchange.
+            // A change in the group rotation can outpace the learned period.
             // Allow its next scheduled reply before marking the group stale.
             // Failed reads still clear freshness above. Hard expiry is unchanged.
             if(source && page==IGNITION_PAGE && ch>=CYL1 && ch<=CYL6 &&

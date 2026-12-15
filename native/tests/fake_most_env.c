@@ -98,6 +98,8 @@ int most_fake_bind(void)
         fake_dme_raw("22420548074436", overview, sizeof overview);
         fake_dme_raw("2248074436", oil, sizeof oil);
         fake_dme_raw("22565856C1", rail, sizeof rail);
+        static const uint8_t summary[] = {0x62,0x56,0x24,20,0x59,0xfa,18,0x59,0xfd,22};
+        fake_dme_raw("22562459FA59FD", summary, sizeof summary);
         fake_dme_raw(IGNITION_GROUP, six, sizeof six);
         /* Cylinder 1 already has a single reply. Offer both paths for 2-6. */
         for (i = 5; i < sizeof ignition; i += 4)

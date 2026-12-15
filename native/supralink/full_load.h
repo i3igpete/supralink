@@ -1,6 +1,6 @@
 #ifndef SUPRALINK_FULL_LOAD_H
 #define SUPRALINK_FULL_LOAD_H
-#include <stdint.h>
+#include "dashboard.h"
 
 // Full load from the accelerator position, which CDS delivers without a
 // diagnostic read. It starts at 80 % and ends one second after the pedal
@@ -20,8 +20,9 @@ public:
         else if(now-since>=HOLD_MS) { full=false; lifting=false; }
         return full;
     }
-    bool fastSweeps(bool statsVisible,bool trackingIgnition) const {
-        return full && !(statsVisible && trackingIgnition);
+    unsigned char control(bool statsVisible,bool trackingIgnition) const {
+        if(statsVisible && trackingIgnition) return CONTROL_IGNITION_STATS;
+        return full ? CONTROL_FULL_LOAD : CONTROL_PART_LOAD;
     }
     bool active() const { return full; }
 };

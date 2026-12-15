@@ -834,6 +834,12 @@ static void check_ignition_table() {
     assert(display.render(s,false,3020));
     capture("host-ignition-table.png",display.encode(),display);
 
+    // Hard expiry can remove a cylinder without leaving a STALE flag.
+    snapshot expired=s;
+    expired.valid&=~BIT(CYL4);
+    assert(display.render(expired,false,3025));
+    assert(!display.painted.ignition.comparable);
+
     // Without a confirmed cylinder 2 there is no spread.
     s.ignition.comparable=63&~2u;
     assert(display.render(s,false,3030));

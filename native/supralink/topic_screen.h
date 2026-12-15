@@ -659,7 +659,9 @@ struct Screen {
         bool changed=page && relevant!=(painted.valid & page_channels(page));
         for(unsigned ch=0;page && !changed && ch<CHANNELS;++ch)
             if((relevant & BIT(ch)) && data.value[ch]!=painted.value[ch]) changed=true;
-        uint64_t comparable=page==IGNITION_PAGE && !(staleChannels&(uint64_t(63)<<CYL1)) ? comparable_cylinders(&data,now) : 0;
+        const uint64_t cylinders=uint64_t(63)<<CYL1;
+        uint64_t comparable=page==IGNITION_PAGE && (data.valid & ~staleChannels & cylinders)==cylinders ?
+                            comparable_cylinders(&data,now) : 0;
         if(page==INTAKE_PAGE && (railDifference.ok!=paintedRailDifference.ok ||
            (railDifference.ok && railDifference.value!=paintedRailDifference.value) ||
            tankLitres.ok!=paintedTankLitres.ok ||

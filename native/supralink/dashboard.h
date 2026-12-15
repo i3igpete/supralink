@@ -49,8 +49,8 @@ static inline unsigned watch_interval(unsigned ch) {
     return 2000;
 }
 /* Besides a page number, the plugin sends these bytes on the control pipe
- * when the accelerator crosses the full-load thresholds (full_load.h). */
-enum { CONTROL_FULL_LOAD = 0x80, CONTROL_PART_LOAD = 0x81, FULL_LOAD_SWEEP_MS = 250 };
+ * for pedal load and the local stats page over Ignition. */
+enum { CONTROL_FULL_LOAD = 0x80, CONTROL_PART_LOAD = 0x81, CONTROL_IGNITION_STATS = 0x82, FULL_LOAD_SWEEP_MS = 250 };
 /* Knock control pulls timing under load, so a background cylinder sweep at
  * full load runs every 250 ms instead of every second. A slow link keeps the
  * sweep below a fifth of its time and never slower than at part load. */
@@ -59,17 +59,11 @@ static inline unsigned watch_sweep_interval(int full_load,unsigned sweep_ms) {
     if(!full_load) return normal;
     return spaced<fastest ? fastest : spaced>normal ? normal : spaced;
 }
-/* On MOST the visible Ignition page streams the angles individually. Where
- * that sweep misses the comparison window, a grouped reply on this clock
- * supplies the comparison: the same one second and 250 ms at full load as the
- * watch sweep, but never more than a fifth of the link time. */
-static inline unsigned comparison_group_interval(int full_load,unsigned group_ms) {
-    const unsigned target=full_load ? (unsigned)FULL_LOAD_SWEEP_MS : watch_interval(CYL1);
-    return 5*group_ms>target ? 5*group_ms : target;
+/* Hidden comparisons retain the one-second watch target and 20% ceiling. */
+static inline unsigned stats_ignition_interval(unsigned cost) {
+    return 5*cost>watch_interval(CYL1) ? 5*cost : watch_interval(CYL1);
 }
-/* Comparisons are derived from one complete cylinder sweep. Raw angles in
- * value[] continue to update on each individual reply. hold is how long the
- * comparison stays current in ms; 0 means IGNITION_MAX_AGE_MS. */
+/* A zero hold selects IGNITION_MAX_AGE_MS for a serial comparison. */
 struct ignition_comparison {
     uint64_t time;
     uint32_t comparable, hold;
@@ -117,7 +111,7 @@ static inline unsigned page_interval(unsigned page, const struct scalar *r,int g
     if(page==IGNITION_PAGE && ch>=IGN_OUTPUT && ch<=IGN_TARGET) return 100;
     return r->interval;
 }
-/* MOST uses the same targets for individual and grouped requests. */
+/* The alternating Ignition groups bypass individual fallback targets. */
 static inline unsigned most_interval(unsigned page,const struct scalar *r) {
     if(r->channel==BOOST || r->channel==RPM || r->channel==PRESSURE)
         return page==INTAKE_PAGE ? 50 : 20;
