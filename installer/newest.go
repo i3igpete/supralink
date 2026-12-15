@@ -134,19 +134,10 @@ func newerTag(tag, current string) bool {
 	return !ok || compareVersions(v, w) > 0
 }
 
-// newestOption returns the index of the highest release number, or GitHub's
-// most recently published release when no tag is a release number.
-func newestOption(options []releaseOption) int {
-	best := -1
-	for i, r := range options {
-		if best < 0 && newerTag(r.Tag, "") || best >= 0 && newerTag(r.Tag, options[best].Tag) {
-			best = i
-		}
-	}
-	if best < 0 && len(options) != 0 {
-		best = 0
-	}
-	return best
+// Equal versions and two unnumbered tags need a secondary ordering.
+// Use publication time online and the asset ID for legacy offline caches.
+func preferRelease(tag, current string, winsTie bool) bool {
+	return newerTag(tag, current) || (winsTie && !newerTag(current, tag))
 }
 
 func (s *offlineStore) rememberNewest(r releaseOption) error {
@@ -201,7 +192,7 @@ func (s *offlineStore) latestKnown() releaseRef {
 		// unnumbered tags, by numeric asset ID so only one asset is eligible.
 		assetID, _ := strconv.ParseInt(id, 10, 64)
 		tag := meta.Release.Tag
-		if newerTag(tag, newest.Tag) || (assetID > bestID && !newerTag(newest.Tag, tag)) {
+		if preferRelease(tag, newest.Tag, assetID > bestID) {
 			newest = releaseRef{ID: id, Tag: tag}
 			bestID = assetID
 		}

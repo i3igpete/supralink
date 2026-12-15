@@ -217,6 +217,40 @@ func exerciseOfflineRelease(t *testing.T, assetName, archiveRoot string) {
 	}
 }
 
+func TestConcurrentDownloadsKeepEveryArchive(t *testing.T) {
+	store := offlineStore{folder: t.TempDir()}
+	const writers = 12
+	start := make(chan struct{})
+	done := make(chan struct{}, writers)
+	for i := range writers {
+		go func() {
+			defer func() { done <- struct{}{} }()
+			archive := bytes.Repeat([]byte{byte(i)}, 256<<10)
+			release := releaseOption{ID: "1", Tag: "v1", Digest: digest(archive)}
+			<-start
+			if _, err := store.saveToDownloads(release, archive); err != nil {
+				t.Error(err)
+			}
+		}()
+	}
+	close(start)
+	for range writers {
+		<-done
+	}
+	entries, err := os.ReadDir(store.folder)
+	if err != nil || len(entries) != writers {
+		t.Fatalf("expected %d distinct files, got %d: %v", writers, len(entries), err)
+	}
+	seen := map[byte]bool{}
+	for _, entry := range entries {
+		data, err := os.ReadFile(filepath.Join(store.folder, entry.Name()))
+		if err != nil || len(data) != 256<<10 || seen[data[0]] || !bytes.Equal(data, bytes.Repeat(data[:1], len(data))) {
+			t.Fatalf("duplicate or incomplete download %s: %v", entry.Name(), err)
+		}
+		seen[data[0]] = true
+	}
+}
+
 func TestDownloadedReleasesAreSavedInTheDownloadsFolder(t *testing.T) {
 	const asset = "SupraLink-v1-T24081I-Dashboard.zip"
 	var buf bytes.Buffer
@@ -460,14 +494,21 @@ func TestNewestReleaseIsTheHighestReleaseNumber(t *testing.T) {
 	// list shows stable releases first. newest_test.go covers GitHub's order.
 	s := store(fmt.Sprintf(`[{"tag_name":"v4","draft":true,"assets":[{"id":40,"name":"SupraLink-v4-T24081I-Dashboard.zip","digest":%q}]},`+
 		`{"tag_name":"v3","assets":[{"id":30,"name":"notes.txt","digest":%q}]},`+
-		`{"tag_name":"v2-beta","prerelease":true,"assets":[{"id":20,"name":"SupraLink-v2-beta-T24081I-Dashboard.zip","digest":%q}]},`+
-		`{"tag_name":"v1","assets":[{"id":10,"name":%q,"digest":%q}]}]`, sum, sum, sum, dashboardArchive, sum))
+		`{"tag_name":"v1","published_at":"2026-12-01T00:00:00Z","assets":[{"id":10,"name":%q,"digest":%q}]},`+
+		`{"tag_name":"v2-beta","published_at":"2026-12-05T00:00:00Z","prerelease":true,"assets":[{"id":20,"name":"SupraLink-v2-beta-T24081I-Dashboard.zip","digest":%q}]},`+
+		`{"tag_name":"v1.1","published_at":"2026-12-07T00:00:00Z","assets":[{"id":11,"name":%q,"digest":%q}]}]`, sum, sum, dashboardArchive, sum, sum, dashboardArchive, sum))
 	newest, err := s.newestRelease(context.Background())
 	if err != nil || newest.ID != "20" || newest.Tag != "v2-beta" || newest.Archive != "SupraLink-v2-beta-T24081I-Dashboard.zip" {
 		t.Fatal(newest, err)
 	}
-	if len(s.releases) != 2 || s.releases[0].Tag != "v1" {
+	if len(s.releases) != 3 || s.releases[0].Tag != "v1" || s.releases[1].Tag != "v1.1" {
 		t.Fatal("the release list order changed", s.releases)
+	}
+	// Without version numbers, publication time wins over API order.
+	unnumbered := store(fmt.Sprintf(`[{"tag_name":"older","published_at":"2026-12-01T00:00:00Z","assets":[{"id":30,"name":%q,"digest":%q}]},`+
+		`{"tag_name":"recent","published_at":"2026-12-05T00:00:00Z","assets":[{"id":31,"name":%q,"digest":%q}]}]`, dashboardArchive, sum, dashboardArchive, sum))
+	if got, err := unnumbered.newestRelease(context.Background()); err != nil || got.ID != "31" {
+		t.Fatal("unnumbered release selection", got, err)
 	}
 	if _, err := store(`[]`).newestRelease(context.Background()); err == nil || !strings.Contains(err.Error(), "No published") {
 		t.Fatal("an empty release list must not select a release", err)

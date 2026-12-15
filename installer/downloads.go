@@ -131,13 +131,16 @@ func (s *offlineStore) refreshReleases(ctx context.Context) error {
 	s.lookup.Lock()
 	defer s.lookup.Unlock()
 	var options []releaseOption
+	var newest releaseOption
+	var latest time.Time
 	for page := 1; ; page++ {
 		data, err := s.get(ctx, fmt.Sprintf("/releases?per_page=100&page=%d", page), "application/vnd.github+json", 8<<20)
 		if err != nil {
 			return err
 		}
 		var releases []struct {
-			Tag               string `json:"tag_name"`
+			Tag               string    `json:"tag_name"`
+			Published         time.Time `json:"published_at"`
 			Draft, Prerelease bool
 			Assets            []struct {
 				ID           int64
@@ -168,17 +171,15 @@ func (s *offlineStore) refreshReleases(ctx context.Context) error {
 			}
 			if selected.ID != "" {
 				options = append(options, selected)
+				// Rank by release number first. Publication time breaks ties.
+				if newest.ID == "" || preferRelease(selected.Tag, newest.Tag, r.Published.After(latest)) {
+					newest, latest = selected, r.Published
+				}
 			}
 		}
 		if len(releases) < 100 {
 			break
 		}
-	}
-	// The highest release number is the newest. GitHub lists the most recently
-	// published release first, which decides only between tags without one.
-	var newest releaseOption
-	if i := newestOption(options); i >= 0 {
-		newest = options[i]
 	}
 	// Keep GitHub's release order within the stable and prerelease groups.
 	sort.SliceStable(options, func(i, j int) bool { return !options[i].Beta && options[j].Beta })
@@ -424,6 +425,9 @@ func (s *offlineStore) build(id string) (dashboardBuild, error) {
 	}
 	source, err := readyPayload(dir, meta)
 	if err != nil {
+		if meta.Release.Local {
+			return b, fmt.Errorf("add this local build again: %w", err)
+		}
 		return b, fmt.Errorf("the saved dashboard is damaged; download it again: %w", err)
 	}
 	b.release, b.source = meta.Release.Tag, source
@@ -447,6 +451,24 @@ func readyPayload(dir string, meta preparedRelease) (fstest.MapFS, error) {
 			continue
 		}
 		files[path] = &fstest.MapFile{Data: data}
+	}
+	if meta.Release.Local {
+		// Older versions could cache malformed layouts or mismatched binaries.
+		// Local builds have no published archive to repair them from.
+		if len(missing) != 0 {
+			return nil, errors.New("missing or damaged local files")
+		}
+		local := make(map[string][]byte, len(required))
+		for _, name := range required {
+			local[name] = files[dashboardPayload+name].Data
+		}
+		if err := checkLocalPayload(local); err != nil {
+			return nil, err
+		}
+		if _, ok := local[widgetDB]; !ok {
+			delete(files, dashboardPayload+widgetDB)
+		}
+		return files, nil
 	}
 	if len(missing) == 0 && checkCachedWidgetDB(files) == nil {
 		return files, nil
@@ -657,32 +679,35 @@ func (s *offlineStore) saveToDownloads(release releaseOption, archive []byte) (s
 	name := release.downloadName()
 	ext := filepath.Ext(name)
 	base := strings.TrimSuffix(name, ext)
+	var staged string
 	for n := 0; n < 100; n++ {
 		path := filepath.Join(s.folder, name)
 		if n > 0 {
 			path = filepath.Join(s.folder, fmt.Sprintf("%s (%d)%s", base, n, ext))
 		}
-		if _, err := os.Lstat(path); err == nil {
-			if existing, err := readLocalFile(path, 128<<20); err == nil && digest(existing) == release.Digest {
-				return path, nil
+		if _, err := os.Lstat(path); errors.Is(err, fs.ErrNotExist) {
+			if staged == "" {
+				part, err := os.CreateTemp(s.folder, "."+base+"-*.part")
+				if err != nil {
+					return "", err
+				}
+				staged = part.Name()
+				defer os.Remove(staged)
+				_, err = part.Write(archive)
+				if err = errors.Join(err, part.Close()); err != nil {
+					return "", err
+				}
 			}
-			continue
-		} else if !errors.Is(err, fs.ErrNotExist) {
-			continue
+			// Another saver can claim the name after Lstat. Never replace its file.
+			if err := publishDownload(staged, path); err == nil {
+				return path, nil
+			} else if !errors.Is(err, fs.ErrExist) {
+				return "", err
+			}
 		}
-		part, err := os.CreateTemp(s.folder, "."+base+"-*.part")
-		if err != nil {
-			return "", err
+		if existing, err := readLocalFile(path, 128<<20); err == nil && digest(existing) == release.Digest {
+			return path, nil
 		}
-		_, err = part.Write(archive)
-		if err = errors.Join(err, part.Close()); err == nil {
-			err = os.Rename(part.Name(), path)
-		}
-		if err != nil {
-			_ = os.Remove(part.Name())
-			return "", err
-		}
-		return path, nil
 	}
 	return "", errors.New("the Downloads folder has too many files with this release's name")
 }

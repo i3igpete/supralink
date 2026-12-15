@@ -511,7 +511,8 @@ async function prepare(action, extra={}, auto=false) {
     const previousDigest=saved.get(selected)?.Digest;
     saved=new Map((data.Saved||[]).map(r=>[r.ID,r]));
     online=data.Releases||[];
-    const versions=[...online,...[...saved.values()].filter(r=>!online.some(o=>o.ID===r.ID))];
+    const offline=[...saved.values()].filter(r=>!online.some(o=>o.ID===r.ID));
+    const versions=[...offline.filter(r=>r.Local),...online,...offline.filter(r=>!r.Local)];
     // The server lists only the newest release and, unless it is outdated, the bundled dashboard.
     // In developer mode the list shows older releases and local builds too, a selected
     // release can be downloaded and local builds can be added.
