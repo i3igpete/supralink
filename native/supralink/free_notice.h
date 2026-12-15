@@ -5,10 +5,7 @@
 // The notice that SupraLink is free (artwork/page-9.png, notice_art.py)
 // covers the dashboard pages in the first SHOWS head unit starts in which the
 // owner opens the dashboard. A seller may close it while installing, so the
-// buyer still sees it on the next starts. A tap or swipe on the page only
-// closes it, so Got it never reaches the Overview targets below. Turning the
-// controller onto another tab or choosing a footer tab closes it and selects
-// that tab.
+// buyer still sees it on the next starts. Only tapping OK dismisses it.
 //
 // free-notice in the plugin folder counts the starts that showed it to the
 // owner: one 32-bit word, as Peak markers. The Windows installer carries it over on an
@@ -62,28 +59,22 @@ struct Notice {
         const unsigned shown=load(path);
         if(shown<SHOWS) save(path,temporary,shown+1);
     }
-    bool dismiss(uint64_t now) {
-        if(!visible || !counted || now<since+GRACE_MS) return false;
+    // The Overview tire gauge (RHMI action 46, TapAction 6) is resized to OK.
+    // A gesture value of 1 is a tap. Swipes and short drags are ignored.
+    bool tapOK(unsigned action,int gesture,uint64_t now) {
+        if(!visible || !counted || action!=6 || gesture!=1 || now<since+GRACE_MS) return false;
         visible=false;
         return true;
     }
-    // A body tap or swipe is consumed even during the opening grace period.
-    bool consumeGesture(uint64_t now) {
-        if(!visible) return false;
-        dismiss(now);
-        return true;
-    }
-    // Filter RHMI echoes before testing the target. A focus gain may be
-    // the only event for this detent. Use its time, not the queued paint.
-    template<class Footer> bool focusChanged(Footer& footer,unsigned page,bool gained,int current,uint64_t now) {
+    // Track the native cursor so it can be restored after OK, but never
+    // queue a page change or dismiss the notice on a controller event.
+    template<class Footer> bool focusChanged(Footer& footer,unsigned page,bool gained) const {
         if(!footer.focusChanged(page,gained)) return false;
-        if(int(page)!=current) dismiss(now);
-        return true;
+        if(visible) footer.takeFocus();
+        return !visible;
     }
-    template<class Footer> bool rotarySelect(Footer& footer,unsigned page,int current,uint64_t now) {
-        if(!footer.selects(page)) return false;
-        if(int(page)!=current) dismiss(now);
-        return true;
+    template<class Footer> bool rotarySelect(Footer& footer,unsigned page) const {
+        return footer.selects(page) && !visible;
     }
 };
 }

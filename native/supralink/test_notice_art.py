@@ -76,7 +76,7 @@ class NoticeArtTest(unittest.TestCase):
     def test_the_notice_names_how_often_it_appears(self):
         # The native lifecycle test independently verifies the three openings.
         notice = " ".join(art.text(line) for line in art.LINES)
-        self.assertIn("appears the first three times you start the car and open SupraLink", notice)
+        self.assertIn("This disclaimer appears only the first 3 power cycles when you open SupraLink.", notice)
 
     def test_qr_code_opens_the_github_page(self):
         self.assertEqual(art.QR_URL, "https://github.com/kchan438/supralink")
@@ -102,10 +102,10 @@ class NoticeArtTest(unittest.TestCase):
                     x, y = x0 + column * module + dx, y0 + row * module + dy
                     self.assertEqual(pixels[x, y], (0, 0, 0) if expected else art.WHITE, (row, column))
 
-    def test_card_edge_and_got_it_button(self):
+    def test_card_edge_and_ok_button(self):
         pixels = self.page.load()
         self.assertEqual(pixels[art.CARD[0] + 200, art.CARD[1]], art.AMBER)
-        x0, y0, x1, y1 = art.GOT_IT
+        x0, y0, x1, y1 = art.OK_BUTTON
         self.assertEqual(pixels[x0 + 12, y0 + 6], art.BUTTON)
         # The button's text is white on the button.
         row = [pixels[x, (y0 + y1) // 2] for x in range(x0, x1)]

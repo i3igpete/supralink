@@ -57,21 +57,21 @@ QR_MODULE, QR_QUIET = 6, 4
 QR_SIDE = (len(QR) + 2 * QR_QUIET) * QR_MODULE
 QR_TILE = (919, 26, 919 + QR_SIDE, 26 + QR_SIDE)
 QR_CAPTION = 280
-GOT_IT = (938, 318, 1122, 366)
+OK_BUTTON = (938, 318, 1122, 366)
 # Each line is (baseline, face, size, segments); a segment is (text, colour).
 LINES = (
-    (56, "bold", 34, (("SupraLink is free", AMBER),)),
-    (100, "regular", 22, (("SupraLink costs nothing. Get it from ", WHITE),
+    (56, "bold", 32, (("Disclaimer: SupraLink is free for the Supra community.", AMBER),)),
+    (100, "regular", 21, (("This app is absolutely free to install and use. Get it from ", WHITE),
                           ("github.com/kchan438/supralink", BLUE), (".", WHITE))),
     (130, "regular", 22, (("To install it, you only need a laptop and an ENET cable (OBD to Ethernet).", WHITE),)),
-    (184, "bold", 26, (("If someone sold you SupraLink, you were scammed.", WHITE),)),
+    (184, "bold", 26, (("Please don't pay someone to install this app for you", WHITE),)),
     (218, "regular", 22, (("Ask the seller for your money back, and report them to ", WHITE),
                           ("supralinkgithub@gmail.com", BLUE), (".", WHITE))),
-    (248, "regular", 22, (("Please say where you bought it and how much you paid.", WHITE),)),
+    (248, "regular", 22, (("If you can, please report who sold you this service just so we are aware.", WHITE),)),
     (300, "regular", 22, (("Get SupraLink and its updates only from GitHub.", INK),)),
     (330, "regular", 22, (("Copies from anywhere else may have been changed.", INK),)),
     # free_notice.h shows it in SHOWS head unit starts, at the first opening in each.
-    (360, "regular", 22, (("This notice appears the first three times you start the car and open SupraLink.", INK),)),
+    (360, "regular", 22, (("This disclaimer appears only the first 3 power cycles when you open SupraLink.", INK),)),
 )
 FACES = {"bold": "segoeuib.ttf", "regular": "segoeui.ttf"}
 
@@ -92,7 +92,7 @@ def draw(fonts):
             d.text((x, baseline), segment, font=font, fill=colour, anchor="ls")
             x += font.getlength(segment)
         # Every line ends before the QR code and the button beside it.
-        right = min(QR_TILE[0], GOT_IT[0]) - 24
+        right = min(QR_TILE[0], OK_BUTTON[0]) - 24
         assert x <= right, (text((baseline, name, size, segments)), x, right)
     d.rounded_rectangle(QR_TILE, radius=8, fill=WHITE)
     for row, modules in enumerate(QR):
@@ -103,8 +103,8 @@ def draw(fonts):
                 d.rectangle((x, y, x + QR_MODULE - 1, y + QR_MODULE - 1), fill=(0, 0, 0))
     d.text(((QR_TILE[0] + QR_TILE[2]) / 2, QR_CAPTION), "Scan to open GitHub",
            font=face("regular", 20), fill=INK, anchor="ms")
-    d.rounded_rectangle(GOT_IT, radius=10, fill=BUTTON)
-    d.text(((GOT_IT[0] + GOT_IT[2]) / 2, (GOT_IT[1] + GOT_IT[3]) / 2), "Got it",
+    d.rounded_rectangle(OK_BUTTON, radius=10, fill=BUTTON)
+    d.text(((OK_BUTTON[0] + OK_BUTTON[2]) / 2, (OK_BUTTON[1] + OK_BUTTON[3]) / 2), "OK",
            font=face("bold", 22), fill=WHITE, anchor="mm")
     out = ART / "page-9.png"
     im.save(out)

@@ -564,7 +564,7 @@ static void check_notice_starts() {
     freenotice::Notice preview;
     preview.appear(path,temporary,false,100);
     assert(preview.visible && freenotice::load(path)==0);
-    assert(!preview.dismiss(2000) && preview.visible); // a late preview echo cannot dismiss it
+    assert(!preview.tapOK(6,1,2000) && preview.visible); // a late preview echo cannot dismiss it
     preview.appear(path,temporary,false,3000);
     assert(preview.visible && freenotice::load(path)==0);
     for(unsigned start=1;start<=3;++start) {
@@ -572,13 +572,14 @@ static void check_notice_starts() {
         notice.appear(path,temporary,start==2,100);
         assert(notice.visible && freenotice::load(path)==(start==2?start:start-1));
         notice.opened(path,temporary,1000);
-        assert(notice.consumeGesture(1799) && notice.visible);
-        if(start==1) {
-            assert(notice.consumeGesture(1800) && !notice.visible);
-            assert(!notice.consumeGesture(1801)); // the next gesture reaches the page
-        } else {
-            assert(notice.dismiss(1800) && !notice.visible); // explicit footer press
-        }
+        assert(!notice.tapOK(6,1,1799) && notice.visible);
+        // Body, gauge and footer taps, both swipe directions and a short drag.
+        for(unsigned action=0;action<=17;++action)
+            if(action!=6) assert(!notice.tapOK(action,1,1800) && notice.visible);
+        for(int gesture=0;gesture<=3;++gesture)
+            if(gesture!=1) assert(!notice.tapOK(6,gesture,1800) && notice.visible);
+        assert(notice.tapOK(6,1,1800) && !notice.visible);
+        assert(!notice.tapOK(6,1,1801));
         notice.appear(path,temporary,true,2000);
         assert(!notice.visible && freenotice::load(path)==start);
     }

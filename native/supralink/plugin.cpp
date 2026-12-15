@@ -139,7 +139,8 @@ class SupraLink: public bmw::PluginApp {
     uint64_t hideAt;
     expanded::FooterFocus footerFocus;
     bool dashboardFocused, dashboardFocusKnown, fullscreenVisible;
-    // The button bounds applied: 1 fullscreen, 2 six tabs (Head unit stats).
+    // The button bounds applied: 1 fullscreen, 2 six tabs, 4 disclaimer OK.
+    enum { NoticeLayout=4 };
     unsigned footerLayout;
     bool returnToOptions;
     // Head unit stats: the sampler thread, its latest sample, the page's text
@@ -160,23 +161,25 @@ class SupraLink: public bmw::PluginApp {
     }
     void setTouchBounds(bool active) {
         const bool six=topics.tabs>topics::Screen::FOOTER_TABS;
-        const unsigned layout=(active?1u:0u)|(six?2u:0u);
+        const unsigned layout=(active?1u:0u)|(six?2u:0u)|(topics.notice.visible?unsigned(NoticeLayout):0u);
         if(dashboardVisible && dashboardFocused && footerLayout!=layout) {
             // The dashboard also displays the standard RHMI layers after a
             // Screen failure. Keep the input bounds aligned to that surface.
             for(unsigned i=0;i<sizeof expanded::buttonBounds/sizeof *expanded::buttonBounds;++i) {
                 const expanded::ButtonBounds* button=&expanded::buttonBounds[i];
+                // Showing or hiding OK alone only moves the tire target.
+                if((footerLayout^layout)==NoticeLayout && button->id!=expanded::noticeOK.id) continue;
                 // With Head unit stats the footer holds six centred tabs.
                 for(unsigned k=0;six && k<sizeof expanded::statsFooterBounds/sizeof *expanded::statsFooterBounds;++k)
                     if(expanded::statsFooterBounds[k].id==button->id) button=&expanded::statsFooterBounds[k];
-                const int* bounds=active?button->fullscreen:button->standard;
+                const int* bounds=expanded::touchBounds(*button,active,topics.notice.visible);
                 for(unsigned j=0;j<sizeof expanded::boundsProperties/sizeof *expanded::boundsProperties;++j) {
                     bmw::Parcel value;
                     value.writeInt32(bounds[j]);
                     setProperty(button->id,expanded::boundsProperties[j],value);
                 }
             }
-            setProperty(350u+hustats::STATS_PAGE,3,bmw::Parcel(six));
+            if((footerLayout^layout)!=NoticeLayout) setProperty(350u+hustats::STATS_PAGE,3,bmw::Parcel(six));
             footerLayout=layout;
         }
     }
@@ -847,9 +850,14 @@ public:
         int gesture;
         if(!p.readInt32(gesture)) return false;
         if(!footerFocus.enabled()) return true;
-        // A tap or swipe on the notice must never reach the page underneath.
-        if(topics.notice.consumeGesture(milliseconds())) {
-            if(!topics.notice.visible) queuePageFrame();
+        if(topics.notice.visible) {
+            // Wait until the focused dashboard has applied the OK rectangle.
+            if(dashboardFocused && (footerLayout&NoticeLayout) && topics.notice.tapOK(TapAction,gesture,milliseconds())) {
+                setTouchBounds(fullscreenVisible);
+                footerFocus.takeFocus();
+                focusPage();
+                queuePageFrame();
+            }
             return true;
         }
         // The native widget commits exactly one value on release.
@@ -865,13 +873,13 @@ public:
     template<unsigned Page> bool focus(const bmw::Parcel& p) {
         if(int(Page)>=topics.tabs) return true;  // a tab the list does not hold
         bool gained=false;
-        if(p.readBool(gained) && topics.notice.focusChanged(footerFocus,Page,gained,topics.page,milliseconds())) queuePageFrame();
+        if(p.readBool(gained) && topics.notice.focusChanged(footerFocus,Page,gained)) queuePageFrame();
         return true;
     }
     template<unsigned Page> bool rotarySelect(const bmw::Parcel&) {
         // RHMI invokes selectAction on a detent, without a gained/lost flag.
         if(int(Page)>=topics.tabs) return true;
-        if(topics.notice.rotarySelect(footerFocus,Page,topics.page,milliseconds())) select(Page);
+        if(topics.notice.rotarySelect(footerFocus,Page)) select(Page);
         return true;
     }
     // When the Units submenu opens, show the current setting as the radio indicator.
@@ -917,7 +925,7 @@ public:
             refresh(now);
             return true;
         }
-        if(!footerFocus.enabled()) return true;
+        if(!footerFocus.enabled() || topics.notice.visible) return true;
         if(A==13) {
             if(const unsigned bit=unitBit(unsigned(topics.page))) {
                 preferences.bits^=1u<<bit; save(); topics.force=true; refresh(now);
@@ -929,7 +937,6 @@ public:
             // The former Coolant action (50) opens the combined Oil & Cooling page.
             const int page=A==17?int(hustats::STATS_PAGE):A==8?OVERVIEW_PAGE:A<=10?OIL_PAGE:
                            A==11?INTAKE_PAGE:A==12?IGNITION_PAGE:G_METER_PAGE;
-            if(topics.notice.dismiss(now)) queuePageFrame();
             footerFocus.takeFocus();
             select(page);
             focusPage();
