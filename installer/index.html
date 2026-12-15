@@ -16,7 +16,7 @@ header,.line,.actions,.progress-label,.dialog-head,.dialog-foot{display:flex;ali
 header{padding:.25rem 0}
 h1,h2,h3{font-family:"Segoe UI Variable Display","Segoe UI",sans-serif;line-height:1.2;letter-spacing:-.025em;font-weight:650}
 h1{font-size:1.7rem;display:flex;align-items:center;gap:.5rem}
-h1 svg{width:1.35em;color:var(--blue)}
+h1 svg{width:1.65em;flex:none}
 h1 span{font-weight:400;color:var(--muted)}
 h2,h3{font-size:1.23rem}
 a,.link{color:var(--blue);text-decoration:none}
@@ -86,6 +86,28 @@ dialog .actions{justify-content:flex-end}
 #details[open]{display:grid}
 .dialog-head{padding-bottom:.85rem;border-bottom:1px solid var(--line)}
 .dialog-foot{min-height:2.8rem}
+#verified{width:3.15rem;flex:none;color:var(--green)}
+#details.success{width:min(680px,94vw)}
+.success .dialog-head{gap:1rem;padding-bottom:1.15rem}
+.success #detailsTitle{font-size:1.5rem}
+.success #detailsTitle+p{margin-top:.2rem;color:var(--green);font-size:.93rem}
+.dialog-heading{flex:1}
+#closeDetails{display:grid;place-items:center;width:2.3rem;height:2.3rem;padding:0;border-color:transparent;background:transparent;color:var(--muted)}
+#closeDetails svg{width:1.25rem}
+#closeDetails:hover{color:var(--text);background:var(--field)}
+#done{min-width:7rem;margin-left:auto}
+#receipt h3{font-size:1.08rem}
+#receipt ol{list-style:none;padding:0;counter-reset:step;color:var(--text);font-size:.96rem}
+#receipt li{display:grid;grid-template-columns:1.55rem 1fr;gap:.75rem;margin:0;padding:0;align-items:start}
+#receipt li+li{margin-top:.8rem}
+#receipt li::before{counter-increment:step;content:counter(step);display:grid;place-items:center;border-radius:50%;background:#20344a;color:var(--blue);height:1.55rem;font-size:.85rem;font-weight:650}
+.backup-line{background:var(--bg);border:1px solid var(--line);border-radius:8px;padding:.7rem .9rem;align-items:center}
+.backup-line strong{color:var(--muted);display:block;font-size:.82rem;margin-bottom:.15rem}
+@media(max-height:540px),(max-width:600px){
+  .success .dialog-head{gap:.7rem;padding-bottom:.6rem}
+  #receipt li+li{margin-top:.45rem}
+  .backup-line{padding:.45rem .6rem}
+}
 #pages{min-width:0;columns:1;column-gap:0;column-fill:auto;overflow:hidden;overflow-wrap:anywhere}
 #pages>section{padding:4px}
 #pages>section>*+*{margin-top:1rem}
@@ -146,7 +168,11 @@ li::marker{color:var(--blue);font-weight:600}
 </style></head><body><main>
 <div class="inner">
 <header>
-  <h1><svg aria-hidden="true" viewBox="0 0 48 32" fill="currentColor"><path d="M0 29 15 3h8L8 29z" opacity=".45"/><path d="M12 29 27 3h8L20 29z" opacity=".72"/><path d="M24 29 39 3h8L32 29z"/></svg>SupraLink <span>Installer</span></h1>
+  <h1><svg aria-hidden="true" viewBox="0 0 48 24">
+    <rect width="48" height="24" fill="#fff"/>
+    <rect x="1.5" y="1.5" width="45" height="21" fill="#000"/>
+    <path fill="#e60012" d="M28 1.5H46.5V22.5H20Z"/>
+  </svg>SupraLink <span>Installer</span></h1>
   <a href="https://github.com/kchan438/supralink" target="_blank" rel="noopener noreferrer">GitHub ↗</a>
 </header>
 <nav id="switcher" aria-label="Installer steps">
@@ -223,7 +249,20 @@ li::marker{color:var(--blue);font-weight:600}
 </section>
 </div>
 <dialog id="details" aria-labelledby="detailsTitle">
-  <div class="dialog-head"><h3 id="detailsTitle"></h3><button id="closeDetails" autofocus>Close</button></div>
+  <div class="dialog-head">
+    <svg id="verified" viewBox="0 0 48 48" aria-hidden="true" hidden>
+      <circle cx="24" cy="24" r="23" fill="currentColor" opacity=".14"/>
+      <circle cx="24" cy="24" r="18" fill="currentColor"/>
+      <path d="m15.5 24 5.5 5.5L32.5 18" stroke="#082e25" stroke-width="3.6" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+    </svg>
+    <div class="dialog-heading">
+      <h3 id="detailsTitle"></h3>
+      <p id="verifiedText" hidden>Dashboard files verified on the head unit.</p>
+    </div>
+    <button id="closeDetails" aria-label="Close" title="Close" autofocus>
+      <svg viewBox="0 0 20 20" aria-hidden="true"><path d="m4 4 12 12M4 16 16 4" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>
+    </button>
+  </div>
   <div id="pages">
     <section id="archive" hidden>
       <div class="value-line"><code id="filename"></code><button data-copy="filename" aria-label="Copy installer file path">Copy</button></div>
@@ -247,8 +286,16 @@ li::marker{color:var(--blue);font-weight:600}
       <div id="firmwareLinks" class="actions additional" hidden><a id="existing" target="_blank" rel="noreferrer">Find matching reports</a><a id="newReport" target="_blank" rel="noreferrer">Prepare GitHub report</a></div>
     </section>
     <section id="receipt" hidden>
-      <div class="value-line"><code id="backup"></code><button data-copy="backup" aria-label="Copy installation receipt">Copy</button></div>
-      <ol><li>While parked, hold the head unit’s volume knob until the display goes dark (about 30–45 seconds), then release it.</li><li>If the display stays off, press the volume/power knob once to turn the head unit back on.</li><li>Watch for the Supra startup animation and wait for the iDrive menu.</li><li>Open <strong>My Vehicle → SupraLink</strong>. Check that the dashboard opens, the controller changes pages, and live readings appear.</li></ol>
+      <h3>Restart iDrive while parked</h3>
+      <ol>
+        <li><span>Hold the <strong>volume knob</strong> until the screen goes dark, usually <strong>30–45 seconds</strong>. Then release it.</span></li>
+        <li><span>Wait for the Supra logo and the iDrive menu. If the screen stays off, press the volume knob once.</span></li>
+        <li><span>Open <strong>My Vehicle → SupraLink</strong>. Check that the controller changes pages and live readings appear.</span></li>
+      </ol>
+      <div class="value-line backup-line">
+        <div><strong>Save your backup path</strong><code id="backup"></code></div>
+        <button data-copy="backup" aria-label="Copy backup path">Copy</button>
+      </div>
     </section>
     <section id="message" hidden>
       <div class="value-line"><p id="fullMessage"></p><button data-copy="fullMessage" aria-label="Copy full message">Copy</button></div>
@@ -259,6 +306,7 @@ li::marker{color:var(--blue);font-weight:600}
     <div class="actions" id="paging" hidden>
       <button id="prevPage">Previous</button><span id="pageNumber" aria-live="polite"></span><button id="nextPage">Next</button>
     </div>
+    <button class="primary" id="done" hidden>Done</button>
   </div>
 </dialog>
 <dialog id="operation" aria-labelledby="promptTitle">
@@ -292,7 +340,11 @@ function showPage(index) {
 }
 
 function openDetails(view, title) {
-  $('detailsTitle').textContent = title;
+  const installed = view === 'receipt';
+  details.classList.toggle('success', installed);
+  $('verified').toggleAttribute('hidden', !installed);
+  $('verifiedText').hidden = $('done').hidden = !installed;
+  $('detailsTitle').textContent = installed ? 'SupraLink installed' : title;
   $('copyNotice').textContent = '';
   for (const section of pages.children) section.hidden = section.id !== view;
   details.showModal();
@@ -308,7 +360,7 @@ for (const button of document.querySelectorAll('[data-message]')) {
     openDetails('message', button.textContent);
   };
 }
-$('closeDetails').onclick = () => details.close();
+$('closeDetails').onclick = $('done').onclick = () => details.close();
 $('prevPage').onclick = () => showPage(pageIndex - 1);
 $('nextPage').onclick = () => showPage(pageIndex + 1);
 pages.onfocusin = e => {
@@ -600,8 +652,8 @@ async function run(request, version=checkVersion) {
     }
     dismiss();
     if(r.State==='installed'){
-      $('backup').textContent=r.Message;
-      openDetails('receipt','Restart iDrive and check SupraLink');
+      $('backup').textContent=r.BackupPath || r.Message;
+      openDetails('receipt');
     }
   } catch(e){checked=null;dismiss();displayStatus('vehicleStatus',e.message,'fail')}
   finally {if(!promptAction){busy=false;controls()}}

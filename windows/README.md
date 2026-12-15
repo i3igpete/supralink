@@ -12,7 +12,7 @@ For the portable installer, extract the entire ZIP and double-click **Open Supra
 
 Open the installer while the laptop is online. At every start it checks for the newest release, verifies the file against GitHub's SHA-256 digest and prepares the dashboard for offline use. **Get newest release** repeats the check. You can download public releases without a GitHub account. Choose **Saved release file** to view or copy the path to the ZIP in Downloads. The installer hides older saved releases and offers the bundled dashboard only while no newer release is known.
 
-On narrow windows, use **1. Release** and **2. Vehicle** to switch between steps. Settings, file paths, the compatibility report and restart instructions open in a separate dialog. Choose **Close** or press Esc to return. Use **Next** and **Previous** for long messages.
+On narrow windows, use **1. Release** and **2. Vehicle** to switch between steps. Settings, file paths, the compatibility report and restart instructions open in a separate dialog. Choose **×** or press Esc to return. Use **Next** and **Previous** for long messages.
 
 Downloading a release also refreshes the firmware compatibility chart from the default branch. **Update chart** refreshes it independently. If a refresh fails, the app shows the error and uses the last valid saved chart or its bundled chart. At the car, open the installer and select the saved version. **Check compatibility** and installation use files on the laptop and the wired ENET connection. The report identifies the selected release.
 

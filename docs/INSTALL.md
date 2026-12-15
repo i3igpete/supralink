@@ -85,7 +85,7 @@ Leave **Connection settings** as they are. The installer finds the head unit on 
 1. Choose **Install SupraLink** and confirm.
 2. Enter the head unit password from your SSH tool, or leave the field empty to sign in with a key loaded in this PC's SSH agent. **Connection settings → Check this PC for a saved key** shows whether the PC has one.
 3. Watch the steps: staging, backup, publishing and file verification. Keep iDrive awake until the installer reports success.
-4. **Save the backup path** shown in the restart dialog, for example `/var/opt/hmi/data/ID5/GaugeDeck-…`. Choose **Copy** to copy the receipt. If you close the dialog, choose **Restart instructions** to reopen it before starting another check.
+4. After the installer verifies the dashboard files on the head unit, a green check appears beside **SupraLink installed**. Choose **Copy** to save the backup path, for example `/var/opt/hmi/data/ID5/GaugeDeck-…`. Choose **Done** or **×** to close the dialog. **Restart instructions** reopens it until you start another check or change the selection.
 
 The installer copies the dashboard into `/var/opt/hmi/data/ID5/Plugins/SupraLink`. Besides that folder it only creates the backup folder and, if you come from v0.1.0-beta.6 or older, moves the old copy out of BoostDeck's folder into that backup. If publishing fails, the installer attempts to restore the previous state. If it reports that rollback needs inspection, save the error and backup path and stop before retrying.
 

@@ -82,19 +82,45 @@ def test_release_ui():
         # A late catalog or chart response must preserve the installation
         # receipt, including the only displayed copy of the backup path.
         begin_install()
-        receipt = "SupraLink installed. Save your backup path: fixture/GaugeDeck-example"
-        checks.pop().fulfill(json={"State": "installed", "Message": receipt})
+        backup = "/var/opt/hmi/data/ID5/GaugeDeck-0123456789abcdef"
+        receipt = "SupraLink installed. Save your backup path: " + backup
+        expect(page.locator("#verified")).to_be_hidden()
+        checks.pop().fulfill(json={"State": "installed", "Message": receipt, "BackupPath": backup})
         expect(dialog).to_be_hidden()
         chart_response.update(ChartDigest="chart-e", Message="Download the offline files again for v2.")
         charts.pop().fulfill(json=chart_response)
         expect(update).to_be_enabled()
         expect(page.locator("#restart")).to_be_visible()
         expect(page.locator("#vehicleStatus")).to_have_text(receipt)
-        expect(page.locator("dialog[open] #backup")).to_have_text(receipt)
-        page.keyboard.press("Escape")
+        expect(page.locator("dialog[open] #verified")).to_be_visible()
+        expect(page.locator("#detailsTitle")).to_have_text("SupraLink installed")
+        expect(page.locator("dialog[open] #backup")).to_have_text(backup)
+        for width, height in [(1104, 781), (736, 510), (550, 390)]:
+            page.set_viewport_size({"width": width, "height": height})
+            for selector in ("#verified", "#closeDetails", "#receipt li:last-child", "#backup", "#done"):
+                expect(page.locator(selector)).to_be_in_viewport(ratio=1)
+            expect(page.locator("#paging")).to_be_hidden()
+            assert page.evaluate("""() => [document.documentElement, document.querySelector('#details')]
+                .every(el => el.scrollHeight <= el.clientHeight && el.scrollWidth <= el.clientWidth)""")
+        page.set_viewport_size({"width": 1104, "height": 781})
+        page.get_by_role("button", name="Done").click()
+        expect(page.locator("#details")).to_be_hidden()
         page.locator("#restart").click()
-        expect(page.locator("dialog[open] #backup")).to_have_text(receipt)
+        expect(page.locator("dialog[open] #backup")).to_have_text(backup)
+        expect(page.locator("#verified")).to_be_visible()
+        page.get_by_role("button", name="Close", exact=True).click()
+        expect(page.locator("#details")).to_be_hidden()
+        page.locator("#settings").click()
+        expect(page.locator("#verified")).to_be_hidden()
+        expect(page.locator("#done")).to_be_hidden()
+        page.keyboard.press("Escape")
         expect(page.locator("#downloadStatus")).to_have_text(chart_response["Message"])
+        begin_install()
+        checks.pop().fulfill(json={"Message": "Published file verification failed."})
+        charts.pop().fulfill(json=chart_response)
+        expect(page.locator("#vehicleStatus")).to_contain_text("verification failed")
+        expect(page.locator("#details")).to_be_hidden()
+        expect(page.locator("#restart")).to_be_hidden()
         browser.close()
 
 

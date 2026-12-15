@@ -21,6 +21,7 @@ type request struct {
 
 type outcome struct {
 	State, Message, Head, Gateway, Local, Fingerprint string
+	BackupPath                                        string `json:",omitempty"`
 	Firmware                                          string `json:",omitempty"`
 	Display                                           string `json:",omitempty"`
 	AppHash, CoreHash                                 string
@@ -153,7 +154,7 @@ func perform(in request, build dashboardBuild) (response outcome) {
 		}
 		return fail(err)
 	}
-	return outcome{State: "installed", Message: fmt.Sprintf(
+	return outcome{State: "installed", BackupPath: backup, Message: fmt.Sprintf(
 		"SupraLink installed. Save your backup path: %s", backup)}
 }
 
