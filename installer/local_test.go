@@ -40,7 +40,7 @@ func localFixture(t *testing.T, note string) map[string][]byte {
 	if err := z.Close(); err != nil {
 		t.Fatal(err)
 	}
-	return map[string][]byte{
+	files := map[string][]byte{
 		"SupraLink.manifest": []byte("<plugin><name>SupraLink</name><config><dependencies><pluginAppConnector><id>130</id>" +
 			"</pluginAppConnector></dependencies></config></plugin>"),
 		"SupraLink.xml":            []byte("<pluginApps><pluginApp text=\"" + note + "\"/></pluginApps>"),
@@ -50,6 +50,12 @@ func localFixture(t *testing.T, note string) map[string][]byte {
 		"libSupraLink.so": elfFixture(elf.ET_DYN, elf.EM_ARM,
 			"/var/opt/hmi/data/ID5/Plugins/SupraLink/supralink-collector-qnx\x00", "SupraLink snapshot ABI: 5\x00"),
 	}
+	files["SupraLink.manifest"] = append(files["SupraLink.manifest"], pairComment(files)...)
+	return files
+}
+
+func pairComment(files map[string][]byte) []byte {
+	return []byte("<!-- SupraLink native SHA256 " + digest(files["supralink-collector-qnx"]) + " " + digest(files["libSupraLink.so"]) + " -->")
 }
 
 func zipFixture(t *testing.T, folder string, files map[string][]byte) []byte {
@@ -196,6 +202,64 @@ func TestLocalBuildRejectsWhatWouldNotRunInTheCar(t *testing.T) {
 	}
 }
 
+func TestLocalBuildRequiresOneXMLRoot(t *testing.T) {
+	for _, name := range []string{"SupraLink.xml", "SupraLink.manifest"} {
+		for _, outside := range []string{"plain text", "<another/>", "   "} {
+			files := localFixture(t, "layout")
+			if outside == "   " {
+				files[name] = []byte(outside)
+			} else {
+				files[name] = append(files[name], outside...)
+			}
+			if err := checkLocalPayload(files); err == nil {
+				t.Errorf("%s accepted invalid document with %q", name, outside)
+			}
+		}
+	}
+	for _, layout := range []string{"plain text", "<other/>", "<pluginApps/><pluginApps/>"} {
+		files := localFixture(t, "layout")
+		files["SupraLink.xml"] = []byte(layout)
+		if err := checkLocalPayload(files); err == nil {
+			t.Errorf("accepted %q", layout)
+		}
+	}
+}
+
+func TestLocalBuildRequiresMatchingNativePair(t *testing.T) {
+	for _, name := range []string{"libSupraLink.so", "supralink-collector-qnx", "SupraLink.manifest"} {
+		files := localFixture(t, "same ABI")
+		if name == "SupraLink.manifest" {
+			files[name], _, _ = bytes.Cut(files[name], []byte("<!--"))
+		} else {
+			files[name] = append(files[name], "another build"...)
+		}
+		store := offlineStore{root: t.TempDir()}
+		if _, err := store.importLocal("mixed.zip", zipFixture(t, "", files)); err == nil {
+			t.Errorf("accepted changed %s with the same ABI", name)
+		}
+	}
+}
+
+func TestLocalCacheRechecksEarlierImports(t *testing.T) {
+	// Simulate an older installer that accepted and indexed invalid XML.
+	dir := t.TempDir()
+	if err := os.MkdirAll(filepath.Join(dir, dashboardPayload), 0700); err != nil {
+		t.Fatal(err)
+	}
+	files := localFixture(t, "cache")
+	files["SupraLink.xml"] = []byte("plain text")
+	meta := preparedRelease{Release: releaseOption{Local: true}, Files: map[string]string{}}
+	for name, data := range files {
+		if err := os.WriteFile(filepath.Join(dir, dashboardPayload, name), data, 0600); err != nil {
+			t.Fatal(err)
+		}
+		meta.Files[name] = digest(data)
+	}
+	if _, err := readyPayload(dir, meta); err == nil {
+		t.Fatal("previously cached invalid layout is still available")
+	}
+}
+
 func TestLocalBuildsKeepTheMostRecent(t *testing.T) {
 	store := offlineStore{root: t.TempDir()}
 	start := time.Now().Add(-time.Hour)
@@ -262,6 +326,7 @@ func TestLocalBuildKeepsTheWidgetDatabase(t *testing.T) {
 	files["SupraLink.manifest"] = []byte("<plugin><name>SupraLink</name><config><dependencies><pluginAppConnector><id>130</id>" +
 		"</pluginAppConnector></dependencies><parameters><WidgetDBFile>{pluginDir}/" + widgetDB +
 		"</WidgetDBFile></parameters></config></plugin>")
+	files["SupraLink.manifest"] = append(files["SupraLink.manifest"], pairComment(files)...)
 	files[widgetDB] = zipFixture(t, "", map[string][]byte{"widgets.xml": []byte("<widgets/>")})
 	added, err := store.importLocal("SupraLink-Dashboard.zip", zipFixture(t, "payload/SupraLink/", files))
 	if err != nil {

@@ -211,7 +211,8 @@ async function prepare(action, extra={}) {
     const previousDigest=saved.get(selected)?.Digest;
     saved=new Map((data.Saved||[]).map(r=>[r.ID,r]));
     online=data.Releases||[];
-    const versions=[...online,...[...saved.values()].filter(r=>!online.some(o=>o.ID===r.ID))];
+    const offline=[...saved.values()].filter(r=>!online.some(o=>o.ID===r.ID));
+    const versions=[...offline.filter(r=>r.Local),...online,...offline.filter(r=>!r.Local)];
     release.replaceChildren(new Option('Bundled dashboard',''),...versions.map(r=>new Option(r.Tag+(r.Beta?' · Beta':'')+(saved.has(r.ID)&&!r.Local?' · Saved':''),r.ID)));
     release.value=action==='offline' ? (data.PreferredID || '') : (action==='newest' && data.NewestID) || (action==='local' && data.AddedID) || selected;
     if(release.selectedIndex<0) release.value='';

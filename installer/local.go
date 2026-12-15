@@ -218,6 +218,52 @@ func localDashboardFiles(archive []byte) (map[string][]byte, error) {
 	return files, nil
 }
 
+// The checked-in vehicle payload predates the native pair comment. Allow only
+// this exact unmarked pair, never an arbitrary pair sharing the same pipe ABI.
+const unmarkedNativePair = "2e34304f1d90b14168a96ef3d1a59326c160d2cbe207fb1b5dcecd9cf4a3edda " +
+	"c15128724ebbbb71cf62fe2f3486f98d1147c08870ee319302d8a9c700a16b1e"
+
+// Token alone accepts XML fragments. Require one complete document, including
+// the expected root, and read the optional native pair comment from the manifest.
+func localXML(data []byte, root string) (string, error) {
+	const prefix = "SupraLink native SHA256 "
+	decoder := xml.NewDecoder(bytes.NewReader(data))
+	var pair string
+	seen := false
+	for {
+		token, err := decoder.Token()
+		if err == io.EOF && seen {
+			return pair, nil
+		}
+		if err != nil {
+			return "", err
+		}
+		switch t := token.(type) {
+		case xml.StartElement:
+			if seen || t.Name != (xml.Name{Local: root}) {
+				return "", fmt.Errorf("expected one <%s> root", root)
+			}
+			seen = true
+			if err := decoder.Skip(); err != nil {
+				return "", err
+			}
+		case xml.CharData:
+			if len(bytes.TrimSpace(t)) != 0 {
+				return "", errors.New("text outside the root element")
+			}
+		case xml.Comment:
+			if value, ok := strings.CutPrefix(strings.TrimSpace(string(t)), prefix); ok && root == "plugin" {
+				if pair != "" {
+					return "", errors.New("duplicate native pair")
+				}
+				pair = value
+			}
+		case xml.Directive:
+			return "", errors.New("unexpected XML directive")
+		}
+	}
+}
+
 // checkLocalPayload rejects builds that would not run in the car: other
 // processors, emulator builds, the shared BoostDeck folder, a collector and
 // plugin from different builds, and image databases above the HMI limit.
@@ -241,6 +287,10 @@ func checkLocalPayload(files map[string][]byte) error {
 	if worker, dashboard := abiVersions(collector), abiVersions(plugin); len(worker) != 1 || !slices.Equal(worker, dashboard) {
 		return errors.New("The collector and plugin come from different builds. Rebuild them together.")
 	}
+	pair, err := localXML(files["SupraLink.manifest"], "plugin")
+	if err != nil {
+		return fmt.Errorf("SupraLink.manifest is not valid XML: %w", err)
+	}
 	var m manifest
 	if err := xml.Unmarshal(files["SupraLink.manifest"], &m); err != nil ||
 		strings.TrimSpace(m.Name) != apps[0].name || strings.TrimSpace(m.Connector) != apps[0].connector {
@@ -257,12 +307,8 @@ func checkLocalPayload(files map[string][]byte) error {
 	} else if _, err := zip.NewReader(bytes.NewReader(widgets), int64(len(widgets))); err != nil {
 		return fmt.Errorf("%s is not a ZIP archive.", widgetDB)
 	}
-	for d := xml.NewDecoder(bytes.NewReader(files["SupraLink.xml"])); ; {
-		if _, err := d.Token(); err == io.EOF {
-			break
-		} else if err != nil {
-			return errors.New("SupraLink.xml is not valid XML.")
-		}
+	if _, err := localXML(files["SupraLink.xml"], "pluginApps"); err != nil {
+		return fmt.Errorf("SupraLink.xml is not valid XML: %w", err)
 	}
 	images := files["SupraLink_ALL_Images.zip"]
 	if len(images) >= 1000*1024 {
@@ -270,6 +316,12 @@ func checkLocalPayload(files map[string][]byte) error {
 	}
 	if _, err := zip.NewReader(bytes.NewReader(images), int64(len(images))); err != nil {
 		return errors.New("SupraLink_ALL_Images.zip is not a ZIP archive.")
+	}
+	if pair == "" {
+		pair = unmarkedNativePair
+	}
+	if pair != digest(collector)+" "+digest(plugin) {
+		return errors.New("Cannot verify the collector and plugin against the manifest. Rebuild them together with tools/build-native.sh.")
 	}
 	return nil
 }

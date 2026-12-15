@@ -176,7 +176,30 @@ def test_newest_release_button():
         browser.close()
 
 
+def test_local_build_precedes_online_and_offline_releases():
+    html = (Path(__file__).resolve().parents[2] / "installer/index.html").read_text(encoding="utf-8")
+    url = "http://127.0.0.1:63147/app/"
+    local = {"ID": "local-a", "Tag": "Local build", "Local": True}
+    online = {"ID": "2", "Tag": "v2"}
+    library = {"Chart": "Bundled", "Saved": [local, online, {"ID": "1", "Tag": "v1"}], "PreferredID": "local-a"}
+    with sync_playwright() as playwright:
+        browser = playwright.chromium.launch(executable_path=os.getenv("SUPRALINK_TEST_CHROMIUM"))
+        page = browser.new_page()
+        page.route(url, lambda route: route.fulfill(body=html, content_type="text/html"))
+        page.route("**/app/offline", lambda route: route.fulfill(json=library))
+        page.route("**/app/releases", lambda route: route.fulfill(json={**library, "Releases": [online]}))
+        page.goto(url)
+        expect(page.locator("#release")).to_have_value("local-a")
+        page.locator("#refresh").click()
+        expect(page.locator("#refresh")).to_be_enabled()
+        expect(page.locator("#release option")).to_have_text(
+            ["Bundled dashboard", "Local build", "v2 · Saved", "v1 · Saved"])
+        expect(page.locator("#release")).to_have_value("local-a")
+        browser.close()
+
+
 if __name__ == "__main__":
     test_release_ui()
     test_cached_payload_without_archive()
     test_newest_release_button()
+    test_local_build_precedes_online_and_offline_releases()
