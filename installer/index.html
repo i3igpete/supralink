@@ -86,11 +86,18 @@ dialog .actions{justify-content:flex-end}
 #details[open]{display:grid}
 .dialog-head{padding-bottom:.85rem;border-bottom:1px solid var(--line)}
 .dialog-foot{min-height:2.8rem}
-#verified{width:3.15rem;flex:none;color:var(--green)}
-#details.success{width:min(680px,94vw)}
-.success .dialog-head{gap:1rem;padding-bottom:1.15rem}
-.success #detailsTitle{font-size:1.5rem}
-.success #detailsTitle+p{margin-top:.2rem;color:var(--green);font-size:.93rem}
+#verified,#failed{width:3.15rem;flex:none;color:var(--green)}
+#failed{color:#ff8989}
+#details.result{width:min(680px,94vw)}
+#details.failure{height:min(458px,91dvh)}
+.result .dialog-head{gap:1rem;padding-bottom:1.15rem}
+.result #detailsTitle{font-size:1.5rem}
+.result .dialog-heading p{margin-top:.2rem;color:var(--green);font-size:.93rem}
+.failure #errorStep{color:#ffaaaa}
+#errorText{display:block;white-space:pre-wrap;background:var(--bg);border:1px solid #684047;border-radius:8px;padding:1rem}
+#copyError{height:2.8rem;min-width:7rem}
+.failure .dialog-foot{flex-wrap:wrap}
+.failure #copyNotice:empty{display:none}
 .dialog-heading{flex:1}
 #closeDetails{display:grid;place-items:center;width:2.3rem;height:2.3rem;padding:0;border-color:transparent;background:transparent;color:var(--muted)}
 #closeDetails svg{width:1.25rem}
@@ -104,7 +111,7 @@ dialog .actions{justify-content:flex-end}
 .backup-line{background:var(--bg);border:1px solid var(--line);border-radius:8px;padding:.7rem .9rem;align-items:center}
 .backup-line strong{color:var(--muted);display:block;font-size:.82rem;margin-bottom:.15rem}
 @media(max-height:540px),(max-width:600px){
-  .success .dialog-head{gap:.7rem;padding-bottom:.6rem}
+  .result .dialog-head{gap:.7rem;padding-bottom:.6rem}
   #receipt li+li{margin-top:.45rem}
   .backup-line{padding:.45rem .6rem}
 }
@@ -168,10 +175,10 @@ li::marker{color:var(--blue);font-weight:600}
 </style></head><body><main>
 <div class="inner">
 <header>
-  <h1><svg aria-hidden="true" viewBox="0 0 48 24">
-    <rect width="48" height="24" fill="#fff"/>
-    <rect x="1.5" y="1.5" width="45" height="21" fill="#000"/>
-    <path fill="#e60012" d="M28 1.5H46.5V22.5H20Z"/>
+  <h1><svg aria-hidden="true" viewBox="0 0 3840 1885">
+    <path fill="#fff" d="M473 0H3840L3367 1885H0Z"/>
+    <path fill="#000" d="M523 63H3759L3317 1822H81Z"/>
+    <path fill="#f00" d="M2106 63H3759L3317 1822H1663Z"/>
   </svg>SupraLink <span>Installer</span></h1>
   <a href="https://github.com/kchan438/supralink" target="_blank" rel="noopener noreferrer">GitHub ↗</a>
 </header>
@@ -255,9 +262,15 @@ li::marker{color:var(--blue);font-weight:600}
       <circle cx="24" cy="24" r="18" fill="currentColor"/>
       <path d="m15.5 24 5.5 5.5L32.5 18" stroke="#082e25" stroke-width="3.6" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
     </svg>
+    <svg id="failed" viewBox="0 0 48 48" aria-hidden="true" hidden>
+      <circle cx="24" cy="24" r="23" fill="currentColor" opacity=".14"/>
+      <circle cx="24" cy="24" r="18" fill="currentColor"/>
+      <path d="M24 14v12m0 7v.5" stroke="#421619" stroke-width="4" stroke-linecap="round"/>
+    </svg>
     <div class="dialog-heading">
       <h3 id="detailsTitle"></h3>
       <p id="verifiedText" hidden>Dashboard files verified on the head unit.</p>
+      <p id="errorStep" hidden></p>
     </div>
     <button id="closeDetails" aria-label="Close" title="Close" autofocus>
       <svg viewBox="0 0 20 20" aria-hidden="true"><path d="m4 4 12 12M4 16 16 4" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>
@@ -297,11 +310,17 @@ li::marker{color:var(--blue);font-weight:600}
         <button data-copy="backup" aria-label="Copy backup path">Copy</button>
       </div>
     </section>
+    <section id="failure" hidden>
+      <h3>Error details</h3>
+      <code id="errorText"></code>
+      <p class="minor">Save the error and any backup path before closing the installer. Check the head unit before trying again.</p>
+    </section>
     <section id="message" hidden>
       <div class="value-line"><p id="fullMessage"></p><button data-copy="fullMessage" aria-label="Copy full message">Copy</button></div>
     </section>
   </div>
   <div class="dialog-foot">
+    <button id="copyError" data-copy="errorText" hidden>Copy error</button>
     <div role="status" class="minor" id="copyNotice"></div>
     <div class="actions" id="paging" hidden>
       <button id="prevPage">Previous</button><span id="pageNumber" aria-live="polite"></span><button id="nextPage">Next</button>
@@ -326,7 +345,7 @@ let saved = new Map(), online = [], busy = false, checked = null;
 let promptAction = null, preparing = '', chartDigest = '', checkVersion = 0;
 let libraryLoaded = false, developer = false;
 const details = $('details'), pages = $('pages');
-let pageIndex = 0;
+let pageIndex = 0, installError = null;
 
 function showPage(index) {
   if (!details.open) return;
@@ -340,10 +359,21 @@ function showPage(index) {
 }
 
 function openDetails(view, title) {
-  const installed = view === 'receipt';
-  details.classList.toggle('success', installed);
+  const installed = view === 'receipt', failed = view === 'failure';
+  details.classList.toggle('result', installed || failed);
+  details.classList.toggle('failure', failed);
   $('verified').toggleAttribute('hidden', !installed);
-  $('verifiedText').hidden = $('done').hidden = !installed;
+  $('verifiedText').hidden = !installed;
+  $('failed').toggleAttribute('hidden', !failed);
+  $('errorStep').hidden = !failed || !installError?.step;
+  $('copyError').hidden = !failed;
+  $('done').hidden = !installed && !failed;
+  $('done').textContent = failed ? 'Close' : 'Done';
+  if (failed) {
+    title = installError.title;
+    $('errorStep').textContent = 'Last step · ' + installError.step;
+    $('errorText').textContent = installError.message;
+  }
   $('detailsTitle').textContent = installed ? 'SupraLink installed' : title;
   $('copyNotice').textContent = '';
   for (const section of pages.children) section.hidden = section.id !== view;
@@ -356,6 +386,7 @@ for (const button of document.querySelectorAll('[data-view]')) {
 }
 for (const button of document.querySelectorAll('[data-message]')) {
   button.onclick = () => {
+    if (button.id === 'vehicleDetails' && installError) return openDetails('failure');
     $('fullMessage').textContent = $(button.dataset.message).textContent;
     openDetails('message', button.textContent);
   };
@@ -369,9 +400,16 @@ pages.onfocusin = e => {
 };
 new ResizeObserver(() => showPage(pageIndex)).observe(pages);
 
-// Only offer a separate message view when the summary cannot show all the text.
+// Installation errors stay available even when the summary fits.
 function updateSummaries() {
   for (const button of document.querySelectorAll('[data-message]')) {
+    if (button.id === 'vehicleDetails') {
+      button.textContent = installError ? 'Error details' : 'Vehicle details';
+      if (installError) {
+        button.hidden = false;
+        continue;
+      }
+    }
     const message = $(button.dataset.message);
     const box = message.id === 'chartMessage' ? $('chartResult') : message;
     button.hidden = true;
@@ -429,6 +467,7 @@ function clearCheck(reason='') {
   if(details.open && !$('compatibility').hidden)details.close();
   if(promptAction) { dismiss(); busy=false; }
   checked = null;
+  installError = null;
   $('restart').hidden = $('hashResult').hidden = $('report').hidden = true;
   $('firmware').textContent = $('display').textContent = 'Awaiting check';
   displayStatus('vehicleStatus',reason);
@@ -551,6 +590,7 @@ function showReport(r) {
 }
 for(const button of document.querySelectorAll('[data-copy]')) {
   let timeout;
+  const label = button.textContent;
   button.onclick=async()=>{
     const source=$(button.dataset.copy);
     try {await navigator.clipboard.writeText(source.textContent)}
@@ -563,7 +603,7 @@ for(const button of document.querySelectorAll('[data-copy]')) {
     $('copyNotice').textContent='';
     button.textContent='Copied';button.dataset.copied='';
     clearTimeout(timeout);
-    timeout=setTimeout(()=>{button.textContent='Copy';delete button.dataset.copied},1600);
+    timeout=setTimeout(()=>{button.textContent=label;delete button.dataset.copied},1600);
   };
 }
 function showPrompt(title,detail,label,action,needsPassword=false) {
@@ -587,7 +627,7 @@ function progress(value,phase) {
   $('percent').textContent=value+'%';
   $('progress').value=value;
 }
-async function installResponse(request) {
+async function installResponse(request, onProgress) {
   const response=await post('install',request,'application/x-ndjson');
   if(!response.headers.get('content-type')?.includes('application/x-ndjson'))return response.json();
   const reader=response.body.pipeThrough(new TextDecoderStream()).getReader();
@@ -601,15 +641,25 @@ async function installResponse(request) {
       while((end=buffer.indexOf('\n'))>=0){
         const event=JSON.parse(buffer.slice(0,end));buffer=buffer.slice(end+1);
         if(event.Result)return event.Result;
-        progress(event.Percent,event.Phase);
+        onProgress(event.Percent,event.Phase);
       }
     }
     throw new Error('The install connection closed before verification. Check the head unit before retrying.');
   } finally {reader.releaseLock()}
 }
+function showInstallError(title, message, step) {
+  checked = null;
+  $('restart').hidden = true;
+  installError = {title, message: message || 'No error details were returned.', step};
+  displayStatus('vehicleStatus', installError.message, 'fail');
+  dismiss();
+  openDetails('failure');
+}
+
 async function run(request, version=checkVersion) {
   busy=true;controls();promptAction=null;
   const installing=!request.CheckOnly;
+  let lastStep = '';
   if(installing){
     $('promptTitle').textContent='Installing SupraLink';
     $('promptDetail').textContent=release.selectedOptions[0].textContent;
@@ -620,7 +670,10 @@ async function run(request, version=checkVersion) {
     dismiss();displayStatus('vehicleStatus','Checking compatibility…');
   }
   try {
-    const response = installing?installResponse(request):post('install',request).then(r=>r.json());
+    const response = installing ? installResponse(request, (percent, phase) => {
+      lastStep = phase;
+      progress(percent, phase);
+    }) : post('install',request).then(r=>r.json());
     delete request.ServicePassword;
     $('password').value='';
     const r=await response;
@@ -644,6 +697,10 @@ async function run(request, version=checkVersion) {
     checked=r.State==='checked'?{...request}:null;
     $('restart').hidden=r.State!=='installed';
     showReport(r);
+    if (installing && r.State !== 'installed') {
+      showInstallError('Installation failed', r.Message, lastStep);
+      return;
+    }
     const success=r.State==='checked'||r.State==='installed';
     displayStatus('vehicleStatus',r.Message,success?'':'fail');
     if(r.State==='installed'){
@@ -655,7 +712,10 @@ async function run(request, version=checkVersion) {
       $('backup').textContent=r.BackupPath || r.Message;
       openDetails('receipt');
     }
-  } catch(e){checked=null;dismiss();displayStatus('vehicleStatus',e.message,'fail')}
+  } catch(e){
+    if (installing) showInstallError('Installation unconfirmed', e.message, lastStep);
+    else {checked=null;dismiss();displayStatus('vehicleStatus',e.message,'fail')}
+  }
   finally {if(!promptAction){busy=false;controls()}}
 }
 $('check').onclick=()=>{

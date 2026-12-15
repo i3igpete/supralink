@@ -89,6 +89,8 @@ Leave **Connection settings** as they are. The installer finds the head unit on 
 
 The installer copies the dashboard into `/var/opt/hmi/data/ID5/Plugins/SupraLink`. Besides that folder it only creates the backup folder and, if you come from v0.1.0-beta.6 or older, moves the old copy out of BoostDeck's folder into that backup. If publishing fails, the installer attempts to restore the previous state. If it reports that rollback needs inspection, save the error and backup path and stop before retrying.
 
+If the installer reports **Installation failed**, choose **Copy error** to save the complete message, including any transaction folder path. **Installation unconfirmed** means the installer did not receive a final result. Check the head unit before trying again. You can reopen **Error details** from the vehicle panel until you start another check or change the selection.
+
 ### 5. Restart iDrive
 
 1. Hold the volume knob until the screen goes dark, about 30 to 45 seconds, then release it.

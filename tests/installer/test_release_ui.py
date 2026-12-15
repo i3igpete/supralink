@@ -119,8 +119,47 @@ def test_release_ui():
         checks.pop().fulfill(json={"Message": "Published file verification failed."})
         charts.pop().fulfill(json=chart_response)
         expect(page.locator("#vehicleStatus")).to_contain_text("verification failed")
-        expect(page.locator("#details")).to_be_hidden()
+        expect(page.locator("#detailsTitle")).to_have_text("Installation failed")
+        expect(page.locator("#errorText")).to_have_text("Published file verification failed.")
         expect(page.locator("#restart")).to_be_hidden()
+        expect(page.locator("#verified")).to_be_hidden()
+        expect(install).to_be_disabled()
+        page.keyboard.press("Escape")
+        page.get_by_role("button", name="Error details").click()
+        expect(page.locator("#errorText")).to_be_visible()
+        page.locator("#done").click()
+
+        # A stream can stop before a result arrives. Show the last known step
+        # without claiming a failed or successful installation.
+        begin_install()
+        charts.pop().fulfill(json=chart_response)
+        checks.pop().fulfill(content_type="application/x-ndjson",
+                             body='{"Percent":85,"Phase":"Verifying installed files"}\n')
+        expect(page.locator("#detailsTitle")).to_have_text("Installation unconfirmed")
+        expect(page.locator("#errorStep")).to_contain_text("Verifying installed files")
+        expect(page.locator("#errorText")).to_contain_text("connection closed before verification")
+        page.locator("#closeDetails").click()
+
+        begin_install()
+        charts.pop().fulfill(json=chart_response)
+        error = "Could not read <file>.\n" * 65 + "Head-unit transaction folder /example"
+        checks.pop().fulfill(json={"Message": error})
+        expect(page.locator("#errorText")).to_have_text(error)
+        expect(page.locator("#errorStep")).to_be_hidden()
+        page.set_viewport_size({"width": 550, "height": 390})
+        expect(page.locator("#nextPage")).to_be_visible()
+        page.locator("#nextPage").click()
+        expect(page.locator("#pageNumber")).to_contain_text("2 /")
+        page.evaluate("Object.defineProperty(navigator, 'clipboard', {value:{writeText: async text=>window.copied=text}})")
+        page.get_by_role("button", name="Copy error").click()
+        assert page.evaluate("window.copied") == error
+        assert page.evaluate("document.documentElement.scrollHeight <= innerHeight")
+        page.locator("#done").click()
+        page.locator("#secondStep").click()
+        check.click()
+        checks.pop().fulfill(json=check_result)
+        expect(install).to_be_enabled()
+        expect(page.locator("#vehicleDetails")).to_be_hidden()
         browser.close()
 
 
