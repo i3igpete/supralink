@@ -90,12 +90,16 @@ def test_release_ui():
         expect(update).to_be_enabled()
         expect(page.locator("#restart")).to_be_visible()
         expect(page.locator("#vehicleStatus")).to_have_text(receipt)
+        expect(page.locator("dialog[open] #backup")).to_have_text(receipt)
+        page.keyboard.press("Escape")
+        page.locator("#restart").click()
+        expect(page.locator("dialog[open] #backup")).to_have_text(receipt)
         expect(page.locator("#downloadStatus")).to_have_text(chart_response["Message"])
         browser.close()
 
 
 def test_cached_payload_without_archive():
-    html = (Path(__file__).resolve().parents[2] / "installer/index.html").read_text()
+    html = (Path(__file__).resolve().parents[2] / "installer/index.html").read_text(encoding="utf-8")
     url = "http://127.0.0.1:63147/app/"
     library = {
         "Chart": "Bundled chart",
@@ -305,6 +309,77 @@ def test_developer_mode_shortcut():
         browser.close()
 
 
+def test_fixed_installer_layout():
+    html = (Path(__file__).resolve().parents[2] / "installer/index.html").read_text(encoding="utf-8")
+    url = "http://127.0.0.1:63147/app/"
+    asset = {"ID": "8", "Tag": "v0.1.0-beta.8", "ArchivePath": "C:/Downloads/" + "long-folder/" * 15 + "dashboard.zip"}
+    library = {"Chart": "Saved 2026-12-01 08:30 PST", "ChartDigest": "a"}
+    ready = {**library, "Releases": [asset], "Saved": [asset], "NewestID": "8", "Message": "Ready for offline use."}
+    report = {"State": "checked", "Firmware": "NBTevo_T24081I", "Display": "1280 × 480",
+              "CompatibilityReport": "SupraLink build: v0.1.0-beta.8\nSupraLink in-car validation: tested",
+              "ReferenceMatches": ["NBTevo_T24081I"], "AppHash": "a"*64, "CoreHash": "b"*64,
+              "RelatedReportsURL": "https://example.org", "ReportURL": "https://example.org",
+              "Message": "Compatibility check passed. Gateway 169.254.21.3 is reachable. You can install SupraLink."}
+    with sync_playwright() as playwright:
+        browser = playwright.chromium.launch(executable_path=os.getenv("SUPRALINK_TEST_CHROMIUM"))
+        for width, height in [(1104, 781), (884, 612), (736, 510), (1000, 550)]:
+            page = browser.new_page(viewport={"width": width, "height": height})
+            page.route(url, lambda route: route.fulfill(body=html, content_type="text/html"))
+            page.route("**/app/offline", lambda route: route.fulfill(json=library))
+            pending = []
+            page.route("**/app/newest", lambda route: pending.append(route))
+            page.route("**/app/install", lambda route: route.fulfill(json=report))
+            page.route("**/app/developer", lambda route: route.fulfill(json={**ready, "Developer": True}))
+            page.route("**/app/chart", lambda route: route.fulfill(json={**ready, "ChartError": "Network error. " * 150}))
+            page.goto(url)
+            expect(page.locator("#downloadStatus")).to_contain_text("Finding")
+
+            def positions():
+                return [page.locator("#" + name).bounding_box() for name in ("release", "newest", "check", "install", "update")]
+
+            initial = positions()
+
+            def stable():
+                assert positions() == initial, (width, height, initial, positions())
+                assert page.evaluate("""() => [document.documentElement, ...document.querySelectorAll('dialog[open]')]
+                    .every(el => el.scrollHeight <= el.clientHeight && el.scrollWidth <= el.clientWidth)""")
+
+            pending.pop().fulfill(json=ready)
+            page.locator("#check").click()
+            expect(page.locator("#install")).to_be_enabled()
+            stable()
+            for button, content in [("report", "coreHash"), ("savedFile", "filename"), ("settings", "head")]:
+                page.locator("#" + button).click()
+                expect(page.locator("dialog[open] #" + content)).to_be_in_viewport(ratio=1)
+                stable()
+                page.keyboard.press("Escape")
+                expect(page.locator("#" + button)).to_be_focused()
+            page.locator("#update").click()
+            expect(page.locator("#chartMessage")).to_contain_text("Network error")
+            stable()
+            page.locator("#chartDetails").click()
+            expect(page.locator("#nextPage")).to_be_visible()
+            page.locator("#nextPage").click()
+            expect(page.locator("#pageNumber")).to_contain_text("2 /")
+            page.keyboard.press("Escape")
+            page.keyboard.press("Control+Shift+D")
+            page.locator("#next").click()
+            expect(page.locator("#addLocal")).to_be_in_viewport(ratio=1)
+            stable()
+            if width == 736:
+                # At high scaling the steps share one pane. Neither step can
+                # cover its status area or put the actions below the window.
+                page.set_viewport_size({"width": 550, "height": 390})
+                for step, section in [("firstStep", ".picker"), ("secondStep", ".readings")]:
+                    page.locator("#" + step).click()
+                    assert page.locator(section).evaluate("""el =>
+                        el.lastElementChild.getBoundingClientRect().bottom <=
+                        el.nextElementSibling.getBoundingClientRect().top""")
+                    expect(page.locator("#update" if step == "firstStep" else "#install")).to_be_in_viewport(ratio=1)
+            page.close()
+        browser.close()
+
+
 if __name__ == "__main__":
     test_release_ui()
     test_cached_payload_without_archive()
@@ -312,3 +387,4 @@ if __name__ == "__main__":
     test_offline_start_explains_how_to_get_the_newest_release()
     test_outdated_bundled_dashboard_is_not_offered()
     test_developer_mode_shortcut()
+    test_fixed_installer_layout()

@@ -54,7 +54,7 @@ Use one way for a car and stay with it. The Windows installer refuses to change 
 2. Run it once. It adds **SupraLink Installer** to the Start menu. For a portable install, extract the entire **SupraLink-*version*-T24081I-Installer-Windows.zip** instead and run **Open SupraLink Installer.cmd** inside its versioned folder. If the app asks for WebView2, install the [Microsoft Edge WebView2 Evergreen Runtime](https://developer.microsoft.com/microsoft-edge/webview2/) and open the app again.
 3. Open **SupraLink Installer** while the laptop is online. Each time it starts, it downloads, checks and selects the newest release, beta or not: the one with the highest release number. Without internet it asks you to connect and choose **Get newest release**, which does the same by hand. The installer installs only the newest release, so nobody puts an outdated SupraLink on a head unit by mistake. Older saved releases are hidden, and the bundled dashboard is offered only while no newer release is known. Developers can test their own builds in the installer's developer mode (see the README's developer section). Public releases download without a GitHub account. The installer checks the file against the SHA-256 digest GitHub publishes and refreshes its firmware compatibility chart at the same time. The release ZIP goes to your Downloads folder, and **Saved release file** shows its path.
 
-At the car, the installer works from the files on the laptop and needs no internet.
+At the car, the installer works from the files on the laptop and needs no internet. Wait for the startup check to finish. On narrow windows, choose **2. Vehicle** to continue.
 
 ### 2. Connect at the car
 
@@ -70,7 +70,7 @@ Leave **Connection settings** as they are. The installer finds the head unit on 
 1. Choose **Check compatibility**.
 2. The first time, the installer shows the head unit's SSH fingerprint. Verify the fingerprint against a trusted record for your head unit before accepting it.
 3. If the installer asks for a firmware version, enter the full `NBTevo_` code shown in iDrive. If it asks for a display resolution, choose 1280 × 480 only if you know your display has it, then check again.
-4. Read the result:
+4. Read the result. Open **Compatibility report** for framework hashes and reporting links. Choose **Close** or press Esc to return.
 
 | Result | What to do |
 | --- | --- |
@@ -85,7 +85,7 @@ Leave **Connection settings** as they are. The installer finds the head unit on 
 1. Choose **Install SupraLink** and confirm.
 2. Enter the head unit password from your SSH tool, or leave the field empty to sign in with a key loaded in this PC's SSH agent. **Connection settings → Check this PC for a saved key** shows whether the PC has one.
 3. Watch the steps: staging, backup, publishing and file verification. Keep iDrive awake until the installer reports success.
-4. **Write down the backup path** shown at the end, for example `/var/opt/hmi/data/ID5/GaugeDeck-…`. It holds the version that was replaced and is your way back.
+4. **Save the backup path** shown in the restart dialog, for example `/var/opt/hmi/data/ID5/GaugeDeck-…`. Choose **Copy** to copy the receipt. If you close the dialog, choose **Restart instructions** to reopen it before starting another check.
 
 The installer copies the dashboard into `/var/opt/hmi/data/ID5/Plugins/SupraLink`. Besides that folder it only creates the backup folder and, if you come from v0.1.0-beta.6 or older, moves the old copy out of BoostDeck's folder into that backup. If publishing fails, the installer attempts to restore the previous state. If it reports that rollback needs inspection, save the error and backup path and stop before retrying.
 
