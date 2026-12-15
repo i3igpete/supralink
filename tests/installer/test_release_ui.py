@@ -129,6 +129,17 @@ def test_release_ui():
         expect(page.locator("#errorText")).to_be_visible()
         page.locator("#done").click()
 
+        # The installer can lose SSH after publication even if the browser
+        # receives a complete response.
+        begin_install()
+        charts.pop().fulfill(json=chart_response)
+        checks.pop().fulfill(json={"State": "unconfirmed", "Message": "Readback lost. Head-unit transaction folder /example"})
+        expect(page.locator("#detailsTitle")).to_have_text("Installation unconfirmed")
+        expect(page.locator("#errorText")).to_contain_text("transaction folder /example")
+        expect(page.locator("#restart")).to_be_hidden()
+        expect(install).to_be_disabled()
+        page.locator("#done").click()
+
         # A stream can stop before a result arrives. Show the last known step
         # without claiming a failed or successful installation.
         begin_install()
@@ -294,8 +305,9 @@ def test_outdated_bundled_dashboard_is_not_offered():
         # The bundled dashboard is older than the newest release and nothing is
         # saved, so without internet nothing can be installed.
         expect(page.locator("#newest")).to_be_disabled()
-        lookups.pop().fulfill(json={**library, **NO_GITHUB})
-        expect(page.locator("#downloadStatus")).to_have_text(NO_INTERNET)
+        warning = "Download the offline files again for v0.1.0-beta.8."
+        lookups.pop().fulfill(json={**library, **NO_GITHUB, "Message": NO_GITHUB["Message"] + "\n" + warning})
+        expect(page.locator("#downloadStatus")).to_have_text(NO_INTERNET + " " + warning)
         expect(release.locator("option")).to_have_count(0)
         expect(page.locator("#check")).to_be_disabled()
         expect(page.locator("#download")).to_be_hidden()
@@ -371,6 +383,45 @@ def test_developer_mode_shortcut():
         expect(page.locator("#addLocal")).to_be_hidden()
         expect(release).not_to_have_value("7")
         assert switches == [True, False]
+        browser.close()
+
+
+def test_removing_last_option_clears_vehicle_approval():
+    html = (Path(__file__).resolve().parents[2] / "installer/index.html").read_text(encoding="utf-8")
+    url = "http://127.0.0.1:63147/app/"
+    library = {"Chart": "Bundled chart", "ChartDigest": "a", "BundledOutdated": True}
+    with sync_playwright() as playwright:
+        browser = playwright.chromium.launch(executable_path=os.getenv("SUPRALINK_TEST_CHROMIUM"))
+        page = browser.new_page()
+        page.add_init_script("Object.defineProperty(navigator, 'onLine', {get: () => false})")
+        page.route(url, lambda route: route.fulfill(body=html, content_type="text/html"))
+        page.route("**/app/offline", lambda route: route.fulfill(json=library))
+        switches = []
+        page.route("**/app/developer", lambda route: switches.append(route))
+        page.route("**/app/install", lambda route: route.fulfill(json={"State": "checked", "Message": "Passed"}))
+        page.goto(url)
+        expect(page.locator("#newest")).to_be_enabled()
+        check, install = page.locator("#check"), page.locator("#install")
+
+        def reveal_bundle():
+            page.keyboard.press("Control+Shift+D")
+            page.locator("#next").click()
+            expect(page.locator("#newest")).to_be_disabled()
+            switches.pop().fulfill(json={**library, "Developer": True, "BundledOutdated": False})
+            expect(check).to_be_enabled()
+
+        reveal_bundle()
+        check.click()
+        expect(install).to_be_enabled()
+        page.keyboard.press("Control+Shift+D")
+        expect(page.locator("#newest")).to_be_disabled()
+        expect(install).to_be_disabled()
+        switches.pop().fulfill(json=library)
+        expect(page.locator("#release option")).to_have_count(0)
+        expect(check).to_be_disabled()
+        expect(install).to_be_disabled()
+        reveal_bundle()
+        expect(install).to_be_disabled()
         browser.close()
 
 
@@ -452,4 +503,5 @@ if __name__ == "__main__":
     test_offline_start_explains_how_to_get_the_newest_release()
     test_outdated_bundled_dashboard_is_not_offered()
     test_developer_mode_shortcut()
+    test_removing_last_option_clears_vehicle_approval()
     test_fixed_installer_layout()

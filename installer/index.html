@@ -458,9 +458,10 @@ function controls() {
   $('settings').disabled = busy;
   $('download').disabled = !!preparing || !online.some(r=>r.ID===selected);
   $('download').textContent = file && !file.Local ? 'Download again' : 'Download for offline use';
-  const lookingUp = preparing==='newest' || preparing==='releases';
-  $('check').disabled = !libraryLoaded || busy || lookingUp || release.selectedIndex<0 || (!!selected && !file);
-  $('install').disabled = busy || lookingUp || !checked;
+  const changingReleases = preparing==='newest' || preparing==='releases' || preparing==='developer';
+  const unavailable = !libraryLoaded || busy || changingReleases || release.selectedIndex<0 || (!!selected && !file);
+  $('check').disabled = unavailable;
+  $('install').disabled = unavailable || !checked;
   for(const id of ['newest','refresh','update','addLocal']) $(id).disabled = !!preparing;
   release.disabled = busy || !libraryLoaded;
   $('connection').inert = busy;
@@ -522,12 +523,15 @@ async function prepare(action, extra={}, auto=false) {
     release.value=action==='offline' ? (data.PreferredID || '') : newestID || (action==='local' && data.AddedID) || selected;
     if(release.selectedIndex<0) release.value=data.PreferredID||'';
     if(release.selectedIndex<0) release.selectedIndex=0;
-    if(libraryLoaded && (release.value!==selected || saved.get(selected)?.Digest!==previousDigest ||
+    // The bundled dashboard and an empty list both have an empty value.
+    if(libraryLoaded && (release.selectedIndex<0 || release.value!==selected || saved.get(selected)?.Digest!==previousDigest ||
        data.ChartDigest!==chartDigest)) clearCheck(changedInputs);
     chartDigest=data.ChartDigest;
     $('chart').textContent=data.Chart;
     if(data.ChartError || data.ChartResult)chartFeedback(data.ChartError||data.ChartResult,!!data.ChartError);
-    const status=auto && data.NoConnection ? noInternet() : data.Message==='Release saved for offline use.'?'':data.Message||'';
+    let status=data.Message==='Release saved for offline use.'?'':data.Message||'';
+    // Only replace the connection error. Later lines explain how to repair the cache.
+    if(auto && data.NoConnection) status=[noInternet(), ...status.split('\n').slice(1)].join(' ');
     displayStatus('downloadStatus',status,action==='local'&&!data.AddedID?'fail':'');
   } catch(e) {
     if(action==='chart')chartFeedback(e.message,true);
@@ -705,7 +709,7 @@ async function run(request, version=checkVersion) {
     $('restart').hidden=r.State!=='installed';
     showReport(r);
     if (installing && r.State !== 'installed') {
-      showInstallError('Installation failed', r.Message, lastStep);
+      showInstallError(r.State==='unconfirmed' ? 'Installation unconfirmed' : 'Installation failed', r.Message, lastStep);
       return;
     }
     const success=r.State==='checked'||r.State==='installed';
@@ -732,7 +736,7 @@ $('check').onclick=()=>{
        Version:$('version').value,DisplayResolution:$('resolution').value,CheckOnly:true});
 };
 $('install').onclick=()=>{
-  if(!checked || busy)return;
+  if(!checked || busy || release.selectedIndex<0)return;
   const request={...checked,CheckOnly:false};
   busy=true;controls();
   const local=saved.get(release.value)?.Local?' This is a local build, not a published release.':'';

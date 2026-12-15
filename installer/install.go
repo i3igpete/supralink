@@ -545,6 +545,8 @@ func (app plugin) payloadFiles(source fs.FS, screen panel, gateway string) (map[
 	return filesData, nil
 }
 
+var errInstallUnconfirmed = errors.New("The dashboard may already be installed. Check the head unit before retrying.")
+
 type blockedInstall struct {
 	report     string
 	canRecover bool
@@ -671,6 +673,11 @@ func installWithProgress(r remoteRunner, source fs.FS, gateway string, screen pa
 	// so SSH only has to execute a short, fixed command.
 	progress(75, "Backing up and publishing the dashboard")
 	if _, err := r.run("/bin/sh -s", menuTransactionScript(tx, entries), 1024); err != nil {
+		// A disconnect can lose the reply after the transaction committed.
+		var exit *ssh.ExitError
+		if !errors.As(err, &exit) || exit.Signal() != "" {
+			return tx, fmt.Errorf("%w Publication result unavailable: %w", errInstallUnconfirmed, err)
+		}
 		return tx, fmt.Errorf("publication was interrupted: %w", err)
 	}
 	verified := 0
@@ -678,7 +685,7 @@ func installWithProgress(r remoteRunner, source fs.FS, gateway string, screen pa
 	for path, expected := range verifyFiles {
 		actual, err := r.run("cat "+path, nil, len(expected)+1)
 		if err != nil {
-			return tx, fmt.Errorf("could not read back published file %s: %w", path, err)
+			return tx, fmt.Errorf("%w Could not read back published file %s: %w", errInstallUnconfirmed, path, err)
 		}
 		if !bytes.Equal(actual, expected) {
 			return tx, fmt.Errorf("published file differs from staged data: %s", path)
