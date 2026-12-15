@@ -94,8 +94,8 @@ If the installer reports **Installation failed**, choose **Copy error** to save 
 ### 5. Restart iDrive
 
 1. Hold the volume knob until the screen goes dark, about 30 to 45 seconds, then release it.
-2. If the screen stays dark, press the volume knob once.
-3. Wait for the Supra startup animation and the iDrive menu.
+2. Press the volume knob once, then wait for the animated Supra logo.
+3. When the iDrive menu returns, open **My Vehicle → SupraLink**.
 
 Then [check that it works](#check-that-it-works).
 

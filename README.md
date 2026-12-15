@@ -109,7 +109,7 @@ Use the same installer for updates. A copy installed through NBTApps must be man
 1. At home, download [SupraLink-v0.1.0-beta.8-Setup-Windows.exe](https://github.com/kchan438/supralink/releases/download/v0.1.0-beta.8/SupraLink-v0.1.0-beta.8-Setup-Windows.exe), run it, open **SupraLink Installer** and choose **Download for offline use**.
 2. At the car, park, wake iDrive, connect the ENET cable and enable temporary SSH.
 3. Choose **Check compatibility**, then **Install SupraLink**. Write down the backup path it shows.
-4. Restart iDrive: hold the volume knob until the screen goes dark, about 30 to 45 seconds, then release it.
+4. Hold the volume knob until the screen goes dark, about 30 to 45 seconds, then release it. Press the volume knob once, then wait for the animated Supra logo.
 5. Open **My Vehicle → SupraLink**.
 
 **With NBTApps**, once SupraLink is listed: pair your phone with the head unit, install SupraLink from the community packages and wait for iDrive to restart.
