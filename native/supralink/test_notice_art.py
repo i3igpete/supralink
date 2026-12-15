@@ -74,11 +74,9 @@ class NoticeArtTest(unittest.TestCase):
         self.assertTrue('href="https://github.com/kchan438/supralink"' in installer)
 
     def test_the_notice_names_how_often_it_appears(self):
-        # The text tells owners what free_notice.h does, so neither surprises them.
-        shows = int(re.search(r"SHOWS=(\d+)", (HERE / "free_notice.h").read_text(encoding="utf-8")).group(1))
-        words = {1: "the first time", 2: "the first two times", 3: "the first three times"}
+        # The native lifecycle test independently verifies the three openings.
         notice = " ".join(art.text(line) for line in art.LINES)
-        self.assertIn(f"appears {words[shows]} you start the car and open SupraLink", notice)
+        self.assertIn("appears the first three times you start the car and open SupraLink", notice)
 
     def test_qr_code_opens_the_github_page(self):
         self.assertEqual(art.QR_URL, "https://github.com/kchan438/supralink")

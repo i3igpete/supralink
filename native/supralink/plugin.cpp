@@ -924,19 +924,11 @@ public:
             }
             return true;
         }
-        if(A==17) {
-            // The Head unit stats tab, while Options shows it.
-            if(!hustats::shown()) return true;
-            if(topics.notice.dismiss(now)) queuePageFrame();
-            footerFocus.takeFocus();
-            select(hustats::STATS_PAGE);
-            focusPage();
-            return true;
-        }
         if(A>=8) {
+            if(A==17 && !hustats::shown()) return true;
             // The former Coolant action (50) opens the combined Oil & Cooling page.
-            const unsigned page=A==8?OVERVIEW_PAGE:A<=10?OIL_PAGE:A==11?INTAKE_PAGE:
-                                A==12?IGNITION_PAGE:G_METER_PAGE;
+            const int page=A==17?int(hustats::STATS_PAGE):A==8?OVERVIEW_PAGE:A<=10?OIL_PAGE:
+                           A==11?INTAKE_PAGE:A==12?IGNITION_PAGE:G_METER_PAGE;
             if(topics.notice.dismiss(now)) queuePageFrame();
             footerFocus.takeFocus();
             select(page);
