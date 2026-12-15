@@ -214,6 +214,81 @@ func TestOnlyTheNewestReleaseInstalls(t *testing.T) {
 	}
 }
 
+func TestNewestLookupSurvivesCacheWriteFailure(t *testing.T) {
+	const a, b = "v0.1.0-beta.7", "v0.1.0-beta.8"
+	f, store := newReleaseFixture(t, a, b)
+	ctx := context.Background()
+	f.publish(a)
+	if err := store.refreshReleases(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if err := store.download(ctx, "1"); err != nil {
+		t.Fatal(err)
+	}
+	// A directory at the metadata path blocks replacement even as an administrator.
+	path := filepath.Join(store.root, newestFile)
+	if err := os.Remove(path); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Mkdir(path, 0700); err != nil {
+		t.Fatal(err)
+	}
+	f.publish(b, a)
+	if err := store.refreshReleases(ctx); err == nil || !strings.Contains(err.Error(), "could not save") {
+		t.Fatal("expected a persistence warning", err)
+	}
+	if v := store.view(""); v.Newest != b || len(v.Saved) != 0 || !slices.Equal(releaseIDs(v.Releases), []string{"2"}) {
+		t.Errorf("stale selection after failed write: %+v", v)
+	}
+	if _, err := store.build("1"); err == nil {
+		t.Error("older dashboard still installs")
+	}
+	f.publish()
+	if err := store.refreshReleases(ctx); err == nil {
+		t.Fatal("expected a persistence warning for an empty list")
+	}
+	if _, err := store.build("1"); err == nil {
+		t.Error("withdrawn dashboard still installs")
+	}
+	if err := os.Remove(path); err != nil {
+		t.Fatal(err)
+	}
+	f.publish(a)
+	if err := store.refreshReleases(ctx); err != nil {
+		t.Fatal(err)
+	}
+	for _, s := range []*offlineStore{store, {root: store.root}} {
+		if _, err := s.build("1"); err != nil {
+			t.Error("lookup did not recover", err)
+		}
+	}
+}
+
+func TestLegacyCacheWithUnnumberedTagsSelectsOneAsset(t *testing.T) {
+	const a, b = "2026nightly", "2026preview"
+	f, store := newReleaseFixture(t, a, b)
+	f.publish(b, a)
+	ctx := context.Background()
+	if err := store.refreshReleases(ctx); err != nil {
+		t.Fatal(err)
+	}
+	for _, id := range []string{"1", "2"} {
+		if err := store.download(ctx, id); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := os.Remove(filepath.Join(store.root, newestFile)); err != nil {
+		t.Fatal(err)
+	}
+	offline := &offlineStore{root: store.root}
+	if v := offline.view(""); v.Newest != b || !slices.Equal(releaseIDs(v.Saved), []string{"2"}) {
+		t.Errorf("ambiguous legacy cache: %+v", v)
+	}
+	if _, err := offline.build("1"); err == nil {
+		t.Error("older asset still installs")
+	}
+}
+
 func TestInterruptedLegacyDownloadDoesNotHideCompletedRelease(t *testing.T) {
 	const a, b = "v0.1.0-beta.7", "v0.1.0-beta.8"
 	f, store := newReleaseFixture(t, a, b)

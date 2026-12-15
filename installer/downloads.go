@@ -73,7 +73,8 @@ type offlineStore struct {
 	folder    string // The user's Downloads folder for release ZIPs; empty keeps them in the cache
 	client    *http.Client
 	releases  []releaseOption
-	newest    string // ID of the newest release (newest.go)
+	newest    string      // ID of the newest release (newest.go)
+	unsaved   *releaseRef // Last lookup if newestFile could not be written. Protected by lookup.
 }
 type savedRelease struct {
 	releaseOption
@@ -179,14 +180,17 @@ func (s *offlineStore) refreshReleases(ctx context.Context) error {
 	if i := newestOption(options); i >= 0 {
 		newest = options[i]
 	}
-	if err := s.rememberNewest(newest); err != nil {
-		return fmt.Errorf("could not save the newest release for use at the car: %w", err)
-	}
 	// Keep GitHub's release order within the stable and prerelease groups.
 	sort.SliceStable(options, func(i, j int) bool { return !options[i].Beta && options[j].Beta })
 	s.cache.Lock()
 	s.releases, s.newest = options, newest.ID
 	s.cache.Unlock()
+	if err := s.rememberNewest(newest); err != nil {
+		// A failed write must not make a superseded or withdrawn asset eligible.
+		s.unsaved = &releaseRef{ID: newest.ID, Tag: newest.Tag, Empty: newest.ID == ""}
+		return fmt.Errorf("could not save the newest release for use at the car: %w", err)
+	}
+	s.unsaved = nil
 	return nil
 }
 
@@ -293,6 +297,8 @@ func (s *offlineStore) saved(id string) (preparedRelease, string, error) {
 
 func (s *offlineStore) view(message string) offlineView {
 	_, chart, chartDigest := s.registry()
+	s.lookup.RLock()
+	defer s.lookup.RUnlock()
 	newest := s.latestKnown()
 	s.cache.Lock()
 	defer s.cache.Unlock()

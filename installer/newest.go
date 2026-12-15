@@ -9,11 +9,9 @@ import (
 	"sync/atomic"
 )
 
-// The installer installs only the newest release, a local build, or the
-// dashboard it bundles when that is not older than the newest release. Older
-// releases stay saved but are neither listed nor installable, so a release that
-// lacks later fixes or the notice that SupraLink is free cannot be put back on
-// a head unit with this installer.
+// By default the installer offers the newest release and the bundled dashboard
+// when it is at least as new. Older saved releases and local builds are
+// available only in developer mode.
 
 // The newest release from the last GitHub lookup, kept for use at the car.
 const newestFile = "newest-release.json"
@@ -33,7 +31,7 @@ type releaseRef struct {
 }
 
 func (r releaseRef) allows(asset releaseOption) bool {
-	return developerMode() || !r.Empty && (r.ID == "" || r.ID == asset.ID && r.Tag == asset.Tag)
+	return developerMode() || !r.Empty && r.ID != "" && r.ID == asset.ID && r.Tag == asset.Tag
 }
 
 type releaseVersion struct {
@@ -167,9 +165,12 @@ func (s *offlineStore) rememberNewest(r releaseOption) error {
 // release is withdrawn. Caches from installers without this file fall back to
 // the highest saved release number. An empty result means the installer knows
 // of no release, such as a first start without internet.
-// It reads only files that are replaced atomically and takes no lock, so the
-// bundled dashboard never waits for a cache repair.
+// Callers hold lookup for reading. No cache lock is needed, so the bundled
+// dashboard never waits for a cache repair.
 func (s *offlineStore) latestKnown() releaseRef {
+	if s.unsaved != nil {
+		return *s.unsaved
+	}
 	var remembered releaseRef
 	if data, err := readLocalFile(filepath.Join(s.root, newestFile), 4096); err == nil && json.Unmarshal(data, &remembered) == nil {
 		if remembered.Empty || validAssetID(remembered.ID) && remembered.Tag != "" {
@@ -177,6 +178,7 @@ func (s *offlineStore) latestKnown() releaseRef {
 		}
 	}
 	var newest releaseRef
+	var bestID int64
 	parent := filepath.Join(s.root, "releases")
 	dirs, _ := os.ReadDir(parent)
 	for _, entry := range dirs {
@@ -191,9 +193,17 @@ func (s *offlineStore) latestKnown() releaseRef {
 		}
 		var meta preparedRelease
 		data, err := readLocalFile(filepath.Join(parent, entry.Name(), "release.json"), 64<<10)
-		if err == nil && json.Unmarshal(data, &meta) == nil && meta.Release.ID == id && !meta.Release.Local &&
-			sha256Text.MatchString(meta.Release.Digest) && newerTag(meta.Release.Tag, newest.Tag) {
-			newest = releaseRef{ID: id, Tag: meta.Release.Tag}
+		if err != nil || json.Unmarshal(data, &meta) != nil || meta.Release.ID != id || meta.Release.Local ||
+			!sha256Text.MatchString(meta.Release.Digest) || meta.Release.Tag == "" {
+			continue
+		}
+		// Legacy caches have no publication order. Break ties, including
+		// unnumbered tags, by numeric asset ID so only one asset is eligible.
+		assetID, _ := strconv.ParseInt(id, 10, 64)
+		tag := meta.Release.Tag
+		if newerTag(tag, newest.Tag) || (assetID > bestID && !newerTag(newest.Tag, tag)) {
+			newest = releaseRef{ID: id, Tag: tag}
+			bestID = assetID
 		}
 	}
 	return newest
