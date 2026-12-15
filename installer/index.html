@@ -5,7 +5,7 @@
 :root{
   color-scheme:dark;
   --bg:#191a1c;--panel:#292a2d;--field:#36373b;--line:#494a4e;
-  --inset:#202124;--border:#65666a;--accent:#ffda32;--ink:#1c1b14;
+  --inset:#202124;--border:#65666a;--accent:#ffb52e;--ink:#1c1b14;
   --text:#fafafa;--muted:#c7c7ca;--green:#76e2ad;
   --pad:clamp(12px,2.8vh,24px);
   font:clamp(12px,min(1.48vw,2.25vh),16px)/1.42 "Segoe UI Variable Text","Segoe UI",sans-serif;
@@ -36,8 +36,8 @@ header a{font-size:.92rem;font-weight:600;color:var(--muted)}
 button,select,input{font:inherit;color:inherit;background:var(--field);border:1px solid var(--border);border-radius:7px;padding:0 .8rem;height:2.8rem}
 button{cursor:pointer;font-weight:600;font-size:.92rem;white-space:nowrap;color:var(--accent);border-color:var(--accent);background:transparent}
 button:where(.primary,#check,#update){background:var(--accent);color:var(--ink);border-color:transparent}
-button:hover:not(:disabled):not(.link){background:#ffe778;color:var(--ink);border-color:transparent}
-button:active:not(:disabled):not(.link){background:#f2c400}
+button:hover:not(:disabled):not(.link){background:#ffcc68;color:var(--ink);border-color:transparent}
+button:active:not(:disabled):not(.link){background:#f39b12}
 button:disabled{color:#b7b7bb;background:var(--field);border-color:var(--line);cursor:default}
 #cancel,#switcher button[aria-pressed="false"]{color:var(--muted);border-color:var(--border)}
 #cancel:hover,#switcher button[aria-pressed="false"]:hover{color:var(--text);background:var(--field)}
