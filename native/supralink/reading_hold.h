@@ -125,6 +125,14 @@ class ReadingHold {
             if(learnPeriod && (chain & bit) && page<=LAST_PAGE) learn(channels[i],s.time-at[ch]);
             chain|=bit;
             setDeadlines(channels[i],s.time);
+            // A group can follow a single angle by just one exchange.
+            // Allow its next scheduled reply before marking the group stale.
+            // Failed reads still clear freshness above. Hard expiry is unchanged.
+            if(source && page==IGNITION_PAGE && ch>=CYL1 && ch<=CYL6 &&
+               s.ignition.time && s.ignition.hold) {
+                const uint64_t due=s.ignition.time+s.ignition.hold/2;
+                if(freshUntil[ch]<due) freshUntil[ch]=due;
+            }
             at[ch]=s.time;
             value[ch]=s.value[ch];
         }

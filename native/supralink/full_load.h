@@ -20,6 +20,9 @@ public:
         else if(now-since>=HOLD_MS) { full=false; lifting=false; }
         return full;
     }
+    bool fastSweeps(bool statsVisible,bool trackingIgnition) const {
+        return full && !(statsVisible && trackingIgnition);
+    }
     bool active() const { return full; }
 };
 #endif

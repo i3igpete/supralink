@@ -1,7 +1,9 @@
 """Report foreground MOST response gaps using the production collector with a virtual clock."""
 import argparse
 import statistics
+import struct
 import subprocess
+import sys
 import tempfile
 from pathlib import Path
 
@@ -84,6 +86,68 @@ def measure(executable, page, cost, mode):
               f"{statistics.median(warm):g},{max(warm)},{1000/statistics.mean(warm):.3f}")
 
 
+def ignition_budget(executable):
+    """A persistent outlier must not bypass the full-load link budget."""
+    rows = subprocess.check_output([executable, "3", "60", "outlier"], text=True)
+    cylinders = 63 << 25
+    groups, singles = [], []
+    for row in rows.splitlines():
+        if row.startswith(("D ", "W ")):
+            continue
+        t, updated, valid = map(int, row.split())
+        fresh = updated & cylinders
+        if fresh == cylinders:
+            assert valid & cylinders == cylinders
+            groups.append(t)
+        elif fresh:
+            assert fresh == 1 << (25 + len(singles) % 6), ("cylinder order", t, fresh)
+            singles.append(t)
+    assert len(singles) >= 12 and len(groups) >= 3, ("missing ignition stream", len(singles), len(groups))
+    assert groups[0] > singles[11], ("group before two individual sweeps", groups[0])
+    # Count actual 60 ms exchanges across complete cycles, excluding startup.
+    elapsed = groups[-1] - groups[0]
+    occupied = 60 * (len(groups) - 1)
+    assert 5 * occupied <= elapsed, ("full-load group share", f"{occupied / elapsed:.1%}", groups[:8])
+    assert all(b - a == 300 for a, b in zip(groups, groups[1:])), groups[:8]
+    print(f"PASS: 60 ms full-load outlier, groups every 300 ms, {occupied / elapsed:.1%} link time", file=sys.stderr)
+
+
+def ignition_exits(executable):
+    """Switch during a six-angle request. No further cylinder traffic is allowed."""
+    from test_replay import FRAME, EXCHANGE, EXCHANGE_OFFSET, IGNITION, IGNITION_OFFSET
+    for destination in (0, 1, 2, 4):
+        frames = subprocess.check_output([executable, "3", "60", "outlier", str(destination), "1240"])
+        confirmed = switched = False
+        for offset in range(0, len(frames), FRAME.size):
+            page, = struct.unpack_from("<I", frames, offset + 20)
+            updated, *_ = EXCHANGE.unpack_from(frames, offset + EXCHANGE_OFFSET)
+            sweep, comparable, *_ = IGNITION.unpack_from(frames, offset + IGNITION_OFFSET)
+            if page == 3:
+                assert not switched
+                if sweep and comparable == 63:
+                    confirmed = True
+            else:
+                assert page == destination and confirmed
+                assert not sweep and not updated & (63 << 25)
+                switched = True
+        assert switched
+
+
+def ignition_revisit(executable):
+    """A two-second timeout still costs eight seconds of other work on return."""
+    from test_replay import FRAME, EXCHANGE, EXCHANGE_OFFSET
+    # A repeated page selection represents leaving and returning before acknowledgement.
+    frames = subprocess.check_output([executable, "3", "60", "revisit", "3", "3300"])
+    groups = []
+    for offset in range(0, len(frames), FRAME.size):
+        updated, _, visit = EXCHANGE.unpack_from(frames, offset + EXCHANGE_OFFSET)
+        if updated == 63 << 25:
+            groups.append((FRAME.unpack_from(frames, offset)[0], visit))
+    assert len(groups) >= 2 and groups[1][1] > groups[0][1], groups[:2]
+    # First group at 960 ms, second starts at 1200 and times out at 3200.
+    assert 10300 <= groups[1][0] - groups[0][0] < 10360, groups[:2]
+
+
 def changing_latency(executable):
     """The same Oil visit must keep its groups and cooling targets through a slowdown."""
     rows = subprocess.check_output([executable, "1", "10", "variable"], text=True)
@@ -121,6 +185,9 @@ if __name__ == "__main__":
                        check=True)
         if mode == "group" and args.reply_ms == 10:
             changing_latency(executable)
+            ignition_budget(executable)
+            ignition_exits(executable)
+            ignition_revisit(executable)
         print("Mode,Page,DID,Target ms,First reply ms,Median gap ms,Worst gap ms,Mean Hz")
         for page in range(len(PAGES)):
             measure(executable, page, args.reply_ms, mode)

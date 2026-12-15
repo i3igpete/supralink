@@ -360,10 +360,11 @@ class SupraLink: public bmw::PluginApp {
             primary.valid=0;
         }
     }
-    // Tell the collector when the driver is at full load, so a hidden
-    // cylinder sweep runs more often while knock control is most active.
+    // Stats keeps the previous collector page. If that was Ignition,
+    // retain warning checks at the normal rate and track the pedal for return.
     void sendLoad(uint64_t now) {
-        const bool full=load.update(pedals.percent(0),now);
+        load.update(pedals.percent(0),now);
+        const bool full=load.fastSweeps(topics.page==hustats::STATS_PAGE,sentPage==IGNITION_PAGE);
         if(control[1]<0 || full==sentFullLoad) return;
         const unsigned char byte=full?CONTROL_FULL_LOAD:CONTROL_PART_LOAD;
         if(write(control[1],&byte,1)==1) sentFullLoad=full;

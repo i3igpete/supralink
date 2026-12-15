@@ -204,7 +204,29 @@ static void checkBarPeaks() {
     assert(!watch.has(drive::RPM_MAX) && !watch.has(drive::FAN_REQUEST_MAX) && !watch.has(drive::PUMP_MAX));
 }
 
+static void checkStatsIgnitionAlert() {
+    drive::Watch watch;
+    ignition_sweep history={};
+    snapshot s={};
+    s.page=IGNITION_PAGE;
+    s.updated=63ull<<CYL1;
+    for(unsigned i=0;i<6;++i) put(&s,CYL1+i,i==2?1:10);
+    // Stats keeps the Ignition subscription but does not acknowledge its alerts.
+    for(unsigned t=1000;t<=2000;t+=1000) {
+        s.time=t;
+        for(unsigned i=0;i<6;++i) record_cylinder(&history,&s,CYL1+i,t);
+        s.ignition.hold=2000;
+        watch.observe(s);
+        assert(watch.redAlert(t)==(t==2000));
+    }
+    assert(watch.hasRetard(2) && watch.retard(2)==-9);
+    assert(watch.redAlert(6000));
+    watch.seen(IGNITION_PAGE,6000);
+    assert(!watch.redAlert(6000));
+}
+
 int main() {
+    checkStatsIgnitionAlert();
     checkTemperaturePeaks();
     drive::Watch flow;
     assert(!flow.has(drive::FUEL_FLOW_MAX));

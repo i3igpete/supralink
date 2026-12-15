@@ -16,7 +16,8 @@
 enum { START_MS=100000, RUN_MS=3600000 };
 static uint64_t clock_ms=START_MS;
 static unsigned reply_ms, switch_ms, next_page;
-static int stream_frames, selected, singles, variable;
+static int stream_frames, selected, singles, variable, outlier, revisit;
+static unsigned groups;
 volatile sig_atomic_t diag_running=1;
 
 uint64_t bd_mono_ms(void) { return clock_ms; }
@@ -52,10 +53,16 @@ int diag_link_on_most(const struct diag_link *link) { return link->on_most; }
 int diag_link_request(struct diag_link *link,unsigned ecu,const unsigned char *req,unsigned size,
                       const unsigned char *prefix,unsigned prefix_size,unsigned char *reply,
                       unsigned capacity,unsigned timeout,unsigned *negative) {
-    (void)link; (void)timeout; *negative=0;
+    (void)timeout; *negative=0;
+    link->request_timed_out=0;
     assert(ecu==0x12 && size>=3 && size%2 && req[0]==0x22);
     assert(prefix_size==(size==3 ? 3u : 1u) && prefix[0]==0x62);
     if(size>3) assert(!singles);
+    if(revisit && size==13 && ++groups==2) {
+        clock_ms+=2000;
+        link->request_timed_out=1;
+        return -3;
+    }
     reply[0]=0x62;
     unsigned pos=1;
     for(unsigned k=1;k<size;k+=2) {
@@ -67,6 +74,7 @@ int diag_link_request(struct diag_link *link,unsigned ecu,const unsigned char *r
         memcpy(reply+pos,req+k,2);
         pos+=2;
         memset(reply+pos,0,r->bytes);
+        if(outlier && size>3 && r->channel==CYL3) reply[pos+1]=100;
         if(r->channel==AFR) reply[pos]=0x10;
         if(r->channel==COOLANT) reply[pos]=0x0e;
         if(r->channel==PRE_THROTTLE) reply[pos]=0x30;
@@ -96,7 +104,9 @@ int main(int argc,char **argv) {
     if(argc!=4 && argc!=6) return 2;
     singles=!strcmp(argv[3],"single");
     variable=!strcmp(argv[3],"variable");
-    if(!singles && !variable && strcmp(argv[3],"group")) return 2;
+    outlier=!strcmp(argv[3],"outlier");
+    revisit=!strcmp(argv[3],"revisit");
+    if(!singles && !variable && !outlier && !revisit && strcmp(argv[3],"group")) return 2;
     if(argc==6) {
         stream_frames=1;
         next_page=(unsigned)atoi(argv[4]);
@@ -104,6 +114,7 @@ int main(int argc,char **argv) {
     }
     struct page_subscription page={0};
     page.page=(unsigned)atoi(argv[1]);
+    page.full_load=outlier || revisit;
     reply_ms=(unsigned)atoi(argv[2]);
     if(page.page>LAST_PAGE || !reply_ms) return 2;
     /* Write the visible channel definitions for the same code revision. */
