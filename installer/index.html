@@ -48,7 +48,7 @@ select,input{width:100%;min-width:0}
 select{cursor:pointer}
 #release{height:3rem;font-weight:600}
 .minor,small,.hint,label,.status,ol,table,.hash-result,.chart-result{font-size:max(12px,.9rem)}
-.minor,small,.hint,label,ol,thead,.chart-result{color:var(--muted)}
+.minor,small,.hint,label,ol,.chart-result{color:var(--muted)}
 .picker,.readings{display:flex;flex-direction:column;gap:clamp(7px,1.65vh,16px);padding-top:.38rem}
 .release-actions,.vehicle-actions{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:.6rem}
 #newest{grid-column:1;grid-row:1}
@@ -57,9 +57,12 @@ select{cursor:pointer}
 #addLocal{grid-column:2;grid-row:2}
 #developerHint{color:#ffd28d}
 .hint{max-width:49ch}
-table{border-collapse:collapse;width:100%;text-align:left;table-layout:fixed}
-th,td{padding:.56rem 0;border-bottom:1px solid var(--line);overflow-wrap:anywhere}
+table{border-spacing:0;width:100%;text-align:left;table-layout:fixed}
+th,td{padding:.56rem .6rem;border-bottom:1px solid var(--line);overflow-wrap:anywhere}
 th{font-weight:600}
+thead th{background:var(--field);color:var(--accent);font-size:max(11px,.78rem);font-weight:700;letter-spacing:.055em;text-transform:uppercase}
+thead th:first-child{border-radius:6px 0 0 0}
+thead th:last-child{border-radius:0 6px 0 0}
 th:first-child{width:26%}
 th:last-child{width:37%}
 td:last-child{font-variant-numeric:tabular-nums}
@@ -154,7 +157,7 @@ li::marker{color:var(--accent);font-weight:600}
   .prep{gap:.4rem;padding:.7rem}
   .picker,.readings{gap:.4rem}
   .hint{font-size:12px}
-  th,td{padding:.3rem 0}
+  th,td{padding-block:.3rem}
 }
 @media(max-height:455px),(max-width:699px) and (max-height:490px){
   :root{--pad:8px;font-size:12px}
@@ -234,13 +237,12 @@ li::marker{color:var(--accent);font-weight:600}
   <div class="readings">
     <p class="hint">Park the Supra, wake iDrive and connect this PC to the car using wired ENET. Check compatibility before installing.</p>
     <table aria-label="Dashboard target and vehicle readings">
-      <thead><tr><th>Head unit</th><th>Target</th><th>Your Supra</th></tr></thead>
+      <thead><tr><th scope="col">Head unit</th><th scope="col">Target</th><th scope="col">Your Supra</th></tr></thead>
       <tbody>
         <tr><th scope="row">Firmware</th><td>iDrive 6</td><td id="firmware">Awaiting check</td></tr>
         <tr><th scope="row">Display</th><td>1280 × 480</td><td id="display">Awaiting check</td></tr>
       </tbody>
     </table>
-    <p class="hint">Tested on NBTevo_T24081I.</p>
   </div>
   <div class="feedback">
     <div class="line">
