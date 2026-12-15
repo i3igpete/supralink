@@ -60,7 +60,7 @@ QR_CAPTION = 280
 OK_BUTTON = (938, 318, 1122, 366)
 # Each line is (baseline, face, size, segments); a segment is (text, colour).
 LINES = (
-    (56, "bold", 32, (("Disclaimer: SupraLink is free for the Supra community.", AMBER),)),
+    (56, "bold", 32, (("User Notice: SupraLink is free for the Supra community.", AMBER),)),
     (100, "regular", 21, (("This app is absolutely free to install and use. Get it from ", WHITE),
                           ("github.com/kchan438/supralink", BLUE), (".", WHITE))),
     (130, "regular", 22, (("To install it, you only need a laptop and an ENET cable (OBD to Ethernet).", WHITE),)),
@@ -71,7 +71,7 @@ LINES = (
     (300, "regular", 22, (("Get SupraLink and its updates only from GitHub.", INK),)),
     (330, "regular", 22, (("Copies from anywhere else may have been changed.", INK),)),
     # free_notice.h shows it in SHOWS head unit starts, at the first opening in each.
-    (360, "regular", 22, (("This disclaimer appears only the first 3 power cycles when you open SupraLink.", INK),)),
+    (360, "regular", 22, (("This user notice appears only the first 3 power cycles when you open SupraLink.", INK),)),
 )
 FACES = {"bold": "segoeuib.ttf", "regular": "segoeui.ttf"}
 

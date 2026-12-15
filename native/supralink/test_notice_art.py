@@ -73,10 +73,18 @@ class NoticeArtTest(unittest.TestCase):
         self.assertIn("github.com/kchan438/supralink", notice)
         self.assertTrue('href="https://github.com/kchan438/supralink"' in installer)
 
+    def test_user_notice_heading_fits_one_line(self):
+        self.assertEqual(art.text(art.LINES[0]), "User Notice: SupraLink is free for the Supra community.")
+        # The rightmost heading pixels must clear the QR tile by at least 24 px.
+        pixels = self.page.load()
+        rightmost = max(x for y in range(art.CARD[1] + 4, 76)
+                        for x in range(art.LEFT, art.QR_TILE[0]) if pixels[x, y] == art.AMBER)
+        self.assertGreaterEqual(art.QR_TILE[0] - rightmost - 1, 24)
+
     def test_the_notice_names_how_often_it_appears(self):
         # The native lifecycle test independently verifies the three openings.
         notice = " ".join(art.text(line) for line in art.LINES)
-        self.assertIn("This disclaimer appears only the first 3 power cycles when you open SupraLink.", notice)
+        self.assertIn("This user notice appears only the first 3 power cycles when you open SupraLink.", notice)
 
     def test_qr_code_opens_the_github_page(self):
         self.assertEqual(art.QR_URL, "https://github.com/kchan438/supralink")
