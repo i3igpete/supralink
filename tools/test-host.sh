@@ -22,6 +22,8 @@ python3 -B supralink/test_stats_art.py
 python3 -B supralink/test_stats_menu.py
 python3 -B supralink/test_stats_footer.py
 flags=(-O2 -std=c99 -Wall -Wextra -Werror)
+cc "${flags[@]}" -pthread -DMOST_HOST -Isrc -Itests tests/test_dsi_stop.c tests/fake_dsi.c src/most/dsi_bind.c src/most/dsi_client.c -o "$out/test-dsi-stop"
+"$out/test-dsi-stop"
 cc "${flags[@]}" -pthread -DMOST_HOST -Isrc -Itests supralink/collector.c supralink/factory_tire_worker.c src/gauge_core.c src/diag_link.c src/most/*.c tests/fake_most_env.c tests/fake_dsi.c tests/fake_dme.c -lm -o "$out/host-worker"
 cc "${flags[@]}" supralink/test_factory_tires.c -o "$out/test-factory-tires"
 "$out/test-factory-tires"
