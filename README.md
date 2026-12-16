@@ -106,9 +106,9 @@ Use the same installer for updates. A copy installed through NBTApps must be man
 
 **Update the Windows installer before installing a dashboard with swipe navigation.** Older installers omit the gesture widget. Use the matching setup EXE or [portable installer](docs/INSTALL.md#1-prepare-at-home). The app requires Microsoft Edge WebView2 Evergreen.
 
-1. At home, download [SupraLink-v0.1.0-beta.8-Setup-Windows.exe](https://github.com/kchan438/supralink/releases/download/v0.1.0-beta.8/SupraLink-v0.1.0-beta.8-Setup-Windows.exe), run it, open **SupraLink Installer** and choose **Download for offline use**.
-2. At the car, park, wake iDrive, connect the ENET cable and enable temporary SSH.
-3. Choose **Check compatibility**, then **Install SupraLink**. Write down the backup path it shows.
+1. At home, download [SupraLink-v0.1.0-beta.8-Setup-Windows.exe](https://github.com/kchan438/supralink/releases/download/v0.1.0-beta.8/SupraLink-v0.1.0-beta.8-Setup-Windows.exe), run it, open **SupraLink Installer** and choose **Download for offline use**. Also download [Bavarian SSH Client for Windows](https://ssh.bavarian-aa.uk/).
+2. At the car, park, wake iDrive and connect the ENET cable. Open **Bavarian SSH Client**, choose **Enable SSH** and wait for confirmation. Temporary SSH ends when iDrive restarts.
+3. Back in **SupraLink Installer**, choose **Check compatibility**, then **Install SupraLink**. Write down the backup path it shows.
 4. Restart iDrive: hold the volume knob until the screen goes dark, about 30 to 45 seconds, then release it.
 5. Open **My Vehicle → SupraLink**.
 
@@ -172,7 +172,7 @@ Release notes for each version are on the [Releases](https://github.com/kchan438
 <summary><b>Does SupraLink replace BoostDeck?</b></summary>
 <br>
 
-No. Since v0.1.0-beta.7, SupraLink has its own folder and connector and installs beside BoostDeck. Releases up to v0.1.0-beta.6 used BoostDeck's folder. If you still have one of those, the Windows installer moves it into its backup and keeps your settings. Reinstall BoostDeck with the [iDriveDeck installer](https://github.com/inotbarnacle/iDriveDeck) if you want it back.
+No. Since v0.1.0-beta.7, SupraLink has its own folder and connector and installs beside BoostDeck. Releases up to v0.1.0-beta.6 used BoostDeck's folder. If you still have one of those, the Windows installer moves it into its backup and keeps your settings. Reinstall BoostDeck with the iDriveDeck installer if you want it back.
 </details>
 
 <details>
@@ -214,7 +214,7 @@ Yes. The Windows installer copies units, colors, peak markers, warning limits, t
 <summary><b>Does it work in my BMW?</b></summary>
 <br>
 
-SupraLink was laid out for the Supra and reads the Supra's engine computer. The installers accept other NBT Evo iDrive 6 head units with a 1280 × 480 display. Check model and firmware compatibility before installing. The [iDriveDeck](https://github.com/inotbarnacle/iDriveDeck) apps support more cars.
+SupraLink was laid out for the Supra and reads the Supra's engine computer. The installers accept other NBT Evo iDrive 6 head units with a 1280 × 480 display. Check model and firmware compatibility before installing. The iDriveDeck apps support more cars.
 </details>
 
 ## For developers
@@ -256,6 +256,6 @@ Please do not commit head unit firmware or files copied from a car. Tests use sy
 
 ## Credits and license
 
-SupraLink builds on ID6 Apps and [iDriveDeck](https://github.com/inotbarnacle/iDriveDeck). Some native components in this repository came from the [iDriveDeck v0.7.18 Windows release](https://github.com/inotbarnacle/iDriveDeck/releases/tag/installer-v0.7.18). [NBTApps](https://github.com/tom-pryor/nbtapps) supports wireless installation of signed packages. See the [project license](LICENSE), the [upstream licenses](licenses/) and the [Windows third-party notices](windows/Licenses/).
+SupraLink builds on ID6 Apps and iDriveDeck. Some native components in this repository came from the iDriveDeck v0.7.18 Windows release. [NBTApps](https://github.com/tom-pryor/nbtapps) supports wireless installation of signed packages. See the [project license](LICENSE), the [upstream licenses](licenses/) and the [Windows third-party notices](windows/Licenses/).
 
 SupraLink is an independent project. It is not affiliated with, endorsed by or supported by Toyota or BMW. Toyota, GR Supra, BMW and iDrive are trademarks of their owners and are named here only to say what SupraLink works with.
