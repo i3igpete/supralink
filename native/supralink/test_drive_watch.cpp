@@ -129,10 +129,44 @@ static void checkViewedRedRecovery() {
 static snapshot sweep(uint64_t t,uint64_t comparable,const double deviation[6],unsigned page=1) {
     snapshot s=snapshot();
     s.time=t; s.page=page; s.updated=63ull<<CYL1;
+    s.ignition_load=IGN_LOAD_PAIRED;
     for(unsigned i=0;i<6;++i) put(&s,CYL1+i,10+deviation[i]);
     s.ignition.time=t; s.ignition.median=10; s.ignition.comparable=comparable;
     for(unsigned i=0;i<6;++i) s.ignition.deviation[i]=deviation[i];
     return s;
+}
+
+static void checkLoadFilter() {
+    const double low[6]={0,-7,0,0,0,0};
+    drive::Watch w;
+    // RPM is half a revolution/minute per count, filling is 0.75% per count.
+    assert(!ignition_loaded(1600,17) && !ignition_loaded(5000,100));
+    assert(!ignition_loaded(5999,100) && ignition_loaded(6000,80));
+    assert(ignition_loaded(14000,80) && !ignition_loaded(14001,100));
+    assert(!ignition_loaded(6000,79) && !ignition_loaded(10000,0));
+    assert(!ignition_loaded(65535,80) && !ignition_loaded(10000,255));
+
+    snapshot s=sweep(1000,63,low);
+    s.ignition_load=IGN_LOAD_OFF;
+    w.observe(s);
+    assert(!w.hasRetard(1) && !w.redAlert(1000));
+    s.ignition_load=IGN_LOAD_PAIRED;
+    s.time=s.ignition.time=1050;
+    w.observe(s);
+    assert(w.tracking(1050) && !w.hasRetard(1));
+    s.time=s.ignition.time=1100;
+    w.observe(s);
+    assert(w.hasRetard(1) && w.retard(1)==-7 && w.redAlert(1100));
+    assert(!w.tracking(1701));
+    s.time=s.ignition.time=1800;
+    s.ignition_load=IGN_LOAD_NONE;
+    s.ignition.deviation[1]=-9;
+    w.observe(s);
+    assert(!w.tracking(1800) && w.retard(1)==-7);
+    s.time=s.ignition.time=1900;
+    s.recent_tires=SNAPSHOT_DME_MOST;
+    w.observe(s);
+    assert(!w.filtersIgnition() && w.retard(1)==-9);
 }
 
 static void checkIgnition() {
@@ -225,6 +259,7 @@ int main() {
     checkMargin();
     checkMarkers();
     checkViewedRedRecovery();
+    checkLoadFilter();
     checkIgnition();
     checkBarPeaks();
     puts("PASS: drive peaks from every completed read, paired pressure margins, latched tab markers, confirmed ignition deviations and the bar peaks");

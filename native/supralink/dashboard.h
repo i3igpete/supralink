@@ -3,7 +3,7 @@
 #include <stdint.h>
 
 /* Bump whenever the collector/plugin pipe record layout changes. */
-#define SUPRALINK_SNAPSHOT_ABI "SupraLink snapshot ABI: 9"
+#define SUPRALINK_SNAPSHOT_ABI "SupraLink snapshot ABI: 12"
 
 enum channel { BOOST, RPM, PEDAL, BRAKE, AFR, INTAKE, OUTSIDE, OIL, COOLANT, TRANS,
                FL_P, FL_T, FR_P, FR_T, RL_P, RL_T, RR_P, RR_T,
@@ -74,6 +74,14 @@ struct pump_test_result {
 };
 enum { ENET_UNKNOWN, ENET_CONFIGURED, ENET_DEFAULT };
 struct enet_target { unsigned char ip[4], source; };
+/* HSFZ uses one optional load check within the angle group. */
+enum { IGN_LOAD_NONE, IGN_LOAD_OFF, IGN_LOAD_PAIRED };
+enum { IGN_LOAD_MS=600 };
+static inline int ignition_loaded(unsigned rpm_raw,unsigned filling_raw) {
+    /* B58 4807 is 0.5 rpm/count, 5813 is 0.75% relative filling/count.
+     * Provisional thresholds until logged during a loaded drive. */
+    return rpm_raw>=6000 && rpm_raw<=14000 && filling_raw>=80 && filling_raw<255;
+}
 struct snapshot {
     uint64_t time, valid;
     unsigned recent_tires, page;
@@ -87,6 +95,7 @@ struct snapshot {
     struct pump_test_result pump_test[COOLING_PROBES];
     /* The selected address belongs to this link generation. Fits the former tail padding. */
     struct enet_target enet;
+    unsigned char ignition_load; /* Former tail padding. */
 };
 static inline void put(struct snapshot *s, unsigned ch, double value) {
     s->valid |= BIT(ch);

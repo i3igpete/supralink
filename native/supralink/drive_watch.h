@@ -1,6 +1,7 @@
 #ifndef SUPRALINK_DRIVE_WATCH_H
 #define SUPRALINK_DRIVE_WATCH_H
 #include "ignition_sweep.h"
+#include "factory_tires.h"
 #include "value_limits.h"
 
 // Drive peaks and the warning markers of the footer tabs. Every completed
@@ -33,6 +34,9 @@ class Watch {
         unsigned worst(uint64_t viewed=0) const { return (red & ~viewed)?4:amber?3:0; }
     };
     Warnings sweepWarnings;
+    bool filterLoad;
+    unsigned loadLink, loadVisit;
+    uint64_t loadAt;
     uint64_t viewedRed[TABS];
     unsigned peakSet, retardSet, latched[TABS];
     unsigned revisionCount;
@@ -83,7 +87,9 @@ public:
         __builtin_memset(at,0,sizeof at);
         __builtin_memset(value,0,sizeof value);
         __builtin_memset(latched,0,sizeof latched);
-        sweepAt=marginAt=0;
+        sweepAt=marginAt=loadAt=0;
+        filterLoad=false;
+        loadLink=loadVisit=0;
         peakSet=retardSet=0;
         sweepWarnings=Warnings();
         __builtin_memset(viewedRed,0,sizeof viewedRed);
@@ -93,6 +99,10 @@ public:
     // Changes whenever a peak shown on a page changes.
     unsigned revision() const { return revisionCount; }
 
+    bool filtersIgnition() const { return filterLoad; }
+    bool tracking(uint64_t now) const {
+        return loadAt && now>=loadAt && now-loadAt<=IGN_LOAD_MS;
+    }
     void observe(const snapshot& s) {
         const uint64_t fresh=s.valid & s.updated;
         if(!s.time) return;
@@ -123,13 +133,32 @@ public:
         // Each confirmed sweep once. Only comparable cylinders count, so a
         // deviation that one sweep alone reported is never kept.
         const ignition_comparison& g=s.ignition;
-        if(g.time && g.time!=sweepAt && g.comparable && s.time>=g.time &&
+        const bool hsfz=!(s.recent_tires & SNAPSHOT_DME_MOST);
+        if(filterLoad!=hsfz || s.link_generation!=loadLink || s.page_generation!=loadVisit) {
+            loadAt=0;
+            if(filterLoad!=hsfz || hsfz) sweepWarnings=Warnings();
+        }
+        filterLoad=hsfz;
+        loadLink=s.link_generation;
+        loadVisit=s.page_generation;
+        const uint64_t cylinders=63ull<<CYL1;
+        const bool freshGroup=s.ignition_load==IGN_LOAD_PAIRED && (s.updated & cylinders)==cylinders &&
+                              (s.valid & cylinders)==cylinders && g.time && s.time>=g.time &&
+                              s.time-g.time<=IGNITION_MAX_AGE_MS;
+        const bool previousLoaded=loadAt && g.time>loadAt && g.time-loadAt<=IGNITION_MAX_AGE_MS;
+        if(hsfz && (s.updated & cylinders)) {
+            loadAt=freshGroup ? g.time : 0;
+            if(!loadAt) sweepWarnings=Warnings();
+        }
+        if((!hsfz || freshGroup) && g.time && g.time!=sweepAt && g.comparable && s.time>=g.time &&
            s.time-g.time<=IGNITION_MAX_AGE_MS) {
             sweepWarnings=Warnings();
             sweepAt=g.time;
             for(unsigned i=0;i<6;++i) {
                 if(!(g.comparable & (1u<<i))) continue;
                 const double d=g.deviation[i];
+                // A candidate from idle cannot confirm a loaded outlier.
+                if(hsfz && !previousLoaded && (d>=3 || d<=-3)) continue;
                 if(!(retardSet & (1u<<i)) || d<retardValue[i]) {
                     retardValue[i]=d; retardSet|=1u<<i; ++revisionCount;
                 }

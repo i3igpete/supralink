@@ -2,6 +2,12 @@
 
 The collector schedules work for the selected page. A target interval determines when a request is eligible to run. MOST sends one DME request at a time, so the number of other signals on the page and the duration of each exchange determine how often a value actually arrives.
 
+## HSFZ Ignition trial
+
+On ENET/HSFZ the optional six-cylinder group also requests RPM (`4807`) and relative air filling (`5813`) for visible and background sweeps. This adds four request bytes and seven reply bytes to each supported group without a separate polling turn. The normal individual startup and background budgets still apply. If the extension fails, the collector keeps the original six-angle group eligible. These private readings cannot refresh oil pressure pairing.
+
+**UNDER LOAD** enables drive minima and new deviation alerts at 3,000–7,000 RPM inclusive and at least 60% relative filling. **LIVE ONLY** keeps current comparisons and earlier history visible while inputs are missing, stale or outside the window. A large deviation requires two qualifying observations. The limits and extended group need B58 validation in [#68](https://github.com/kchan438/supralink/issues/68). MOST retains its existing behavior.
+
 ## Fixed MOST polling
 
 The collector uses [one set of targets](../native/supralink/dashboard.h) for every MOST connection. Neither the response time nor group availability changes an interval. All requests are sequential. The collector selects the next due request as soon as the previous exchange finishes. A 20 ms target cannot produce a 20 ms update when a single reply takes longer.

@@ -511,6 +511,7 @@ static void check_peaks_and_markers() {
     // The most negative confirmed deviation per cylinder, on the Cylinders page.
     snapshot sweep={};
     sweep.time=2000; sweep.updated=63ull<<CYL1;
+    sweep.recent_tires=SNAPSHOT_DME_MOST;
     const double deviation[6]={.2,-6.4,.1,0,.3,-.2};
     for(unsigned i=0;i<6;++i) put(&sweep,CYL1+i,10+deviation[i]);
     sweep.ignition.time=2000; sweep.ignition.median=10; sweep.ignition.comparable=63;
@@ -812,6 +813,18 @@ static void check_ignition_table() {
     display.force=true;
     assert(display.render(s,false,3020));
     capture("host-ignition-table.png",display.encode(),display);
+    drive::Watch recording;
+    display.watch=&recording;
+    s.updated=63ull<<CYL1;
+    recording.observe(s);
+    assert(display.render(s,false,3021));
+    assert(display.next[(bar2->y+7)*w+bar2->x+display.zoneX(*bar2,-5)]!=display.ink(4));
+    s.time=s.ignition.time=3022;
+    s.ignition_load=IGN_LOAD_PAIRED;
+    recording.observe(s);
+    assert(display.render(s,false,3022));
+    assert(display.next[(bar2->y+7)*w+bar2->x+display.zoneX(*bar2,-5)]==display.ink(4));
+    display.watch=0;
 
     // Without a confirmed cylinder 2 there is no spread.
     s.ignition.comparable=63&~2u;

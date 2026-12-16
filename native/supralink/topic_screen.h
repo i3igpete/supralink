@@ -46,6 +46,7 @@ struct Screen {
     // band to draw above each footer tab now, 0 for none.
     const drive::Watch* watch;
     unsigned paintedRevision;
+    bool filteringLoad, trackingLoad;
     // Footer tabs: footer_layout.py places the buttons BUTTON_PITCH apart,
     // centred: FOOTER_TABS of them, or one more with Head unit stats shown.
     enum { FOOTER_TABS=G_METER_PAGE+1, FOOTER_LEFT=(WIDTH-(FOOTER_TABS*64+(FOOTER_TABS-1)*32))/2, BUTTON_PITCH=96 };
@@ -58,7 +59,7 @@ struct Screen {
     enum { NOTICE_BACKGROUND=-1 };
     int footerLeft() const { return (WIDTH-(tabs*64+(tabs-1)*32))/2; }
     Screen():page(0),direction(0),backgroundPage(0),began(0),painted(),lastHash(0),meterHash(0),hasFrame(false),force(true),
-             bar(false),boostPeakPsi(0),paintedBoostPeakPsi(0),paintedUnits(-1),staleChannels(0),paintedStale(0),watch(0),paintedRevision(0),
+             bar(false),boostPeakPsi(0),paintedBoostPeakPsi(0),paintedUnits(-1),staleChannels(0),paintedStale(0),watch(0),paintedRevision(0),filteringLoad(false),trackingLoad(false),
              tabs(FOOTER_TABS),paintedTabs(FOOTER_TABS),stats(0),statsHash(0) {
         memset(next,0,PIXELS); memset(back,0,PIXELS);
         memset(markers,0,sizeof markers); memset(paintedMarkers,0,sizeof paintedMarkers);
@@ -334,7 +335,10 @@ struct Screen {
     void paint(const Slot& s,const Values& v,bool fahrenheit) {
         // warning: the colour from the limits; c: the colour of the number,
         // white with Options > Color coding > Colored values off.
-        const int k=s.key, warning=color(v,k), c=valuedisplay::band(warning);
+        const int k=s.key, warning=color(v,k);
+        const bool quiet=page==IGNITION_PAGE && filteringLoad && !trackingLoad &&
+                         k>=IGN_FIRE_ANGLE_CYL_1 && k<=IGN_FIRE_ANGLE_CYL_6;
+        const int c=valuedisplay::band(quiet ? 0 : warning);
         const Reading a=v.r[k];
         double n=a.value;
         char text[40];
@@ -525,7 +529,7 @@ struct Screen {
             const int end=zoneX(s,d.value);
             const bool below=end<centre;
             pill(s.x+(below?end:centre),s.y,(below?centre-end:end-centre)+1,s.size,
-                 ink(limits::ignition(d.value)),below,!below);
+                 filteringLoad && !trackingLoad ? ink(0,11) : ink(limits::ignition(d.value)),below,!below);
         }
         rect(s.x+centre-1,s.y-3,2,s.size+6,ink(0,12));
         if(k!=IGN_FIRE_ANGLE_CYL_1) return;
@@ -666,6 +670,11 @@ struct Screen {
            (tankLitres.ok && tankLitres.value!=paintedTankLitres.value) ||
            boostPeakPsi!=paintedBoostPeakPsi)) changed=true;
         if(page==IGNITION_PAGE) {
+            const bool filter=watch && watch->filtersIgnition();
+            const bool active=filter && watch->tracking(now);
+            if(filter!=filteringLoad || active!=trackingLoad) changed=true;
+            filteringLoad=filter;
+            trackingLoad=active;
             if(comparable!=painted.ignition.comparable ||
                (comparable && data.ignition.median!=painted.ignition.median)) changed=true;
             for(unsigned i=0;!changed && i<6;++i)
@@ -727,6 +736,10 @@ struct Screen {
                 for(unsigned i=0;i<sizeof slots/sizeof slots[0];++i)
                     if(slots[i].page==page) paint(slots[i],values,fahrenheit);
                 if(watch) paintPeaks(fahrenheit);
+                if(page==IGNITION_PAGE && filteringLoad) {
+                    const char* state=trackingLoad?"UNDER LOAD":"LIVE ONLY";
+                    label(770-measure(state,17),24,17,trackingLoad?1:0,state,160);
+                }
             }
             if(!notice.visible) paintMarkers();
             memcpy(paintedMarkers,markers,sizeof markers);

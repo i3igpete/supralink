@@ -128,9 +128,9 @@ static uint64_t fast_group(unsigned page) {
 enum { GROUP_TEMPORARY = -2 };
 static int read_fast_group(struct diag_link *link,uint64_t mask,uint64_t publish,
                            struct snapshot *sample,
-                           uint64_t last[],uint64_t started) {
+                           uint64_t last[],uint64_t started,int load) {
     unsigned members[6];
-    unsigned char request[1+2*COUNT(members)]={0x22},reply[64];
+    unsigned char request[1+2*COUNT(members)+4]={0x22},reply[64];
     const unsigned char positive=0x62;
     unsigned count=0, size=1, expected=1, negative;
     for(unsigned i=0;i<COUNT(channels);++i) {
@@ -142,6 +142,14 @@ static int read_fast_group(struct diag_link *link,uint64_t mask,uint64_t publish
         request[size++]=(unsigned char)r->id;
         expected+=2+r->bytes;
     }
+    /* Keep these private to the ignition filter. They must never count as
+     * a scheduled oil-pressure/RPM pair or refresh another page's readings. */
+    if(load) {
+        request[size++]=0x48; request[size++]=0x07;
+        request[size++]=0x58; request[size++]=0x13;
+        expected+=7;
+        sample->ignition_load=IGN_LOAD_OFF;
+    }
     int n=diag_link_request(link,0x12,request,size,&positive,1,reply,sizeof reply,DME_TIMEOUT_MS,&negative);
     if(n==-1) return -1;
     if(diag_link_on_most(link) && (n==-3 || (n==-2 && negative==0x21))) return GROUP_TEMPORARY;
@@ -150,6 +158,13 @@ static int read_fast_group(struct diag_link *link,uint64_t mask,uint64_t publish
     for(unsigned j=0;j<count;++j) {
         if(memcmp(reply+pos,request+1+2*j,2)!=0) return 0;
         pos+=2+channels[members[j]].bytes;
+    }
+    if(load) {
+        if(reply[pos]!=0x48 || reply[pos+1]!=7 || reply[pos+4]!=0x58 || reply[pos+5]!=0x13)
+            return 0;
+        if(bd_mono_ms()-started<=IGN_LOAD_MS &&
+           ignition_loaded(256u*reply[pos+2]+reply[pos+3],reply[pos+6]))
+            sample->ignition_load=IGN_LOAD_PAIRED;
     }
     pos=1;
     for(unsigned j=0;j<count;++j) {
@@ -196,6 +211,7 @@ static void update_wheels(struct snapshot *sample,const struct wheel_record reco
 struct page_subscription {
     unsigned page, generation;
     int full_load, pump_on_most, flow_dropped_link;
+    int hsfz_load_disabled;
     unsigned char pump_failure[COOLING_PROBES];
 };
 
@@ -247,6 +263,7 @@ static int collect(struct diag_link *link,struct enet_target target,int parent,s
     if(chassis_due<*chassis_retry_at) chassis_due=*chassis_retry_at;
     while(diag_running && getppid()==parent) {
         unsigned char data[64];
+        sample.ignition_load=IGN_LOAD_NONE;
         uint64_t now=bd_mono_ms();
         diag_link_tick(link);
         if(!on_most && link->cfg.transport==DIAG_PREFER_MOST) {
@@ -494,7 +511,16 @@ static int collect(struct diag_link *link,struct enet_target target,int parent,s
             read_channels=BIT(r->channel);
             if(r->channel==CYL1 && !(*disabled_groups & cylinder_page) && confirmed_groups) {
                 const uint64_t cylinders=fast_group(IGNITION_PAGE);
-                int result=read_fast_group(link,cylinders,cylinders,&sample,watch_last,now);
+                const int load=!on_most && !subscription->hsfz_load_disabled;
+                int result=read_fast_group(link,cylinders,cylinders,&sample,watch_last,now,
+                                           load);
+                if(load && result<=0) {
+                    subscription->hsfz_load_disabled=1;
+                    if(result<0) goto link_lost;
+                    watch_cylinder=watch_sweeps=0;
+                    watch_sweep_due=now+watch_sweep_interval(subscription->full_load,sweep_ms);
+                    continue;
+                }
                 if(result<=0) {
                     /* The same rule as the Cylinder page's own group. */
                     if(result==0 || !(confirmed_groups & cylinder_page)) *disabled_groups |= cylinder_page;
@@ -573,7 +599,16 @@ static int collect(struct diag_link *link,struct enet_target target,int parent,s
             const struct scalar *r=channels+selected;
             const uint64_t group_reads=group & ~rail_singles;
             if(grouped && (group_reads & BIT(r->channel))) {
-                int result=read_fast_group(link,group,group_reads,&sample,last,now);
+                /* HSFZ can carry both context DIDs with the angles. If the
+                 * longer list fails, keep the original group eligible. */
+                const int load=!on_most && sample.page==IGNITION_PAGE && !subscription->hsfz_load_disabled;
+                int result=read_fast_group(link,group,group_reads,&sample,last,now,
+                                           load);
+                if(load && result<=0) {
+                    subscription->hsfz_load_disabled=1;
+                    if(result<0) goto link_lost;
+                    continue;
+                }
                 if(result==GROUP_TEMPORARY) {
                     /* A busy lease, timeout or busyRepeatRequest says nothing
                      * about group support. Retry after the next page selection. */

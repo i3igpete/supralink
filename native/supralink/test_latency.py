@@ -45,6 +45,11 @@ class PacedECU(socketserver.StreamRequestHandler):
         def grouped_reading(addr, single):
             if single == getattr(self.server, "group_unavailable", None):
                 return bytes.fromhex(single[2:] + "ffff")
+            if pid == CYLINDER_GROUP + "48075813":
+                if single == "224807":
+                    return struct.pack(">HH", 0x4807, rpm_raw)
+                if single == "225813":
+                    return struct.pack(">HB", 0x5813, filling_raw)
             return reading(addr, single)[1:]
 
         while header := self.rfile.read(6):
@@ -56,11 +61,13 @@ class PacedECU(socketserver.StreamRequestHandler):
                 return
             did_count = 1
             received = time.monotonic()
-            if addr == 0x12 and pid in (OVERVIEW_GROUP, OIL_GROUP, CYLINDER_GROUP, RAIL_GROUP):
+            if addr == 0x12 and pid in (OVERVIEW_GROUP, OIL_GROUP, CYLINDER_GROUP, CYLINDER_GROUP+"48075813", RAIL_GROUP):
                 did_count = (len(pid) - 2) // 4
-                if self.server.single_only:
+                if self.server.single_only or (pid == CYLINDER_GROUP+"48075813" and
+                                               getattr(self.server, "reject_load", False)):
                     reply = bytes.fromhex("7f2231")
                 else:
+                    rpm_raw, filling_raw = getattr(self.server, "load_sample", (8000, 100))
                     reply = b"\x62" + b"".join(grouped_reading(addr, "22" + pid[i:i+4])
                                                 for i in range(2, len(pid), 4))
             elif addr == 0x12 and pid in getattr(self.server, "reject_once", set()):
@@ -108,7 +115,7 @@ def cylinder_cadence(child, server, seconds=4):
     for pid, started, finished in server.trace:
         if started < cutoff:
             continue
-        if pid == CYLINDER_GROUP and not server.single_only:
+        if pid in (CYLINDER_GROUP, CYLINDER_GROUP+"48075813") and not server.single_only:
             spans.append(1000 * (finished - started))
             first, seen = None, set()
         elif pid in CYLINDERS:
@@ -146,12 +153,20 @@ def check_cylinder_comparisons(collector, server):
                 updated, _, _ = EXCHANGE.unpack_from(packet, EXCHANGE_OFFSET)
                 sweep, comparable, *_ = IGNITION.unpack_from(packet, IGNITION_OFFSET)
                 if predicate(updated, valid & CYLINDER_BITS, sweep, comparable):
-                    return
+                    return packet
         try:
             child.stdin.write(bytes([3]))
             def complete(updated, valid, sweep, comparable):
                 return updated == valid == CYLINDER_BITS and sweep and comparable == 63
-            observe(complete)
+            # Cross each half-RPM boundary with the real collector and keep
+            # comparing cylinders through idle, lift and invalid load readings.
+            for rpm, filling, state in ((1500,17,1), (5999,100,1), (6000,80,2),
+                                        (8000,79,1), (14000,100,2), (14001,100,1),
+                                        (8000,255,1), (8000,100,2)):
+                server.load_sample = rpm, filling
+                observe(complete)  # A response may already be in flight.
+                assert observe(complete)[-1] == state, (rpm, filling)
+            del server.load_sample
             server.group_delay = .150
             observe(lambda updated, valid, sweep, _: updated == valid == CYLINDER_BITS and not sweep)
             server.group_delay = None
@@ -165,7 +180,26 @@ def check_cylinder_comparisons(collector, server):
                     valid == CYLINDER_BITS and sweep and comparable == 63)
         finally:
             child.terminate()
-    print("PASS: partial and slow cylinder groups withhold comparisons; working single reads recover")
+    # Reject only the longer list. The six-angle group must still work.
+    server.group_unavailable = None
+    server.reject_load = True
+    server.requests = []
+    try:
+        with subprocess.Popen([collector], stdin=subprocess.PIPE, stdout=subprocess.PIPE, bufsize=0) as child:
+            try:
+                child.stdin.write(bytes([3]))
+                for packet in packets(child.stdout, timeout=4):
+                    updated, _, _ = EXCHANGE.unpack_from(packet, EXCHANGE_OFFSET)
+                    if updated == CYLINDER_BITS and server.requests.count(CYLINDER_GROUP) >= 2:
+                        assert packet[-1] == 0
+                        break
+                assert server.requests.count(CYLINDER_GROUP+"48075813") == 1
+                assert server.requests.count(CYLINDER_GROUP) >= 2
+            finally:
+                child.terminate()
+    finally:
+        server.reject_load = False
+    print("PASS: HSFZ shorter group survives load rejection; slow and partial replies recover")
 
 
 def check_partial_rail_group(collector, server):
