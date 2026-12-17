@@ -101,7 +101,7 @@ public:
 
     bool filtersIgnition() const { return filterLoad; }
     bool tracking(uint64_t now) const {
-        return loadAt && now>=loadAt && now-loadAt<=IGN_LOAD_MS;
+        return loadAt && now>=loadAt && now-loadAt<=IGNITION_MAX_AGE_MS;
     }
     void observe(const snapshot& s) {
         const uint64_t fresh=s.valid & s.updated;
@@ -134,15 +134,16 @@ public:
         // deviation that one sweep alone reported is never kept.
         const ignition_comparison& g=s.ignition;
         const bool hsfz=!(s.recent_tires & SNAPSHOT_DME_MOST);
-        if(filterLoad!=hsfz || s.link_generation!=loadLink || s.page_generation!=loadVisit) {
+        if(filterLoad!=hsfz || s.link_generation!=loadLink || s.page_generation!=loadVisit ||
+           (s.ignition_load & IGN_LOAD_RESET)) {
             loadAt=0;
-            if(filterLoad!=hsfz || hsfz) sweepWarnings=Warnings();
+            if(filterLoad!=hsfz || s.link_generation!=loadLink) sweepWarnings=Warnings();
         }
         filterLoad=hsfz;
         loadLink=s.link_generation;
         loadVisit=s.page_generation;
         const uint64_t cylinders=63ull<<CYL1;
-        const bool freshGroup=s.ignition_load==IGN_LOAD_PAIRED && (s.updated & cylinders)==cylinders &&
+        const bool freshGroup=(s.ignition_load & ~IGN_LOAD_RESET)==IGN_LOAD_PAIRED && (s.updated & cylinders)==cylinders &&
                               (s.valid & cylinders)==cylinders && g.time && s.time>=g.time &&
                               s.time-g.time<=IGNITION_MAX_AGE_MS;
         const bool previousLoaded=loadAt && g.time>loadAt && g.time-loadAt<=IGNITION_MAX_AGE_MS;

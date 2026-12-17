@@ -516,7 +516,7 @@ def main(executable, reference=None):
             actual={(addr,req) for _,addr,req,_ in map(json.loads,server.trace.read_text().splitlines())}
             # A short visit can end just after the first single readings,
             # before the optional grouped request.
-            optional={("0x12",req) for req in (OVERVIEW_GROUP,OIL_GROUP,CYLINDER_GROUP,CYLINDER_GROUP+"48075813",RAIL_GROUP,"2240e6","225910","225593")}
+            optional={("0x12",req) for req in (OVERVIEW_GROUP,OIL_GROUP,CYLINDER_GROUP,CYLINDER_GROUP+"48075813","22562459fa59fd",RAIL_GROUP,"2240e6","225910","225593")}
             assert actual-optional==allowed,(actual,allowed)
             print("PASS: page-specific requests, AFR, wheel assignments, parked readings and signal loss")
         finally:

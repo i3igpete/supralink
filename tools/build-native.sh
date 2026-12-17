@@ -63,3 +63,12 @@ done
 "$ld" -m armelf --hash-style=sysv --image-base=0x100000 -z max-page-size=4096 --gc-sections -e _start --dynamic-linker /usr/lib/ldqnx.so.2 --allow-shlib-undefined -o "$out/SupraLink/supralink-collector-qnx" "$crt/crt1.o" "$crt/crti.o" "$crt/crtbegin.o" "${objects[@]}" "$root/lib/libsocket.so.3" "$out/obj/libc-import.so" "$crt/crtend.o" "$crt/crtn.o"
 readelf -d "$out/SupraLink/supralink-collector-qnx" | grep NEEDED
 readelf -d "$out/SupraLink/libSupraLink.so" | grep NEEDED
+# Keep the build fingerprint outside the six-file dashboard payload.
+PYTHONPATH="$base/tools" python3 -B - "$base" "$out" <<'PY'
+from pathlib import Path
+import sys
+from dashboard_payload import native_stamp, _validated_payload
+base, out = map(Path, sys.argv[1:])
+files = _validated_payload(out / "SupraLink")
+(out / "native.sha256").write_text(native_stamp(base, files))
+PY

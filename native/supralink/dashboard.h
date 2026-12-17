@@ -3,7 +3,7 @@
 #include <stdint.h>
 
 /* Bump whenever the collector/plugin pipe record layout changes. */
-#define SUPRALINK_SNAPSHOT_ABI "SupraLink snapshot ABI: 12"
+#define SUPRALINK_SNAPSHOT_ABI "SupraLink snapshot ABI: 14"
 
 enum channel { BOOST, RPM, PEDAL, BRAKE, AFR, INTAKE, OUTSIDE, OIL, COOLANT, TRANS,
                FL_P, FL_T, FR_P, FR_T, RL_P, RL_T, RR_P, RR_T,
@@ -50,7 +50,7 @@ static inline unsigned watch_interval(unsigned ch) {
 }
 /* Besides a page number, the plugin sends these bytes on the control pipe
  * when the accelerator crosses the full-load thresholds (full_load.h). */
-enum { CONTROL_FULL_LOAD = 0x80, CONTROL_PART_LOAD = 0x81, FULL_LOAD_SWEEP_MS = 250 };
+enum { CONTROL_FULL_LOAD = 0x80, CONTROL_PART_LOAD = 0x81, CONTROL_IGNITION_STATS = 0x82, FULL_LOAD_SWEEP_MS = 250 };
 /* Knock control pulls timing under load, so a background cylinder sweep at
  * full load runs every 250 ms instead of every second. A slow link keeps the
  * sweep below a fifth of its time and never slower than at part load. */
@@ -58,6 +58,10 @@ static inline unsigned watch_sweep_interval(int full_load,unsigned sweep_ms) {
     const unsigned normal=watch_interval(CYL1), fastest=FULL_LOAD_SWEEP_MS, spaced=5*sweep_ms;
     if(!full_load) return normal;
     return spaced<fastest ? fastest : spaced>normal ? normal : spaced;
+}
+/* Hidden passes occupy at most one fifth of the link, including retries. */
+static inline unsigned stats_ignition_interval(unsigned cost) {
+    return 5*cost>watch_interval(CYL1) ? 5*cost : watch_interval(CYL1);
 }
 /* Comparisons are derived from one complete cylinder sweep. Raw angles in
  * value[] continue to update on each individual reply. */
@@ -75,7 +79,7 @@ struct pump_test_result {
 enum { ENET_UNKNOWN, ENET_CONFIGURED, ENET_DEFAULT };
 struct enet_target { unsigned char ip[4], source; };
 /* HSFZ uses one optional load check within the angle group. */
-enum { IGN_LOAD_NONE, IGN_LOAD_OFF, IGN_LOAD_PAIRED };
+enum { IGN_LOAD_NONE, IGN_LOAD_OFF, IGN_LOAD_PAIRED, IGN_LOAD_RESET=4 };
 enum { IGN_LOAD_MS=600 };
 static inline int ignition_loaded(unsigned rpm_raw,unsigned filling_raw) {
     /* B58 4807 is 0.5 rpm/count, 5813 is 0.75% relative filling/count.

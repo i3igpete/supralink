@@ -412,6 +412,10 @@ struct Screen {
             label(s.x,s.y,s.size,0,text,s.width); return;
         }
         if(s.kind==DELTA) {
+            if(filteringLoad && !a.ok) {
+                label(s.x,s.y+(s.size-16)/2,16,0,"NO DATA",s.width);
+                return;
+            }
             Reading delta=v.deviation[k-IGN_FIRE_ANGLE_CYL_1];
             if(!delta.ok && a.stale) { label(s.x,s.y+(s.size-19)/2,19,3,"STALE",s.width); return; }
             if(delta.ok) {
@@ -663,7 +667,11 @@ struct Screen {
         bool changed=page && relevant!=(painted.valid & page_channels(page));
         for(unsigned ch=0;page && !changed && ch<CHANNELS;++ch)
             if((relevant & BIT(ch)) && data.value[ch]!=painted.value[ch]) changed=true;
-        uint64_t comparable=page==IGNITION_PAGE && !(staleChannels&(uint64_t(63)<<CYL1)) ? comparable_cylinders(&data,now) : 0;
+        const uint64_t cylinders=uint64_t(63)<<CYL1;
+        uint64_t comparable=page==IGNITION_PAGE && !(staleChannels & cylinders) ?
+                            comparable_cylinders(&data,now) : 0;
+        if(page==IGNITION_PAGE && watch && watch->filtersIgnition() &&
+           (data.valid & cylinders)!=cylinders) comparable=0;
         if(page==INTAKE_PAGE && (railDifference.ok!=paintedRailDifference.ok ||
            (railDifference.ok && railDifference.value!=paintedRailDifference.value) ||
            tankLitres.ok!=paintedTankLitres.ok ||
@@ -671,7 +679,7 @@ struct Screen {
            boostPeakPsi!=paintedBoostPeakPsi)) changed=true;
         if(page==IGNITION_PAGE) {
             const bool filter=watch && watch->filtersIgnition();
-            const bool active=filter && watch->tracking(now);
+            const bool active=filter && comparable && watch->tracking(now);
             if(filter!=filteringLoad || active!=trackingLoad) changed=true;
             filteringLoad=filter;
             trackingLoad=active;
@@ -687,7 +695,10 @@ struct Screen {
             meterHash=hash;
         }
         const int units=(fahrenheit?1:0)|(bar?2:0);
-        const uint64_t stale=(shownStale() | (staleChannels & BIT(RAIL_TARGET))) & page_channels(page);
+        uint64_t stale=(shownStale() | (staleChannels & BIT(RAIL_TARGET))) & page_channels(page);
+        if(page==IGNITION_PAGE && filteringLoad && valuedisplay::showStale() &&
+           data.ignition.time && now>=data.ignition.time && now-data.ignition.time>IGNITION_MAX_AGE_MS)
+            stale|=cylinders & data.valid;
         if(page && (units!=paintedUnits || stale!=paintedStale)) changed=true;
         const unsigned revision=watch?watch->revision():0;
         if(page>=OIL_PAGE && page<=IGNITION_PAGE && revision!=paintedRevision) changed=true;

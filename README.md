@@ -61,7 +61,7 @@ Compare intake, outside and pre-throttle temperatures and check rail pressure ag
 <td width="50%" valign="top">
 <img src="docs/screenshots/ignition.png" alt="Ignition: the ignition angle of each of the six cylinders, its deviation from the median of all six, and an engine timing card with median, spread and the three DME angles">
 <br><b>Ignition</b><br>
-The ignition angle of each cylinder against the median of all six, so a single cylinder pulling timing stands out. The Engine timing card keeps the worst cylinder of the drive.
+The bars show each angle relative to the median of all six cylinders at any RPM. On HSFZ, <b>LIVE ONLY</b> keeps current comparisons and previously recorded minima visible. <b>UNDER LOAD</b> indicates a qualifying group at 3,000 through 7,000 RPM with at least 60% relative air filling. Only qualified comparisons can update Drive min, Worst this drive and deviation alerts. These provisional thresholds need B58 log validation. Angle differences alone cannot establish knock.
 </td>
 <td width="50%" valign="top">
 <img src="docs/screenshots/g-meter.png" alt="G Meter: the live g-force dot over the area reached this drive, lateral, longitudinal and combined g with their drive peaks, and oil pressure in corners">

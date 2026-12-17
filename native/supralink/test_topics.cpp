@@ -824,6 +824,13 @@ static void check_ignition_table() {
     recording.observe(s);
     assert(display.render(s,false,3022));
     assert(display.next[(bar2->y+7)*w+bar2->x+display.zoneX(*bar2,-5)]==display.ink(4));
+    const Slot* delta=display.slot(topics::DELTA,topics::IGN_FIRE_ANGLE_CYL_2);
+    assert(delta && display.render(s,false,3273));
+    assert(!display.trackingLoad && count_band(display,delta->x,delta->y,delta->width,delta->size+6,3)>30);
+    snapshot missing=s;
+    missing.valid&=~(63ull<<CYL1);
+    assert(display.render(missing,false,5600));
+    assert(count_band(display,delta->x,delta->y,delta->width,delta->size+6,0)>30);
     display.watch=0;
 
     // Without a confirmed cylinder 2 there is no spread.

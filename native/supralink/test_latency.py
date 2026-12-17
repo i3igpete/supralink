@@ -24,6 +24,8 @@ SIGNALS = {
 }
 CYLINDERS = tuple(SIGNALS[f"ign{i}"][1] for i in range(6))
 CYLINDER_BITS = 63 << 25
+LOADED_GROUP = CYLINDER_GROUP + "48075813"
+TIMING_GROUP = "22562459fa59fd"
 IGNITION = struct.Struct("<QQ7d")
 
 
@@ -61,9 +63,12 @@ class PacedECU(socketserver.StreamRequestHandler):
                 return
             did_count = 1
             received = time.monotonic()
-            if addr == 0x12 and pid in (OVERVIEW_GROUP, OIL_GROUP, CYLINDER_GROUP, CYLINDER_GROUP+"48075813", RAIL_GROUP):
+            if addr == 0x12 and pid in (OVERVIEW_GROUP, OIL_GROUP, CYLINDER_GROUP, LOADED_GROUP, TIMING_GROUP, RAIL_GROUP):
                 did_count = (len(pid) - 2) // 4
-                if self.server.single_only or (pid == CYLINDER_GROUP+"48075813" and
+                if pid == getattr(self.server, "busy_once", None):
+                    self.server.busy_once = None
+                    reply = bytes.fromhex("7f2221")
+                elif self.server.single_only or (pid == LOADED_GROUP and
                                                getattr(self.server, "reject_load", False)):
                     reply = bytes.fromhex("7f2231")
                 else:
