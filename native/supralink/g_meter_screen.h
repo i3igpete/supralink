@@ -117,6 +117,13 @@ inline Slot axisBar(int y) {
     const Slot s={G_METER_PAGE,ROWBAR,0,BarX,y,BarW,BarH,-Scale,Scale};
     return s;
 }
+// G-meter rows are tighter than Intake & Fuel. Keep the labels above the divider.
+inline void barScale(Screen& screen,const Slot& s,const char* low,const char* middle,const char* high) {
+    screen.scaleTicks(s);
+    screen.scaleEnd(s,low,0,-1,8);
+    screen.scaleEnd(s,middle,.5,0,8);
+    screen.scaleEnd(s,high,1,1,8);
+}
 // A bar from 1.5 g one way to 1.5 g the other with zero in the middle: the
 // live g fills from zero in the colour of its side, white ticks mark the g
 // held for 1 s, pointers the drive extremes.
@@ -136,20 +143,17 @@ inline void signedBar(Screen& screen,int y,const gm::Value& now,const gm::Value*
         if(held[side].valid) screen.tick(s,scale(sign*held[side].value,-Scale,Scale),Screen::ink(5));
         if(extreme[side].valid && peakmarkers::shown()) screen.pointer(s,scale(sign*extreme[side].value,-Scale,Scale));
     }
-    screen.scaleEnd(s,low,0,-1);
-    screen.scaleEnd(s,"0",.5,0);
-    screen.scaleEnd(s,high,1,1);
+    barScale(screen,s,low,"0",high);
 }
 // A bar from zero: the live value in its colour, an amber tick, a pointer.
 inline void plainBar(Screen& screen,int y,double top,const gm::Value& now,int band,
-                     const gm::Value& marker,const gm::Value& peak,const char* end) {
+                     const gm::Value& marker,const gm::Value& peak,const char* middle,const char* end) {
     const Slot s={G_METER_PAGE,ROWBAR,0,BarX,y,BarW,BarH,0,top};
     screen.pill(s.x,s.y,s.width,s.size,TRACK_INDEX);
     if(now.valid) screen.pill(s.x,s.y,screen.rowX(s,scale(now.value,0,top)),s.size,Screen::ink(band));
     if(marker.valid) screen.tick(s,scale(marker.value,0,top),Screen::ink(3));
     if(peak.valid && peakmarkers::shown()) screen.pointer(s,scale(peak.value,0,top));
-    screen.scaleEnd(s,"0",0,-1);
-    screen.scaleEnd(s,end,1,1);
+    barScale(screen,s,"0",middle,end);
 }
 // Drive peaks of both sides of an axis, one above the other, each with the
 // initial of its side.
@@ -200,14 +204,14 @@ inline void Screen::paintMeter(const gm::View& v) {
     combined.valid=live;
     combined.value=live?gm::length(v.lateral.value,v.longitudinal.value):0;
     meter::value(*this,NowX,y,26,NowW,combined,G,5);
-    plainBar(*this,y+8,Scale,combined,0,gm::Value(),v.combined,"1.5 g");
+    plainBar(*this,y+8,Scale,combined,0,gm::Value(),v.combined,"0.75","1.5 g");
     peak(*this,y,v.combined);
     // OIL IN CORNERS
     const uint64_t stale=shownStale();
     meter::value(*this,RpmX,RpmBase-baseRow(22),22,WIDTH-24-RpmX-12,v.rpm,EngineRPM,5,(stale&BIT(::RPM))!=0);
     meter::value(*this,NowX,OilTop,26,NowW,v.pressure,Pressure,5,(stale&BIT(PRESSURE))!=0);
     const double top=bar?BAR_SCALE_TOP_PSI:90;
-    plainBar(*this,OilTop+8,top,v.pressure,1,v.lastPressure,gm::Value(),bar?"6 bar":"90 PSI");
+    plainBar(*this,OilTop+8,top,v.pressure,1,v.lastPressure,gm::Value(),bar?"3":"45",bar?"6 bar":"90 PSI");
     meter::value(*this,FactX,FactTop,26,FactW,v.lastPressure,Pressure,3);
     meter::value(*this,FactX+FactPitch,FactTop,26,FactW,v.lastRpm,EngineRPM,5);
     label(FactX+2*FactPitch,FactTop,26,v.lastSide?5:0,v.lastSide<0?"Right":v.lastSide>0?"Left":"--",FactW);

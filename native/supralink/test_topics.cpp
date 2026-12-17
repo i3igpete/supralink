@@ -125,6 +125,27 @@ static int meter_label_width(int x0,int x1) {
     assert(first<=last);
     return last-first+1;
 }
+static void check_meter_scale(const topics::Screen& display,int row,const char* low,const char* middle,const char* high) {
+    using namespace topics::meter;
+    const int bottom=row+8+BarH, width=topics::WIDTH;
+    // Five quarter marks below the track, separate from the moving markers.
+    for(int i=0;i<=4;++i) {
+        const int x=BarX+((BarW-1)*i+2)/4;
+        const int height=i==2?6:3;
+        for(int j=0;j<height;++j)
+            assert(display.next[(bottom+3+j)*width+x]==display.ink(0,11));
+        assert(display.next[(bottom+3+height)*width+x]!=display.ink(0,11));
+    }
+    // Check all three labels against the clean backplate below the ticks.
+    static topics::Screen expected;
+    const int y=bottom+8;
+    memcpy(expected.next+y*width,display.back+y*width,16*width);
+    expected.label(BarX,y,13,0,low,width,12);
+    expected.label(BarX+BarW/2-display.measure(middle,13)/2,y,13,0,middle,width,12);
+    expected.label(BarX+BarW-display.measure(high,13),y,13,0,high,width,12);
+    for(int j=1;j<16;++j)
+        assert(!memcmp(display.next+(y+j)*width+BarX,expected.next+(y+j)*width+BarX,BarW));
+}
 static void check_meter() {
     using namespace topics::meter;
     snapshot s={}; gm::View v={};
@@ -145,6 +166,10 @@ static void check_meter() {
     const int leftWidth=meter_label_width(18,CenterX-Radius-4);
     const int rightWidth=meter_label_width(CenterX+Radius+4,446);
     assert(leftWidth>rightWidth);
+    check_meter_scale(screen,OilTop,"0","45","90 PSI");
+    check_meter_scale(screen,RowTop,"Right 1.5","0","1.5 Left");
+    check_meter_scale(screen,RowTop+RowPitch,"Brake 1.5","0","1.5 Accel");
+    check_meter_scale(screen,RowTop+2*RowPitch,"0","0.75","1.5 g");
     assert(!screen.draw(s,true,6360,&v));
     const int w=topics::WIDTH;
     const double c30=cos(30*M_PI/180), s30=sin(30*M_PI/180), c280=cos(280*M_PI/180), s280=sin(280*M_PI/180);
@@ -169,6 +194,7 @@ static void check_meter() {
     // Without live values the dot goes; the area stays.
     v.lateral.valid=v.longitudinal.valid=v.pressure.valid=v.rpm.valid=false;
     capture("host-g-meter-loss.png",screen.draw(s,true,6410,&v));
+    check_meter_scale(screen,OilTop,"0","45","90 PSI");
     assert(screen.next[live.y*w+live.x]==screen.ink(1,4));
     assert(screen.next[in.y*w+in.x]==screen.ink(1,4));
     // An empty area leaves the backplate's disc.
@@ -291,6 +317,7 @@ static void check_stale_pressure() {
         display.bar=true;
         assert(display.render(s,true,3002,&view));
         capture("host-g-meter-metric-stale.png",display.encode(),display);
+        check_meter_scale(display,OilTop,"0","3","6 bar");
         view.pressure.set(29.0076); view.lastPressure=view.pressure;   // 2.00 bar
         assert(display.render(s,true,3003,&view));
         // At 2 bar the pressure fills a third of the 0-6 bar track; the last
