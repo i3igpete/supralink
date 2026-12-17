@@ -9,21 +9,27 @@ struct ignition_sweep {
     unsigned seen, candidates;
 };
 
-static inline void record_cylinder(struct ignition_sweep *sweep,struct snapshot *sample,
-                                   unsigned channel,uint64_t now) {
+static inline uint32_t comparison_lifetime(const struct ignition_comparison *result) {
+    return result->hold ? result->hold : (uint32_t)IGNITION_MAX_AGE_MS;
+}
+
+/* Returns 1 when this reading completed a comparison. Readings passed with one
+ * timestamp belong to one grouped reply with no per-angle timestamps. */
+static inline int record_cylinder(struct ignition_sweep *sweep,struct snapshot *sample,
+                                  unsigned channel,uint64_t now) {
     struct ignition_comparison *result=&sample->ignition;
     unsigned bit=1u<<(channel-CYL1);
     if(!(sample->valid & BIT(channel))) {
         sweep->seen=0;
         result->time=0;
-        return;
+        return 0;
     }
     if(!sweep->seen || (sweep->seen & bit) || now-sweep->first>IGNITION_SWEEP_MS) {
         sweep->first=now;
         sweep->seen=0;
     }
     sweep->seen|=bit;
-    if(sweep->seen!=63) return;
+    if(sweep->seen!=63) return 0;
     sweep->seen=0;
 
     double sorted[6];
@@ -34,7 +40,8 @@ static inline void record_cylinder(struct ignition_sweep *sweep,struct snapshot 
         sorted[j]=angle;
     }
     uint64_t elapsed=now-result->time;
-    int previous_fresh=result->time && elapsed<=IGNITION_MAX_AGE_MS;
+    /* The previous comparison confirms a deviation while it is still current. */
+    int previous_fresh=result->time && elapsed<=comparison_lifetime(result);
     double median=(sorted[2]+sorted[3])*.5;
     double drift=0;
     if(previous_fresh && elapsed) {
@@ -62,10 +69,13 @@ static inline void record_cylinder(struct ignition_sweep *sweep,struct snapshot 
     }
     sweep->candidates=candidates;
     result->time=now;
+    result->hold=0;
+    return 1;
 }
 
 static inline uint64_t comparable_cylinders(const struct snapshot *s,uint64_t now) {
-    return s->ignition.time && now>=s->ignition.time && now-s->ignition.time<=IGNITION_MAX_AGE_MS ?
+    const uint64_t hold=comparison_lifetime(&s->ignition);
+    return s->ignition.time && now>=s->ignition.time && now-s->ignition.time<=hold ?
            s->ignition.comparable : 0;
 }
 #endif

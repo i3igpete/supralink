@@ -39,6 +39,41 @@ class DashboardPackageTest(unittest.TestCase):
                 self.assertIn(message, result.stderr)
         self.assertFalse(list(self.output.glob("*.zip")))
 
+    def test_stale_bundled_native_code_is_rejected(self):
+        # The regular release commands use the checked-in payload.
+        bundled = self.tools.parent / "installer/payload/SupraLink"
+        bundled.parent.mkdir(parents=True)
+        self.payload.rename(bundled)
+        self.payload = bundled
+        (bundled.parents[1] / "native.sha256").write_text("obsolete")
+        self.assertBothReject("Outdated bundled native payload")
+
+    def test_default_native_build_requires_current_stamp(self):
+        dest = self.output / "native/SupraLink"
+        dest.parent.mkdir(parents=True)
+        self.payload.rename(dest)
+        self.payload = dest
+        (dest.parent / "native.sha256").write_text("obsolete")
+        self.assertBothReject("Outdated local native payload")
+
+    def test_stamp_covers_compiled_assets(self):
+        import importlib.util
+        spec = importlib.util.spec_from_file_location("dashboard_payload", self.tools / "dashboard_payload.py")
+        mod = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(mod)
+        root = self.tools.parent
+        files = {path.name: path.read_bytes() for path in self.payload.iterdir()}
+        for name in ("native/supralink/fullscreen_art.py", "native/supralink/footer_layout.py",
+                     "native/supralink/bench-include/string", "native/supralink/artwork/footer-1.png",
+                     "installer/payload/SupraLink/SupraLink.xml",
+                     "installer/payload/SupraLink/SupraLink_ALL_Images.zip"):
+            with self.subTest(name=name):
+                before = mod.native_stamp(root, files)
+                source = root / name
+                source.parent.mkdir(parents=True, exist_ok=True)
+                source.write_bytes(b"changed")
+                self.assertNotEqual(before, mod.native_stamp(root, files))
+
     def test_missing_swipe_widget_is_rejected(self):
         with ZipFile(self.payload / "SupraLink_ALL_Widgets.zip", "w") as widgets:
             widgets.writestr("Unrelated.pbw", b"unused")

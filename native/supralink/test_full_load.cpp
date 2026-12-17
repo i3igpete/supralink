@@ -7,11 +7,18 @@ static void checkPedal() {
     FullLoad load;
     assert(!load.update(-1,0) && !load.update(79.9,100));
     assert(load.update(80,200));
+    // Stats keeps the previous collector page. Slow only the hidden
+    // Ignition comparisons, without losing the pedal state on return.
+    assert(load.control(false,true)==CONTROL_FULL_LOAD);
+    assert(load.control(true,true)==CONTROL_IGNITION_STATS);
+    assert(load.control(true,false)==CONTROL_FULL_LOAD);
+    assert(load.control(false,true)==CONTROL_FULL_LOAD);
     // Between the thresholds the state holds in either direction.
     assert(load.update(72,300) && load.update(75,400));
     // A lift ends full load one second after the pedal drops below 70 %.
     assert(load.update(60,1000) && load.update(10,1999));
     assert(!load.update(10,2000));
+    assert(load.control(false,true)==CONTROL_PART_LOAD);
     // Back to full load within the hold restarts it.
     assert(load.update(95,3000) && load.update(50,3100) && load.update(85,3500));
     assert(load.update(50,3600) && load.update(50,4599) && !load.update(50,4600));
@@ -25,6 +32,8 @@ static void checkInterval() {
     assert(watch_sweep_interval(1,0)==FULL_LOAD_SWEEP_MS && watch_sweep_interval(1,50)==250);
     // A slow sweep keeps to a fifth of the link and never slows down below part load.
     assert(watch_sweep_interval(1,80)==400 && watch_sweep_interval(1,300)==1000);
+    assert(stats_ignition_interval(60)==1000 && stats_ignition_interval(240)==1200);
+    assert(FullLoad().control(true,true)==CONTROL_IGNITION_STATS);
     const unsigned pages=G_METER_PAGE;
     assert(unsigned(CONTROL_FULL_LOAD)>pages && unsigned(CONTROL_PART_LOAD)>pages);
 }
