@@ -91,6 +91,8 @@ int most_fake_bind(void)
         if (!strcmp(groups, "malformed-ignition")) six[22] = 0x4e; /* Wrong last DID. */
         if (!strcmp(groups, "busy"))
             fake_dme_refuse("22420548074436", 0x21, 1);
+        if (!strcmp(groups, "boot-busy"))
+            fake_dme_refuse(IGNITION_GROUP, 0x21, 3);
         if (!strcmp(groups, "refuse-ignition"))
             fake_dme_refuse(IGNITION_GROUP, 0x31, 0);
         if (!strcmp(groups, "ignore-ignition"))
@@ -99,6 +101,11 @@ int most_fake_bind(void)
         fake_dme_raw("2248074436", oil, sizeof oil);
         fake_dme_raw("22565856C1", rail, sizeof rail);
         static const uint8_t summary[] = {0x62,0x56,0x24,20,0x59,0xfa,18,0x59,0xfd,22};
+        static const uint8_t loaded[]={0x62,0x56,0x24,20,0x59,0xfa,18,0x59,0xfd,22,
+                                       0x48,0x07,0x1f,0x40,0x58,0x13,100};
+        fake_dme_raw("22562459FA59FD48075813", loaded, sizeof loaded);
+        static const uint8_t load[]={0x62,0x48,0x07,0x1f,0x40,0x58,0x13,100};
+        fake_dme_raw("2248075813", load, sizeof load);
         fake_dme_raw("22562459FA59FD", summary, sizeof summary);
         fake_dme_raw(IGNITION_GROUP, six, sizeof six);
         /* Cylinder 1 already has a single reply. Offer both paths for 2-6. */

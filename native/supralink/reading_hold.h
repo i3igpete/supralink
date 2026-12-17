@@ -202,6 +202,17 @@ public:
         lastPacket=s.time;
         const uint64_t attempts=s.updated & page_channels(page);
         record(s,attempts,true);
+        // A watch read can occupy the summary slot, followed by RPM and
+        // then the delayed summary. Use the remaining comparison lifetime
+        // only on that path. Never revive a failed or expired group.
+        if(source && page==IGNITION_PAGE && s.ignition.time && s.ignition.hold &&
+           (s.updated & watch_channels(1))) {
+            const uint64_t end=s.ignition.time+s.ignition.hold;
+            for(unsigned ch=CYL1;ch<=CYL6;++ch)
+                // The snapshot timestamp is taken after group receipt.
+                if(at[ch]>=s.ignition.time && s.time<=freshUntil[ch] && freshUntil[ch]<end)
+                    freshUntil[ch]=end;
+        }
         const uint64_t rail=BIT(RAIL_ACTUAL)|BIT(RAIL_TARGET);
         if(!(attempts & rail)) return;
         if((chain & rail)!=rail) {

@@ -22,7 +22,9 @@ volatile sig_atomic_t diag_running=1;
 
 uint64_t bd_mono_ms(void) { return clock_ms; }
 int fixture_poll(struct pollfd *fds,nfds_t count,int timeout) {
-    if(count && stream_frames && !selected && clock_ms-START_MS>=switch_ms) {
+    const char *fault=getenv("TEST_IGNITION_FAULT");
+    int returning=selected==1 && fault && !strcmp(fault,"stats-lift") && clock_ms-START_MS>=300;
+    if(count && stream_frames && ((!selected && clock_ms-START_MS>=switch_ms) || returning)) {
         fds->revents=POLLIN;
         return 1;
     }
@@ -30,17 +32,17 @@ int fixture_poll(struct pollfd *fds,nfds_t count,int timeout) {
     return 0;
 }
 ssize_t fixture_read(int fd,void *data,size_t size) {
-    assert(fd==0 && size==1 && !selected);
-    *(unsigned char*)data=(unsigned char)next_page;
-    selected=1;
+    assert(fd==0 && size==1 && selected<2);
+    *(unsigned char*)data=selected ? CONTROL_PART_LOAD : (unsigned char)next_page;
+    ++selected;
     return 1;
 }
 ssize_t fixture_write(int fd,const void *data,size_t size) {
     const struct snapshot *s=data;
     assert(fd==1 && size==sizeof *s);
     if(s->page==IGNITION_PAGE && (s->updated & (63ull<<CYL1))) {
-        assert((s->valid & s->updated)==s->updated);
-        if(s->updated==(63ull<<CYL1)) assert(s->ignition.time==s->time);
+        if(!(s->valid & s->updated)) assert(!s->ignition.time);
+        else if(s->updated==(63ull<<CYL1)) assert(s->ignition.time==s->time);
         else if(reply_ms>25) assert(!s->ignition.time);
     }
     if(stream_frames) {
@@ -64,21 +66,50 @@ int diag_link_request(struct diag_link *link,unsigned ecu,const unsigned char *r
     assert(prefix_size==(size==3 ? 3u : 1u) && prefix[0]==0x62);
     if(size>3) assert(!singles);
     const char *fault=getenv("TEST_IGNITION_FAULT");
-    static unsigned trials, silent;
+    static unsigned trials, silent, context;
+    int extended=size==11 && req[1]==0x56;
+    if(extended || (size==5 && req[1]==0x48 && req[3]==0x58)) {
+        assert(!memcmp(req+size-4,"\x48\x07\x58\x13",4));
+        ++context;
+        if(fault && (!strcmp(fault,"load-timeout") || !strcmp(fault,"load-repeat"))) {
+            static uint64_t retry;
+            assert(clock_ms>=retry);
+            if(context==1 || !strcmp(fault,"load-repeat")) {
+                clock_ms+=2000;
+                link->request_timed_out=1;
+                retry=clock_ms+(context<4 ? 4000u<<(context-1) : 30000u);
+                return -3;
+            }
+        }
+        if(fault && !strcmp(fault,"load-busy") && context<=3) {
+            clock_ms+=reply_ms;
+            *negative=0x21;
+            return -2;
+        }
+        if(fault && (!strcmp(fault,"reject-context") || !strcmp(fault,"disconnect"))) {
+            assert(context==1);
+            clock_ms+=reply_ms;
+            *negative=0x31;
+            return -2;
+        }
+    }
+    static uint64_t last_timeout;
     if(fault && !strcmp(fault,"silent") && size>3) {
         ++silent;
-        assert(silent<=3);
+        if(silent>3) assert(clock_ms-last_timeout>=4000 && size==13);
+        last_timeout=clock_ms+2000;
         clock_ms+=2000;
         link->request_timed_out=1;
         return -3;
     }
-    if(fault && !strcmp(fault,"disconnect") && size==7) {
+    if(fault && ((!strcmp(fault,"disconnect") && size==7) ||
+                 (!strcmp(fault,"disconnect-context") && extended && context==1))) {
         static int lost;
         assert(!lost);
         lost=1;
         return -1;
     }
-    int inject=fault && size==(!strcmp(fault,"summary-busy")?7u:13u) &&
+    int inject=fault && size==(!strcmp(fault,"summary-busy")?11u:13u) &&
                ++trials==(!strcmp(fault,"first-busy")?1u:16u);
     if(size==13 && fault && (!strcmp(fault,"refusal") || !strcmp(fault,"repeated-timeout"))) {
         if(!strcmp(fault,"refusal")) {
@@ -87,8 +118,30 @@ int diag_link_request(struct diag_link *link,unsigned ecu,const unsigned char *r
             *negative=0x31;
             return -2;
         }
-        assert(trials<=3);
+        if(trials>3) assert(clock_ms-last_timeout>=4000);
+        last_timeout=clock_ms+2000;
         clock_ms+=2000; /* MOST_WAIT_MIN_MS */
+        link->request_timed_out=1;
+        return -3;
+    }
+    if(size==13 && fault && (((!strcmp(fault,"boot-busy") || !strcmp(fault,"bad-pass")) && trials<=3) ||
+       (!strcmp(fault,"boot-long") && trials<=5))) {
+        clock_ms+=reply_ms;
+        *negative=0x21;
+        return -2;
+    }
+    if(size==13 && fault && !strncmp(fault,"mixed",5) && trials<=3) {
+        if(trials==(unsigned)(fault[5]-'0')) {
+            clock_ms+=2000;
+            link->request_timed_out=1;
+            return -3;
+        }
+        clock_ms+=reply_ms;
+        *negative=0x21;
+        return -2;
+    }
+    if(size==13 && fault && !strcmp(fault,"boot-timeout") && trials<=3) {
+        clock_ms+=2000;
         link->request_timed_out=1;
         return -3;
     }
@@ -102,7 +155,7 @@ int diag_link_request(struct diag_link *link,unsigned ecu,const unsigned char *r
         link->request_timed_out=1;
         return -3;
     }
-    if(size==7 && req[1]==0x56 && req[2]==0x24 && getenv("TEST_NO_SUMMARY")) {
+    if((size==7 || extended) && req[1]==0x56 && req[2]==0x24 && getenv("TEST_NO_SUMMARY")) {
         clock_ms+=reply_ms;
         *negative=0x31;
         return -2;
@@ -111,6 +164,13 @@ int diag_link_request(struct diag_link *link,unsigned ecu,const unsigned char *r
     unsigned pos=1;
     for(unsigned k=1;k<size;k+=2) {
         unsigned i=0;
+        if(req[k]==0x58 && req[k+1]==0x13) {
+            reply[pos++]=0x58;
+            reply[pos++]=fault && !strcmp(fault,"bad-context") ? 0x12 : 0x13;
+            reply[pos++]=fault && !strcmp(fault,"stats-lift") ? (size==5 ? 17 : 100) :
+                         context==3 ? 17 : context==4 ? 255 : 100;
+            continue;
+        }
         while(i<COUNT(channels) && channels[i].id!=256u*req[k]+req[k+1]) ++i;
         assert(i<COUNT(channels));
         const struct scalar *r=&channels[i];
@@ -118,10 +178,31 @@ int diag_link_request(struct diag_link *link,unsigned ecu,const unsigned char *r
         memcpy(reply+pos,req+k,2);
         pos+=2;
         memset(reply+pos,0,r->bytes);
+        if(r->channel==RPM && size>3 && req[size-1]==0x13) {
+            /* Half-RPM counts. Cross both edges while keeping filling high
+             * except for the lift and unavailable samples on turns 3 and 4. */
+            static const unsigned speeds[]={1500,6000,8000,8000,14000,14001,5999,8000};
+            unsigned raw=context && context<=COUNT(speeds) ? speeds[context-1] : 8000;
+            if(fault && !strcmp(fault,"stats-lift")) raw=8000;
+            reply[pos]=(unsigned char)(raw>>8);
+            reply[pos+1]=(unsigned char)raw;
+        }
+        if(fault && !strcmp(fault,"boot-missing") && size==13 && trials<=3 && r->channel==CYL3)
+            memset(reply+pos,0xff,2);
+        if(size==3 && fault && !strcmp(fault,"bad-pass") && r->channel==CYL3) {
+            static int missed;
+            if(!missed++) memset(reply+pos,0xff,2);
+        }
         if(inject && r->channel==CYL3) {
             if(!strcmp(fault,"missing")) memset(reply+pos,0xff,2);
             if(!strcmp(fault,"malformed")) reply[pos-1]^=1;
         }
+        if(fault && !strcmp(fault,"late-outlier") && size==13 &&
+           ((trials>=4 && r->channel==CYL3) || (trials==5 && r->channel==CYL4)))
+            reply[pos+1]=100;
+        if(fault && !strcmp(fault,"stats-lift") && size==13 &&
+           clock_ms-START_MS>=120 && clock_ms-START_MS<240 && r->channel!=CYL3)
+            reply[pos+1]=100;
         if(outlier && size>3 && r->channel==CYL3) reply[pos+1]=100;
         if(r->channel==AFR) reply[pos]=0x10;
         if(r->channel==COOLANT) reply[pos]=0x0e;
@@ -178,7 +259,7 @@ int main(int argc,char **argv) {
     unsigned disabled=singles ? ~0u : 0;
     uint64_t retry=0;
     int result=collect(&link,gateway_target(),getppid(),&page,1,&disabled,&probe,&retry);
-    if(result==COLLECT_RETRY && getenv("TEST_IGNITION_FAULT") && !strcmp(getenv("TEST_IGNITION_FAULT"),"disconnect"))
+    if(result==COLLECT_RETRY && getenv("TEST_IGNITION_FAULT") && !strncmp(getenv("TEST_IGNITION_FAULT"),"disconnect",10))
         return collect(&link,gateway_target(),getppid(),&page,2,&disabled,&probe,&retry);
     return result;
 }

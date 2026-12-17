@@ -97,12 +97,13 @@ def ignition_groups(executable):
         t, mask, valid = map(int, line.split())
         if mask & (cylinders | summary):
             assert mask & valid == mask
-            assert mask == (summary if len(updates) % 2 else cylinders)
+            assert mask == (summary if len(updates) % 4 == 1 else cylinders)
             updates.append(t)
     assert updates[:4] == [60, 120, 180, 240]
-    gaps = [b-a for a,b in zip(updates,updates[2:])]
-    assert statistics.median(gaps) == 120 and max(gaps) <= 240
-    print("PASS: 60 ms full-load outlier, alternating cylinder and summary groups", file=sys.stderr)
+    cylinders_at = [t for i,t in enumerate(updates) if i % 4 != 1]
+    gaps = [b-a for a,b in zip(cylinders_at,cylinders_at[1:])]
+    assert statistics.median(gaps) == 60 and max(gaps) <= 240
+    print("PASS: 60 ms full-load outlier, three cylinder groups per summary", file=sys.stderr)
 
 
 def ignition_exits(executable):

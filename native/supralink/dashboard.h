@@ -3,7 +3,7 @@
 #include <stdint.h>
 
 /* Bump whenever the collector/plugin pipe record layout changes. */
-#define SUPRALINK_SNAPSHOT_ABI "SupraLink snapshot ABI: 10"
+#define SUPRALINK_SNAPSHOT_ABI "SupraLink snapshot ABI: 13"
 
 enum channel { BOOST, RPM, PEDAL, BRAKE, AFR, INTAKE, OUTSIDE, OIL, COOLANT, TRANS,
                FL_P, FL_T, FR_P, FR_T, RL_P, RL_T, RR_P, RR_T,
@@ -78,19 +78,29 @@ struct pump_test_result {
 };
 enum { ENET_UNKNOWN, ENET_CONFIGURED, ENET_DEFAULT };
 struct enet_target { unsigned char ip[4], source; };
+/* One event per packet. NONE carries no new context. START brackets the
+ * following MOST comparisons. PAIRED qualifies only this cylinder group. */
+enum { IGN_LOAD_NONE, IGN_LOAD_OFF, IGN_LOAD_START, IGN_LOAD_PAIRED, IGN_LOAD_RESET=4 };
+enum { IGN_LOAD_MS=600, IGN_LOAD_WINDOW_MAX=2*IGN_LOAD_MS };
+static inline int ignition_loaded(unsigned rpm_raw,unsigned filling_raw) {
+    /* B58 4807 is 0.5 rpm/count, 5813 is 0.75% relative filling/count.
+     * Provisional thresholds until logged during a loaded drive. */
+    return rpm_raw>=6000 && rpm_raw<=14000 && filling_raw>=80 && filling_raw<255;
+}
 struct snapshot {
     uint64_t time, valid;
     unsigned recent_tires, page;
     double value[CHANNELS];
     uint64_t brake_read, speed_read;
     struct ignition_comparison ignition;
-    /* Scalar reads completed at time, including rejected individual values.
-     * A multi-bit update comes from one validated grouped response. */
+    /* Completed attempts, including failed groups. Check valid for each
+     * result. A page acknowledgement has no updates or valid values. */
     uint64_t updated;
     unsigned link_generation, page_generation;
     struct pump_test_result pump_test[COOLING_PROBES];
     /* The selected address belongs to this link generation. Fits the former tail padding. */
     struct enet_target enet;
+    unsigned char ignition_load; /* Former tail padding. */
 };
 static inline void put(struct snapshot *s, unsigned ch, double value) {
     s->valid |= BIT(ch);

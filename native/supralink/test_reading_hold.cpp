@@ -409,10 +409,23 @@ static void groupedIgnition() {
     hold.observe(group);
     assert(!(staleAt(hold,group,1999)&group.updated));
     assert(staleAt(hold,group,2001)&BIT(CYL5));
-    snapshot failure=most(2000,IGNITION_PAGE);
+    // The collector can publish a millisecond after recording the group.
+    // The next watch slot must still cover the delayed summary and reply.
+    group.time=3001;
+    group.ignition.time=3000;
+    hold.clear();
+    reply(hold,most(2600,IGNITION_PAGE),CYL6,9);
+    hold.observe(group);
+    snapshot watch=group;
+    watch.time=3400;
+    watch.updated=BIT(OIL);
+    put(&watch,OIL,95);
+    hold.observe(watch);
+    assert(!(staleAt(hold,watch,4200)&group.updated));
+    snapshot failure=most(4300,IGNITION_PAGE);
     failure.updated=BIT(CYL5);
     hold.observe(failure);
-    assert(staleAt(hold,failure,2000)&BIT(CYL5));
+    assert(staleAt(hold,failure,4300)&BIT(CYL5));
 }
 
 int main() {

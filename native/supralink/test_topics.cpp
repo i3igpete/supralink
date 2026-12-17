@@ -4,6 +4,7 @@
 #include <stdio.h>
 #include <string.h>
 #include "dashboard.h"
+#include "factory_tires.h"
 #include "readout.h"
 extern "C" int uncompress(unsigned char*,unsigned long*,const unsigned char*,unsigned long);
 static unsigned pageInflations;
@@ -833,6 +834,56 @@ static void check_ignition_table() {
     display.force=true;
     assert(display.render(s,false,3020));
     capture("host-ignition-table.png",display.encode(),display);
+    drive::Watch recording;
+    display.watch=&recording;
+    snapshot load={};
+    load.time=3020; load.page=IGNITION_PAGE;
+    recording.observe(load);
+    display.force=true;
+    assert(display.render(s,false,3020));
+    assert(display.next[(bar2->y+7)*w+bar2->x+display.zoneX(*bar2,-5)]==display.ink(4));
+    load.recent_tires=SNAPSHOT_DME_MOST;
+    load.time=3021;
+    recording.observe(load);
+    display.force=true;
+    assert(display.render(s,false,3021));
+    assert(display.painted.ignition.comparable==63);
+    assert(display.next[(bar2->y+7)*w+bar2->x+display.zoneX(*bar2,-5)]!=display.ink(4));
+    capture("host-ignition-live.png",display.encode(),display);
+    load.time=3022; load.ignition_load=IGN_LOAD_START;
+    recording.observe(load);
+    display.render(s,false,3022);
+    assert(!recording.tracking(3022));
+    snapshot live=s;
+    live.updated=63ull<<CYL1;
+    live.recent_tires=SNAPSHOT_DME_MOST;
+    live.time=live.ignition.time=3023;
+    recording.observe(live);
+    load.time=3024; recording.observe(load);
+    assert(display.render(s,false,3024));
+    assert(display.next[(bar2->y+7)*w+bar2->x+display.zoneX(*bar2,-5)]==display.ink(4));
+    capture("host-ignition-load.png",display.encode(),display);
+    const Slot* check=display.slot(topics::DELTA,topics::IGN_FIRE_ANGLE_CYL_2);
+    assert(check);
+    // The plugin selects the tire source after Drive Watch sees the packet.
+    // That step can strip the transport flag before rendering.
+    snapshot primary=s, shown={};
+    primary.page=IGNITION_PAGE;
+    primary.recent_tires=SNAPSHOT_DME_MOST;
+    factory_tires tires={};
+    select_tire_source(&shown,&primary,&tires,3251);
+    // After a late summary the values are still held but the comparison expired.
+    assert(display.render(shown,false,3251));
+    assert(count_band(display,check->x,check->y,check->width,check->size+6,3)>30);
+    capture("host-ignition-late.png",display.encode(),display);
+    snapshot missing=shown;
+    missing.valid&=~(63ull<<CYL1);
+    assert(display.render(missing,false,5600));
+    assert(count_band(display,check->x,check->y,check->width,check->size+6,0)>30);
+    capture("host-ignition-no-data.png",display.encode(),display);
+    display.watch=0;
+    display.force=true;
+    assert(display.render(s,false,3024));
 
     // Hard expiry can remove a cylinder without leaving a STALE flag.
     snapshot expired=s;

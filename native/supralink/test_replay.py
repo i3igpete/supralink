@@ -91,11 +91,13 @@ def grouped_most_replay(executable):
                         grouped.append(t)
                     if check and valid & updated & (1 << check):
                         slow.append(t)
-                    if len(grouped) >= 3 and (not check or len(slow) >= 2):
+                    # Ignition starts C,S then cycles C,C,C,S. Read through
+                    # the fifth cylinder group to check both summary slots.
+                    if len(grouped) >= (5 if page == 3 else 3) and (not check or len(slow) >= 2):
                         break
                     assert t-start < 3600, (page, grouped, slow)
                 if page == 3:
-                    assert summaries >= 2
+                    assert summaries == 2, (grouped, summaries)
                 gaps = sorted(b-a for a, b in zip(grouped, grouped[1:]))
                 assert gaps[len(gaps)//2] < (350 if page == 2 else 65), (page, gaps)
                 if check:
@@ -179,6 +181,10 @@ def ignition_stream(frames, seconds, angles=GROUP_ANGLES):
         if known is None:
             known = {sweep}
         fresh = updated & cylinders
+        if fresh == cylinders and not valid & fresh:
+            assert not sweep, ("failed group retained comparison", t)
+            current_since = None
+            continue
         if fresh == cylinders:
             # One validated reply: six angles and their comparison, one timestamp.
             assert valid & cylinders == cylinders
@@ -216,7 +222,7 @@ def slow_most_ignition_replay(executable):
 
     for delay in (10, 40, 120):
         interval, sent = most_ignition(executable, "1", delay, grouped)
-        assert sent >= 5 and 2 * delay <= interval <= 2 * delay + 70, (sent, interval)
+        assert sent >= 5 and delay <= interval <= delay + 70, (sent, interval)
 
     def retard(frames, control):
         angles = [10.2, 10.4, 1.0, 10.8, 11.0, 11.2]
@@ -251,6 +257,15 @@ def slow_most_ignition_replay(executable):
         _, sent = most_ignition(executable, fault, 40, fallback)
         assert sent == 1, (fault, sent)
 
+    def startup(frames, control):
+        singles, groups = ignition_stream(frames, 2)
+        assert all(len(s) == 1 for s in singles), singles
+        assert len(groups) >= 5 and groups[0][2] == 63, groups
+        assert groups[0][0] > singles[-1][0]
+
+    most_ignition(executable, "boot-busy", 60, startup)
+    print("PASS: MOST startup recovered on the same Ignition visit")
+
     def temporary(seconds):
         def plan(frames, control):
             singles, groups = ignition_stream(frames, seconds)
@@ -259,7 +274,10 @@ def slow_most_ignition_replay(executable):
 
     for fault, seconds in (("ignore-ignition", 9), ("unavailable-ignition", 3)):
         _, sent = most_ignition(executable, fault, 40, temporary(seconds))
-        assert sent == 3, (fault, sent)
+        if fault == "ignore-ignition":
+            assert sent == 3, (fault, sent)
+        else:
+            assert 4 <= sent <= 5, (fault, sent)
     print("PASS: MOST ignition groups, outlier confirmation, stats, refusal, timeout and unavailable angles")
 
 

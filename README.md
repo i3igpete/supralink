@@ -61,7 +61,7 @@ Compare intake, outside and pre-throttle temperatures and check rail pressure ag
 <td width="50%" valign="top">
 <img src="docs/screenshots/ignition.png" alt="Ignition: the ignition angle of each of the six cylinders, its deviation from the median of all six, and an engine timing card with median, spread and the three DME angles">
 <br><b>Ignition</b><br>
-The ignition angle of each cylinder against the median of all six, so a single cylinder pulling timing stands out. The Engine timing card keeps the worst cylinder of the drive.
+The bars compare each cylinder’s ignition angle with the median of all six at any RPM. On MOST, <b>LIVE ONLY</b> keeps the bars moving and preserves earlier drive records. <b>UNDER LOAD</b> appears after the first accepted comparison with fresh readings from 3,000 through 7,000 RPM and at least 60% relative air filling. Only qualified comparisons update Drive min, Worst this drive and ignition deviation alerts. A late comparison shows <b>STALE</b> in Now when stale labels are enabled. Missing angles show <b>NO DATA</b>. These thresholds are provisional. On HSFZ, confirmed comparisons continue to count at any RPM. The differences alone cannot establish knock or show the DME’s timing corrections.
 </td>
 <td width="50%" valign="top">
 <img src="docs/screenshots/g-meter.png" alt="G Meter: the live g-force dot over the area reached this drive, lateral, longitudinal and combined g with their drive peaks, and oil pressure in corners">
@@ -236,6 +236,8 @@ SupraLink was laid out for the Supra and reads the Supra's engine computer. The 
 
 - To compile fresh vehicle binaries with Clang/LLD, set `STAGED_ROOT` to the staged T24081I runtime, and set `IDRIVE_QNX_CLANG` and `IDRIVE_QNX_LD` to the ARM-capable Clang and LLD executables. The recipe reads `local-inputs/libc-imports.S` and the five QNX startup objects in `local-inputs/crt/`. Run `bash tools/build-native.sh`, then `python3 tools/package-windows.py --payload build/native/SupraLink` for a local Windows ZIP. Framework libraries and QNX runtime inputs are local prerequisites and are not part of this repository.
 - The QNX SDP 6.5 build is also available in `native/supralink/build.sh`. Stage `SupraLink.xml`, `SupraLink_ALL_Images.zip` and `SupraLink_ALL_Widgets.zip` under the output directory's `SupraLink/` folder and set `SUPRALINK_VEHICLE_GATEWAY=installer` for a vehicle worker. The compiler takes generated headers from the output directory first and uses the checked-in headers under `assets/generated/` for the remaining artwork and profiles.
+
+After a native change, refresh the bundled payload from the same successful build. Copy `build/native/SupraLink/libSupraLink.so` and `build/native/SupraLink/supralink-collector-qnx` into `installer/payload/SupraLink/` and `build/native/native.sha256` into `installer/`. Packaging from either the default local build or the bundled dashboard checks the source, compiled artwork inputs and native binary fingerprints before creating the archive.
 
 ### Packaging a numbered release
 
