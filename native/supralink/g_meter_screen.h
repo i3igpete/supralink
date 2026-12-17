@@ -187,8 +187,9 @@ inline void Screen::paintMeter(const gm::View& v) {
     const gm::Value longExtreme[2]={v.extreme[gm::Brake],v.extreme[gm::Accel]};
     int y=RowTop;
     meter::value(*this,NowX,y,26,NowW,v.lateral,SignedG,1);
-    signedBar(*this,y+8,v.lateral,lateralHeld,lateralExtreme,1,1,"Left 1.5","1.5 Right");
-    sidePeaks(*this,y,lateralExtreme,1,1,"L","R");
+    // The plotted force points outward; labels name the opposite turn.
+    signedBar(*this,y+8,v.lateral,lateralHeld,lateralExtreme,1,1,"Right 1.5","1.5 Left");
+    sidePeaks(*this,y,lateralExtreme,1,1,"R","L");
     y+=RowPitch;
     const int longBand=v.longitudinal.value<0?4:v.longitudinal.value>0?2:5;
     meter::value(*this,NowX,y,26,NowW,v.longitudinal,SignedG,longBand);
@@ -209,7 +210,7 @@ inline void Screen::paintMeter(const gm::View& v) {
     plainBar(*this,OilTop+8,top,v.pressure,1,v.lastPressure,gm::Value(),bar?"6 bar":"90 PSI");
     meter::value(*this,FactX,FactTop,26,FactW,v.lastPressure,Pressure,3);
     meter::value(*this,FactX+FactPitch,FactTop,26,FactW,v.lastRpm,EngineRPM,5);
-    label(FactX+2*FactPitch,FactTop,26,v.lastSide?5:0,v.lastSide<0?"Left":v.lastSide>0?"Right":"--",FactW);
+    label(FactX+2*FactPitch,FactTop,26,v.lastSide?5:0,v.lastSide<0?"Right":v.lastSide>0?"Left":"--",FactW);
 }
 }
 #endif

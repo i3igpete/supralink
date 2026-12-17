@@ -84,8 +84,8 @@ def draw(fonts):
         d.text((CENTER_X - r * .7 - 4, CENTER_Y - r * .7 - 2), f"{g:.1f} g", font=light(14), fill=INK, anchor="rs")
     d.text((CENTER_X, CENTER_Y - RADIUS - 9), "BRAKE", font=bold(16), fill=ink(4), anchor="ms")
     d.text((CENTER_X, CENTER_Y + RADIUS + 23), "ACCEL", font=bold(16), fill=ink(2), anchor="ms")
-    d.text((CENTER_X - RADIUS - 9, CENTER_Y + 6), "LEFT", font=bold(16), fill=ink(1), anchor="rs")
-    d.text((CENTER_X + RADIUS + 9, CENTER_Y + 6), "RIGHT", font=bold(16), fill=ink(1), anchor="ls")
+    d.text((CENTER_X - RADIUS - 9, CENTER_Y + 6), "RIGHT", font=bold(16), fill=ink(1), anchor="rs")
+    d.text((CENTER_X + RADIUS + 9, CENTER_Y + 6), "LEFT", font=bold(16), fill=ink(1), anchor="ls")
 
     # --- G FORCES: legend, column heads, row captions ----------------------------
     x0, right = FORCES[0] + LABEL_X, FORCES[2] - RIGHT
