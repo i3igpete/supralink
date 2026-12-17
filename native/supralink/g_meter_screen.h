@@ -143,7 +143,10 @@ inline void signedBar(Screen& screen,int y,const gm::Value& now,const gm::Value*
         if(held[side].valid) screen.tick(s,scale(sign*held[side].value,-Scale,Scale),Screen::ink(5));
         if(extreme[side].valid && peakmarkers::shown()) screen.pointer(s,scale(sign*extreme[side].value,-Scale,Scale));
     }
-    barScale(screen,s,low,"0",high);
+    // Keep the limits at the ends and center each maneuver over its half.
+    barScale(screen,s,"1.5","0","1.5");
+    screen.scaleEnd(s,low,.25,0,8);
+    screen.scaleEnd(s,high,.75,0,8);
 }
 // A bar from zero: the live value in its colour, an amber tick, a pointer.
 inline void plainBar(Screen& screen,int y,double top,const gm::Value& now,int band,
@@ -192,12 +195,12 @@ inline void Screen::paintMeter(const gm::View& v) {
     int y=RowTop;
     meter::value(*this,NowX,y,26,NowW,v.lateral,SignedG,1);
     // The plotted force points outward; labels name the opposite turn.
-    signedBar(*this,y+8,v.lateral,lateralHeld,lateralExtreme,1,1,"Right 1.5","1.5 Left");
+    signedBar(*this,y+8,v.lateral,lateralHeld,lateralExtreme,1,1,"RIGHT","LEFT");
     sidePeaks(*this,y,lateralExtreme,1,1,"R","L");
     y+=RowPitch;
     const int longBand=v.longitudinal.value<0?4:v.longitudinal.value>0?2:5;
     meter::value(*this,NowX,y,26,NowW,v.longitudinal,SignedG,longBand);
-    signedBar(*this,y+8,v.longitudinal,longHeld,longExtreme,4,2,"Brake 1.5","1.5 Accel");
+    signedBar(*this,y+8,v.longitudinal,longHeld,longExtreme,4,2,"BRAKE","ACCEL");
     sidePeaks(*this,y,longExtreme,4,2,"B","A");
     y+=RowPitch;
     gm::Value combined;

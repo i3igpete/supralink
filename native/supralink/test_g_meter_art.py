@@ -22,7 +22,7 @@ class GMeterArtTest(unittest.TestCase):
         self.assertIn('CENTER_X - RADIUS - 9, CENTER_Y + 6), "RIGHT"', source)
         self.assertIn('CENTER_X + RADIUS + 9, CENTER_Y + 6), "LEFT"', source)
         renderer = (HERE / "g_meter_screen.h").read_text(encoding="utf-8")
-        self.assertIn('"Right 1.5","1.5 Left"', renderer)
+        # test_topics.cpp checks the rendered scale labels and their positions.
         self.assertIn('sidePeaks(*this,y,lateralExtreme,1,1,"R","L")', renderer)
         self.assertIn('v.lastSide<0?"Right":v.lastSide>0?"Left":"--"', renderer)
         # Check the committed backplate too: RIGHT is wider than LEFT in Segoe UI.
