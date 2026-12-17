@@ -3,7 +3,7 @@
 #include <stdint.h>
 
 /* Bump whenever the collector/plugin pipe record layout changes. */
-#define SUPRALINK_SNAPSHOT_ABI "SupraLink snapshot ABI: 14"
+#define SUPRALINK_SNAPSHOT_ABI "SupraLink snapshot ABI: 15"
 
 enum channel { BOOST, RPM, PEDAL, BRAKE, AFR, INTAKE, OUTSIDE, OIL, COOLANT, TRANS,
                FL_P, FL_T, FR_P, FR_T, RL_P, RL_T, RR_P, RR_T,
@@ -49,7 +49,7 @@ static inline unsigned watch_interval(unsigned ch) {
     return 2000;
 }
 /* Besides a page number, the plugin sends these bytes on the control pipe
- * when the accelerator crosses the full-load thresholds (full_load.h). */
+ * for pedal load and the local stats page over Ignition. */
 enum { CONTROL_FULL_LOAD = 0x80, CONTROL_PART_LOAD = 0x81, CONTROL_IGNITION_STATS = 0x82, FULL_LOAD_SWEEP_MS = 250 };
 /* Knock control pulls timing under load, so a background cylinder sweep at
  * full load runs every 250 ms instead of every second. A slow link keeps the
@@ -59,14 +59,14 @@ static inline unsigned watch_sweep_interval(int full_load,unsigned sweep_ms) {
     if(!full_load) return normal;
     return spaced<fastest ? fastest : spaced>normal ? normal : spaced;
 }
-/* Hidden passes occupy at most one fifth of the link, including retries. */
+/* Hidden comparisons retain the one-second watch target and 20% ceiling. */
 static inline unsigned stats_ignition_interval(unsigned cost) {
     return 5*cost>watch_interval(CYL1) ? 5*cost : watch_interval(CYL1);
 }
-/* Comparisons are derived from one complete cylinder sweep. Raw angles in
- * value[] continue to update on each individual reply. */
+/* A zero hold selects IGNITION_MAX_AGE_MS for a serial comparison. */
 struct ignition_comparison {
-    uint64_t time, comparable;
+    uint64_t time;
+    uint32_t comparable, hold;
     double median, deviation[6];
 };
 /* The Cooling probe keeps the bytes following the echoed DID. Length is the
@@ -78,9 +78,10 @@ struct pump_test_result {
 };
 enum { ENET_UNKNOWN, ENET_CONFIGURED, ENET_DEFAULT };
 struct enet_target { unsigned char ip[4], source; };
-/* HSFZ uses one optional load check within the angle group. */
-enum { IGN_LOAD_NONE, IGN_LOAD_OFF, IGN_LOAD_PAIRED, IGN_LOAD_RESET=4 };
-enum { IGN_LOAD_MS=600 };
+/* One event per packet. NONE carries no new context. START brackets the
+ * following MOST comparisons. PAIRED qualifies only this cylinder group. */
+enum { IGN_LOAD_NONE, IGN_LOAD_OFF, IGN_LOAD_START, IGN_LOAD_PAIRED, IGN_LOAD_RESET=4 };
+enum { IGN_LOAD_MS=600, IGN_LOAD_WINDOW_MAX=2*IGN_LOAD_MS };
 static inline int ignition_loaded(unsigned rpm_raw,unsigned filling_raw) {
     /* B58 4807 is 0.5 rpm/count, 5813 is 0.75% relative filling/count.
      * Provisional thresholds until logged during a loaded drive. */
@@ -92,8 +93,8 @@ struct snapshot {
     double value[CHANNELS];
     uint64_t brake_read, speed_read;
     struct ignition_comparison ignition;
-    /* Scalar reads completed at time, including rejected individual values.
-     * A multi-bit update comes from one validated grouped response. */
+    /* Completed attempts, including failed groups. Check valid for each
+     * result. A page acknowledgement has no updates or valid values. */
     uint64_t updated;
     unsigned link_generation, page_generation;
     struct pump_test_result pump_test[COOLING_PROBES];
@@ -120,7 +121,7 @@ static inline unsigned page_interval(unsigned page, const struct scalar *r,int g
     if(page==IGNITION_PAGE && ch>=IGN_OUTPUT && ch<=IGN_TARGET) return 100;
     return r->interval;
 }
-/* MOST uses the same targets for individual and grouped requests. */
+/* The alternating Ignition groups bypass individual fallback targets. */
 static inline unsigned most_interval(unsigned page,const struct scalar *r) {
     if(r->channel==BOOST || r->channel==RPM || r->channel==PRESSURE)
         return page==INTAKE_PAGE ? 50 : 20;

@@ -125,7 +125,7 @@ static uint64_t fast_group(unsigned page) {
 
 /* Read the visible fast DME values in a single 0x22 exchange. A partial or
  * unexpected response must never be interpreted as a different gauge. */
-enum { GROUP_TEMPORARY = -2 };
+enum { GROUP_TEMPORARY = -2, GROUP_UNAVAILABLE = -3 };
 static int read_fast_group(struct diag_link *link,uint64_t mask,uint64_t publish,
                            struct snapshot *sample,
                            uint64_t last[],uint64_t started,int load) {
@@ -157,16 +157,25 @@ static int read_fast_group(struct diag_link *link,uint64_t mask,uint64_t publish
        (diag_link_on_most(link) && n==-3)) return GROUP_TEMPORARY;
     if(n!=(int)expected) return 0;
     unsigned pos=1;
+    int unavailable=0;
     for(unsigned j=0;j<count;++j) {
         if(memcmp(reply+pos,request+1+2*j,2)!=0) return 0;
-        pos+=2+channels[members[j]].bytes;
+        const struct scalar *r=channels+members[j];
+        /* A MOST comparison has no use for a partial sweep. Reject it
+         * before any unavailable angle can displace a good single read. */
+        if(mask==fast_group(IGNITION_PAGE) && diag_link_on_most(link)) {
+            double angle;
+            if(!scalar_value(r,reply+pos+2,r->bytes,&angle)) unavailable=1;
+        }
+        pos+=2+r->bytes;
     }
+    if(unavailable) return GROUP_UNAVAILABLE;
     if(load) {
         if(reply[pos]!=0x48 || reply[pos+1]!=7 || reply[pos+4]!=0x58 || reply[pos+5]!=0x13)
             return 0;
         if(bd_mono_ms()-started<=IGN_LOAD_MS &&
            ignition_loaded(256u*reply[pos+2]+reply[pos+3],reply[pos+6]))
-            sample->ignition_load=IGN_LOAD_PAIRED;
+            sample->ignition_load=(unsigned char)load;
     }
     pos=1;
     for(unsigned j=0;j<count;++j) {
@@ -210,6 +219,33 @@ static void update_wheels(struct snapshot *sample,const struct wheel_record reco
         seen |= r->corner_bit;
     }
 }
+/* Retry optional load data only in its normal slot. A refusal is specific
+ * to the request shape. Temporary transport failures survive reconnects
+ * as a cooldown, never as a permanent loss of drive history. */
+struct load_retry {
+    uint64_t after;
+    unsigned backoff, busy;
+    int disabled;
+};
+
+static int load_ready(const struct load_retry *retry,uint64_t now) {
+    return !retry->disabled && now>=retry->after;
+}
+
+static void load_result(struct load_retry *retry,int result,int timeout,uint64_t now) {
+    if(result>0) {
+        retry->busy=retry->backoff=0;
+        retry->after=0;
+    } else if(result==0) {
+        retry->disabled=1;
+    } else if(timeout || result==-1 || ++retry->busy>=3) {
+        retry->busy=0;
+        retry->backoff=retry->backoff ? 2*retry->backoff : 4000;
+        if(retry->backoff>30000) retry->backoff=30000;
+        retry->after=now+retry->backoff;
+    }
+}
+
 /* HSFZ can fit RPM and filling in the six-angle request. Each request
  * shape has its own capability and retry state across page and link changes. */
 struct hsfz_request {
@@ -238,7 +274,8 @@ struct page_subscription {
     struct hsfz_request loaded, angles, timing;
     unsigned page, generation;
     int full_load, pump_on_most, flow_dropped_link;
-    int ignition_stats;
+    struct load_retry summary_load, stats_load;
+    int ignition_stats, summary_disabled; /* Survive a transport reconnect. */
     unsigned char pump_failure[COOLING_PROBES];
 };
 
@@ -300,7 +337,17 @@ static int collect(struct diag_link *link,struct enet_target target,int parent,s
     int deferred=0;
     struct ignition_sweep ignition={0};
     unsigned next_cylinder=CYL1;
-    uint64_t sweep_finished=0;
+    uint64_t sweep_finished=0, sweep_started=0;
+    int sweep_ok=0; /* Ordered scalar pass, independent of display expiry. */
+    /* Prime both groups on entry. After that give the visible cylinders
+     * three turns per summary, with at most one extra confirmation. */
+    enum { FAILURE_LIMIT=3, CYLINDER_TURNS=3 };
+    unsigned cylinder_failures=0, summary_failures=0, consecutive_failures=0;
+    unsigned next_summary=IGN_OUTPUT;
+    unsigned cylinders_left=1;
+    int may_confirm=0, summary_deferred=0, load_boundary=0;
+    uint64_t stats_due=0, ignition_retry_at=0, timeout_until=0;
+    unsigned ignition_backoff=0;
     uint64_t single_cost[CHANNELS]={0};
     uint64_t single_values=0, rail_singles=0;
     uint64_t primed=0,carried=0;
@@ -320,9 +367,11 @@ static int collect(struct diag_link *link,struct enet_target target,int parent,s
     /* Learn the cost of separate angles only after three slow groups.
      * Never interrupt a healthy fast startup with calibration reads. */
     unsigned slow_angles=0, probe_ms=0;
-    int measured_angles=0;
+    /* Cost belongs to a request shape, not the page. A slow short
+     * fallback must not prevent a recovered extended read. */
+    enum { LOADED_ANGLES=1, BARE_ANGLES=2 };
+    unsigned measured_angles=0, costly_angles=0, probe_shape=0;
     int watch_follow=-1;
-    int load_boundary=0;
     if(chassis_due<*chassis_retry_at) chassis_due=*chassis_retry_at;
     while(diag_running && getppid()==parent) {
         unsigned char data[64];
@@ -338,8 +387,11 @@ static int collect(struct diag_link *link,struct enet_target target,int parent,s
             unsigned char selected;
             const int got=(int)read(0,&selected,1);
             if(got==1 && (selected==CONTROL_FULL_LOAD || selected==CONTROL_PART_LOAD || selected==CONTROL_IGNITION_STATS)) {
-                const int stats=selected==CONTROL_IGNITION_STATS;
+                int stats=selected==CONTROL_IGNITION_STATS;
                 if(subscription->ignition_stats!=stats) {
+                    /* A queued return can discard the hidden load reply.
+                     * Keep the boundary until a packet actually goes out. */
+                    if(on_most && sample.page==IGNITION_PAGE) load_boundary=1;
                     if(!on_most && sample.page==IGNITION_PAGE) {
                         /* Never resume half a scalar pass or confirm an
                          * outlier across an intervening hidden visit. */
@@ -352,9 +404,11 @@ static int collect(struct diag_link *link,struct enet_target target,int parent,s
                         probe_ms=slow_angles=0;
                     }
                     subscription->ignition_stats=stats;
+                    if(!stats && sample.ignition.hold>2000) sample.ignition.hold=2000;
+                    cylinders_left=1;
+                    may_confirm=0;
+                    stats_due=0;
                 }
-                /* The load state spans pages and reconnects; it only changes
-                 * how often a hidden cylinder sweep is due. */
                 const int was=subscription->full_load;
                 subscription->full_load=selected==CONTROL_FULL_LOAD;
                 if(subscription->full_load && !was) {
@@ -377,9 +431,17 @@ static int collect(struct diag_link *link,struct enet_target target,int parent,s
                 sample.ignition.time=0;
                 ignition.seen=0;
                 next_cylinder=CYL1;
-                sweep_finished=0;
+                sweep_finished=timeout_until=0;
+                sweep_ok=0;
+                ignition.candidates=0;
+                cylinder_failures=summary_failures=consecutive_failures=0;
+                next_summary=IGN_OUTPUT;
+                cylinders_left=1;
+                may_confirm=summary_deferred=0;
+                stats_due=0;
                 primed=rail_singles=0;
                 deferred=0;
+                ignition_retry_at=ignition_backoff=0;
                 slow_groups=0;
                 previous_read&=carried;
                 penultimate_read&=carried;
@@ -399,32 +461,44 @@ static int collect(struct diag_link *link,struct enet_target target,int parent,s
                 chassis_due=now<*chassis_retry_at?*chassis_retry_at:now;
                 watch_cylinder=watch_sweeps=0;
                 watch_follow=-1;
-                if(!on_most && sample.page==IGNITION_PAGE) {
+                if(selected==IGNITION_PAGE) {
+                    /* Unblock the plugin's next selection before a silent
+                     * first group can hold the control pipe for a timeout. */
                     struct snapshot ack={0};
                     ack.page=selected;
                     ack.time=now;
                     ack.page_generation=sample.page_generation;
                     ack.link_generation=link_generation;
                     ack.enet=target;
+                    if(on_most) ack.recent_tires=SNAPSHOT_DME_MOST;
                     if(write(1,&ack,sizeof ack)!=sizeof ack) return COLLECT_STOP;
+                    continue;
                 }
             }
         }
         int selected=-1;
         const int hsfz_page=!on_most && sample.page==IGNITION_PAGE;
         const int hsfz_stats=hsfz_page && subscription->ignition_stats;
-        const int can_group=hsfz_ready(&subscription->loaded,now) || hsfz_ready(&subscription->angles,now);
+        const unsigned angle_shape=hsfz_ready(&subscription->loaded,now) ? LOADED_ANGLES : BARE_ANGLES;
+        const int can_group=angle_shape==LOADED_ANGLES || hsfz_ready(&subscription->angles,now);
         /* Stats retains the drive watch without foreground timing traffic. */
         const uint64_t wanted=hsfz_stats ? 0 : page_channels(sample.page);
         unsigned page_bit=1u<<sample.page;
-        /* Stream angles in cylinder order on MOST as in beta 7. A slow
-         * six-angle reply blocks every update until the whole group arrives. */
-        const int individual=deferred || (on_most && sample.page==IGNITION_PAGE) ||
-                             ((*disabled_groups | costly_pages) & page_bit);
-        uint64_t group=individual ? 0 : fast_group(sample.page);
+        const int most_ignition=on_most && sample.page==IGNITION_PAGE;
+        const int stats=most_ignition && subscription->ignition_stats;
+        /* Successful singles establish availability, never a shared sample.
+         * Probe only between complete sweeps on the visible page. */
+        const uint64_t cylinders=fast_group(IGNITION_PAGE);
+        const int retry_group=most_ignition && deferred && !stats && sweep_finished &&
+            next_cylinder==CYL1 && watch_follow<0 && now>=ignition_retry_at &&
+            sweep_ok && now>=timeout_until;
+        const int ignition_groups=most_ignition && (!deferred || retry_group) && !(*disabled_groups & page_bit);
+        /* MOST Ignition schedules its two groups separately below. */
+        const int generic_group=!deferred && !most_ignition && !((*disabled_groups | costly_pages) & page_bit);
+        uint64_t group=generic_group ? fast_group(sample.page) : 0;
         /* Get the first readings on screen before an unknown group can time out. */
         int grouped=group && ((confirmed_groups & page_bit) || (primed & group)==group);
-        if(hsfz_page) grouped=can_group && !probe_ms && !(costly_pages & page_bit) &&
+        if(hsfz_page) grouped=can_group && !probe_ms && !(costly_angles & angle_shape) &&
                               next_cylinder==CYL1;
         /* Once a due boost or shift-light RPM read has missed two turns, it
          * gets the next slot. The third slot remains available to other gauges. */
@@ -441,8 +515,12 @@ static int collect(struct diag_link *link,struct enet_target target,int parent,s
         unsigned fastest=~0u;
         unsigned chassis=read_wheels && now>=chassis_due;
         if(chassis) best=1+now-chassis_due;
-        for(unsigned i=0;i<COUNT(channels);++i) {
+        const int waiting_stats=stats && stats_due>now;
+        if(waiting_stats) earliest=stats_due;
+        const unsigned candidates=ignition_groups || waiting_stats ? 0 : COUNT(channels);
+        for(unsigned i=0;i<candidates;++i) {
             const struct scalar *r=channels+i;
+            if(stats && r->channel>CYL6) continue;
             if(r->channel==TURBO_PUMP_CURRENT) continue; /* read with TURBO_PUMP_ACTUAL */
             if(!(wanted & BIT(r->channel)) || (on_most && r->target!=0x12)) continue;
             // A silent test channel must not force the whole page into a reconnect loop.
@@ -583,24 +661,138 @@ static int collect(struct diag_link *link,struct enet_target target,int parent,s
                 cylinder_turn=1;
             }
         }
+        const int comparison_turn=ignition_groups && cylinders_left && (!stats || now>=stats_due);
+        const int summary_turn=ignition_groups && !cylinders_left && !stats;
+        if(summary_turn) best=1; /* Due background work may interrupt the pair. */
         const int continuing=watch_follow>=0 || watch_cylinder;
         const int visible_sweep=sample.page==IGNITION_PAGE && !hsfz_stats && !grouped && next_cylinder!=CYL1;
         const int idle=!best && visible_due>=now+(on_most ? 20 : watch_cost);
         /* Overview with separate reads already shares its third turn
          * between all other gauges on HSFZ. MOST protects due turns above. */
         const int lend=now>=busy_lend_at && (on_most || sample.page!=0 || grouped);
-        const int spare=background>=0 && !reserved_selected && !visible_sweep &&
+        const int spare=background>=0 && !reserved_selected && !visible_sweep && !comparison_turn &&
             (continuing || idle || lend || cylinder_turn);
         if(spare && !continuing && !idle && !cylinder_turn) busy_lend_at=now+busy_lend_ms;
-        if(!spare && !best) {
+        if(!spare && !best && !comparison_turn) {
             /* A due watch read that does not fit waits for the visible read. */
             const uint64_t until=background>=0 ? visible_due : earliest;
             const unsigned wait=until>now ? (unsigned)(until-now) : 0;
             poll(NULL,0,wait<20?(int)wait:20);
             continue;
         }
-        uint64_t read_channels=spare || chassis ? 0 : BIT(channels[selected].channel);
-        if(spare) {
+        /* If only the summary was refused, rotate its three scalar reads
+         * through the same slot without losing the working cylinder group. */
+        const int extended=summary_turn && load_ready(&subscription->summary_load,now);
+        const int summary_single=summary_turn && !extended && (subscription->summary_disabled || summary_deferred);
+        if(summary_single && !spare) {
+            selected=channel_index(next_summary);
+            next_summary=next_summary==IGN_TARGET ? IGN_OUTPUT : next_summary+1;
+            cylinders_left=CYLINDER_TURNS;
+            may_confirm=1;
+        }
+        uint64_t read_channels=0;
+        if(comparison_turn || (summary_turn && !summary_single && !spare)) {
+            const uint64_t mask=comparison_turn ? cylinders : BIT(IGN_OUTPUT)|BIT(IGN_ACTUAL)|BIT(IGN_TARGET);
+            /* The six-angle MOST request stays byte-for-byte unchanged.
+             * The timing slot carries RPM and relative filling. Stats has
+             * no timing slot, so budget both reads as one hidden check. */
+            if(stats && load_ready(&subscription->stats_load,now)) {
+                int rc=read_fast_group(link,0,0,&sample,last,now,IGN_LOAD_PAIRED);
+                load_result(&subscription->stats_load,rc,link->request_timed_out,bd_mono_ms());
+                if(rc==-1) goto link_lost;
+                // A page change during the optional check takes priority over
+                // another possible timeout. Charge the attempted read either way.
+                if(poll(&control,1,0)>0 && (control.revents&POLLIN)) {
+                    stats_due=now+stats_ignition_interval((unsigned)(bd_mono_ms()-now));
+                    continue;
+                }
+            }
+            const int result=read_fast_group(link,mask,mask,&sample,last,now,extended?IGN_LOAD_START:0);
+            const uint64_t completed=bd_mono_ms();
+            if(extended) load_result(&subscription->summary_load,result,link->request_timed_out,completed);
+            const unsigned cost=(unsigned)(completed-now);
+            if(stats) {
+                stats_due=now+stats_ignition_interval(cost);
+                if(cost>IGN_LOAD_MS || result<=0) sample.ignition_load=IGN_LOAD_OFF;
+            }
+            if(!stats) {
+                if(comparison_turn) --cylinders_left;
+                else {
+                    cylinders_left=CYLINDER_TURNS;
+                    may_confirm=1;
+                }
+            }
+            read_channels=mask;
+            if(result<=0) {
+                /* Publish this failed attempt. ReadingHold can retain the
+                 * last values as stale without refreshing their timestamps. */
+                sample.valid&=~mask;
+                sample.ignition_load=IGN_LOAD_OFF;
+                if(link->request_timed_out) timeout_until=completed+busy_lend_ms;
+                /* A refusal of the optional longer request does not imply
+                 * refusal of the original three-value timing group. */
+                const int permanent=!extended && (result==0 || result==-1);
+                if(comparison_turn) {
+                    sample.ignition.time=0;
+                    ignition.seen=ignition.candidates=0;
+                    if(permanent) *disabled_groups |= page_bit;
+                    else if(++cylinder_failures>=FAILURE_LIMIT) deferred=1;
+                } else {
+                    if(permanent) subscription->summary_disabled=1;
+                    else if(extended) summary_failures=0;
+                    else if(++summary_failures>=FAILURE_LIMIT) summary_deferred=1;
+                }
+                if(++consecutive_failures>=FAILURE_LIMIT) deferred=1;
+                if(deferred && !(*disabled_groups & page_bit)) {
+                    /* The first healthy sweep can recover a busy route immediately.
+                     * Space out failed probes, especially silent two-second waits. */
+                    if(link->request_timed_out && ignition_backoff<busy_lend_ms)
+                        ignition_backoff=busy_lend_ms;
+                    ignition_retry_at=completed+ignition_backoff;
+                    ignition_backoff=ignition_backoff ? 2*ignition_backoff : 1000;
+                    if(ignition_backoff>30000) ignition_backoff=30000;
+                    sweep_finished=0;
+                    cylinders_left=1;
+                    may_confirm=0;
+                }
+                if(deferred || (*disabled_groups & page_bit)) {
+                    sample.ignition.time=0;
+                    ignition.seen=ignition.candidates=0;
+                }
+                if(result==-1) goto link_lost;
+            } else if(comparison_turn) {
+                consecutive_failures=0;
+                if(retry_group) {
+                    deferred=0;
+                    timeout_until=ignition_retry_at=ignition_backoff=0;
+                    /* A scalar candidate cannot confirm a grouped outlier. */
+                    sample.ignition.time=0;
+                    ignition.candidates=0;
+                }
+                cylinder_failures=0;
+                confirmed_groups |= page_bit;
+                ignition.seen=0;
+                /* One receipt timestamp. Reserve two rotations, including
+                 * room for a pressure/RPM pair before a summary. */
+                uint64_t period=2*cost;
+                if(sample.ignition.time && completed-sample.ignition.time>period)
+                    period=completed-sample.ignition.time;
+                if(period>1000) period=1000;
+                /* Hidden groups may be farther apart than the visible age
+                 * limit. Keep the candidate through its confirmation turn. */
+                if(stats) period=stats_ignition_interval(cost);
+                for(unsigned ch=CYL1;ch<=CYL6;++ch)
+                    record_cylinder(&ignition,&sample,ch,completed);
+                /* Only unconfirmed deviations can move the summary back.
+                 * A sustained confirmed deviation needs no additional read. */
+                if(!stats && !cylinders_left && may_confirm &&
+                   (ignition.candidates & ~sample.ignition.comparable)) {
+                    cylinders_left=1;
+                    may_confirm=0;
+                }
+                sample.ignition.hold=period*2<IGNITION_MAX_AGE_MS ? IGNITION_MAX_AGE_MS : (unsigned)(period*2);
+            } else consecutive_failures=summary_failures=0;
+        } else if(spare) {
             const struct scalar *r=channels+background;
             int swept=0;
             if(hsfz_stats && r->channel==CYL1 && !watch_sweeps) stats_started=now;
@@ -674,6 +866,7 @@ static int collect(struct diag_link *link,struct enet_target target,int parent,s
             chassis_due=now+(matched?200:CHASSIS_RETRY_MS);
         } else {
             const struct scalar *r=channels+selected;
+            read_channels=BIT(r->channel);
             const uint64_t group_reads=group & ~rail_singles;
             if(hsfz_page && grouped && (group_reads & BIT(r->channel))) {
                 read_channels=group_reads;
@@ -681,10 +874,12 @@ static int collect(struct diag_link *link,struct enet_target target,int parent,s
                 if(result==-1) goto link_lost;
                 if(result>0) confirmed_groups |= page_bit;
                 const unsigned elapsed=(unsigned)(bd_mono_ms()-now);
-                if(result>0 && sample.ignition.time && elapsed>=40 && !measured_angles) {
+                if(probe_shape!=angle_shape) slow_angles=0;
+                probe_shape=angle_shape;
+                if(result>0 && sample.ignition.time && elapsed>=40 && !(measured_angles & angle_shape)) {
                     if(++slow_angles>=3) probe_ms=elapsed;
                 } else slow_angles=0;
-            } else if(hsfz_page && grouped && r->channel>=IGN_OUTPUT && r->channel<=IGN_TARGET &&
+            } else if(hsfz_page && r->channel>=IGN_OUTPUT && r->channel<=IGN_TARGET &&
                       hsfz_ready(&subscription->timing,now)) {
                 read_channels=BIT(IGN_OUTPUT)|BIT(IGN_ACTUAL)|BIT(IGN_TARGET);
                 int result=read_fast_group(link,read_channels,read_channels,&sample,last,now,0);
@@ -766,7 +961,13 @@ static int collect(struct diag_link *link,struct enet_target target,int parent,s
                     rail_singles &= ~(read_channels & ~sample.valid);
                 }
                 if(r->channel>=CYL1 && r->channel<=CYL6) {
-                    record_cylinder(&ignition,&sample,r->channel,bd_mono_ms());
+                    const uint64_t completed=bd_mono_ms();
+                    if(r->channel==CYL1) {
+                        sweep_started=now;
+                        sweep_ok=1;
+                    }
+                    if(!(sample.valid & read_channels)) sweep_ok=0;
+                    record_cylinder(&ignition,&sample,r->channel,completed);
                     next_cylinder=r->channel==CYL6 ? CYL1 : r->channel+1;
                     if(r->channel==CYL6 && probe_ms) {
                         uint64_t separate=0;
@@ -774,11 +975,17 @@ static int collect(struct diag_link *link,struct enet_target target,int parent,s
                         /* Keep grouped-only values and any working comparison
                          * that a slower serial pass cannot reproduce. */
                         if((single_values & group)==group && sample.ignition.time &&
-                           10*probe_ms>=9*separate) costly_pages |= page_bit;
-                        measured_angles=1;
+                           10*probe_ms>=9*separate) costly_angles |= probe_shape;
+                        measured_angles |= probe_shape;
                         probe_ms=0;
                     }
-                    if(r->channel==CYL6) sweep_finished=bd_mono_ms();
+                    if(r->channel==CYL6) {
+                        sweep_finished=completed;
+                        /* Charge every exchange in the hidden pass, including
+                         * failed reads, against its start-to-start budget. */
+                        if(stats) stats_due=sweep_started+
+                            stats_ignition_interval((unsigned)(completed-sweep_started));
+                    }
                 }
                 last[selected]=now;
                 primed |= BIT(r->channel);
@@ -821,6 +1028,14 @@ link_lost:
         sample.valid=sample.ignition.time=0;
         sample.updated=page_channels(sample.page);
         sample.ignition_load=IGN_LOAD_OFF;
+        if(write(1,&sample,sizeof sample)!=sizeof sample) return COLLECT_STOP;
+    }
+    if(on_most && sample.page==IGNITION_PAGE) {
+        sample.time=bd_mono_ms();
+        sample.updated=page_channels(sample.page);
+        sample.ignition_load=IGN_LOAD_OFF;
+        sample.valid=sample.ignition.time=0;
+        sample.recent_tires=SNAPSHOT_DME_MOST;
         if(write(1,&sample,sizeof sample)!=sizeof sample) return COLLECT_STOP;
     }
     if(sample.page==OIL_PAGE) {

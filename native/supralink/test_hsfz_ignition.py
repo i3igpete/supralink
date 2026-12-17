@@ -6,7 +6,7 @@ import subprocess
 import sys
 import threading
 
-from test_latency import CYLINDER_BITS, CYLINDERS, LOADED_GROUP, TIMING_GROUP, GroupCostECU
+from test_latency import IGN_LOAD_PAIRED, CYLINDER_BITS, CYLINDERS, LOADED_GROUP, TIMING_GROUP, GroupCostECU
 from test_replay import CYLINDER_GROUP, EXCHANGE, EXCHANGE_OFFSET, FRAME, IGNITION, IGNITION_OFFSET, packets
 
 SUMMARY = 7 << 31
@@ -14,6 +14,9 @@ SUMMARY = 7 << 31
 
 class IgnitionECU(GroupCostECU):
     def reply_delay(self, pid, did_count):
+        if pid == CYLINDER_GROUP and getattr(self.server, "slow_short", False):
+            self.server.requests.append(pid)
+            return .095
         if pid == getattr(self.server, "timeout_once", None):
             self.server.timeout_once = None
             return .800  # Beyond the 650 ms HSFZ deadline.
@@ -59,7 +62,7 @@ def startup(worker):
         for stamp, mask, valid, _, sweep, comparable, load in frames(child):
             if mask & CYLINDER_BITS:
                 assert mask == CYLINDER_BITS and valid & mask == mask and sweep and comparable == 63
-                assert load == 2
+                assert load == IGN_LOAD_PAIRED
                 groups.append(stamp)
             if mask & SUMMARY:
                 assert mask == SUMMARY and valid & mask == mask
@@ -76,12 +79,17 @@ def startup(worker):
                 hidden.append(stamp)
             if len(hidden) == 4:
                 break
-        assert min(b-a for a,b in zip(hidden[-3:],hidden[-2:])) >= 1000, hidden
         child.stdin.write(bytes([0x81]))
         for stamp, mask, *_ in frames(child):
             if mask == SUMMARY:
                 assert stamp-hidden[-1] < 500
                 break
+        # Stats schedules from request start. Reply timestamps also include
+        # variable ECU delay. Allow loopback scheduling jitter at the receiver.
+        starts = [start for pid, start, _ in server.trace if pid == LOADED_GROUP]
+        end = len(groups) + len(hidden)
+        stats = starts[end-3:end]
+        assert len(stats) == 3 and all(b-a >= .990 for a, b in zip(stats, stats[1:])), stats
 
 
 def transitions(worker):
@@ -126,7 +134,7 @@ def background(worker):
         for t, mask, valid, _, sweep, _, event in frames(child, 6):
             if mask & CYLINDER_BITS:
                 assert mask == CYLINDER_BITS and valid & mask == mask
-                assert event == 2 and sweep
+                assert event == IGN_LOAD_PAIRED and sweep
                 groups.append(t)
                 if len(groups) == 3:
                     break
@@ -140,6 +148,28 @@ def background(worker):
     print("PASS: HSFZ background groups and independent timing fallback")
 
 
+def independent_groups(worker):
+    # The timing group can work even when both cylinder lists are refused.
+    with trial(worker, reject_angles=True) as (child, server):
+        for _, mask, *_ in frames(child, 2):
+            if mask == SUMMARY:
+                assert CYLINDERS[-1] in server.requests
+                break
+    print("PASS: HSFZ timing group survives scalar angle fallback")
+
+
+def slow_fallback(worker):
+    # A temporarily busy extension must remain eligible after the shorter
+    # group loses to individual reads in a cost comparison.
+    with trial(worker, busy_once=LOADED_GROUP, slow_short=True) as (child, server):
+        for _, mask, _, _, sweep, _, event in frames(child, 7):
+            if mask == CYLINDER_BITS and sweep and event == IGN_LOAD_PAIRED:
+                assert server.requests.count(CYLINDER_GROUP) == 3
+                assert CYLINDERS[-1] in server.requests
+                break
+    print("PASS: loaded group recovers after a costly fallback")
+
+
 def recovery(worker):
     for fault in ("busy_once", "disconnect_after", "timeout_once"):
         with trial(worker, **{fault: LOADED_GROUP}) as (child, server):
@@ -147,7 +177,7 @@ def recovery(worker):
             for _, mask, valid, link, sweep, _, load in frames(child, 8):
                 if mask != CYLINDER_BITS or not sweep:
                     continue
-                if load == 2:
+                if load == IGN_LOAD_PAIRED:
                     assert short and (fault == "busy_once" or link > 1)
                     break
                 short = True
@@ -160,4 +190,6 @@ if __name__ == "__main__":
     startup(exe)
     transitions(exe)
     background(exe)
+    independent_groups(exe)
+    slow_fallback(exe)
     recovery(exe)

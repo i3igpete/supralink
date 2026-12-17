@@ -129,7 +129,6 @@ static void checkViewedRedRecovery() {
 static snapshot sweep(uint64_t t,uint64_t comparable,const double deviation[6],unsigned page=1) {
     snapshot s=snapshot();
     s.time=t; s.page=page; s.updated=63ull<<CYL1;
-    s.ignition_load=IGN_LOAD_PAIRED;
     for(unsigned i=0;i<6;++i) put(&s,CYL1+i,10+deviation[i]);
     s.ignition.time=t; s.ignition.median=10; s.ignition.comparable=comparable;
     for(unsigned i=0;i<6;++i) s.ignition.deviation[i]=deviation[i];
@@ -137,6 +136,126 @@ static snapshot sweep(uint64_t t,uint64_t comparable,const double deviation[6],u
 }
 
 static void checkLoadFilter() {
+    const double calm[6]={0,-1,0,0,0,0}, low[6]={0,-7,0,0,0,0};
+    drive::Watch w;
+    snapshot context={};
+    context.page=IGNITION_PAGE;
+    context.recent_tires=SNAPSHOT_DME_MOST;
+    context.updated=7ull<<IGN_OUTPUT;
+    // RPM is half a revolution/minute per count, filling is 0.75% per count.
+    assert(!ignition_loaded(1600,17) && !ignition_loaded(5000,100));
+    assert(!ignition_loaded(5999,100) && ignition_loaded(6000,80));
+    assert(ignition_loaded(14000,80) && !ignition_loaded(14001,100));
+    assert(!ignition_loaded(6000,79) && !ignition_loaded(10000,0));
+    assert(!ignition_loaded(65535,80) && !ignition_loaded(10000,255));
+    snapshot idle=sweep(900,63,low,IGNITION_PAGE);
+    idle.ignition_load=IGN_LOAD_OFF;
+    idle.recent_tires=SNAPSHOT_DME_MOST;
+    w.observe(idle);
+    assert(!w.hasRetard(1) && !w.redAlert(900));
+    context.time=1000; context.ignition_load=IGN_LOAD_START;
+    w.observe(context);
+    assert(!w.tracking(1000));  // Wait for a completed interval.
+    // A low-load candidate cannot confirm the first loaded outlier.
+    snapshot live=sweep(1060,63,low,IGNITION_PAGE);
+    live.recent_tires=SNAPSHOT_DME_MOST;
+    w.observe(live);
+    context.time=1150; w.observe(context);
+    assert(!w.hasRetard(1) && !w.redAlert(1150));
+    live=sweep(1210,63,calm,IGNITION_PAGE);
+    live.recent_tires=SNAPSHOT_DME_MOST;
+    w.observe(live);
+    context.time=1260; w.observe(context);
+    assert(w.retard(1)==-1 && w.tracking(1260));
+    // Lift detected on the next summary discards the intervening readings.
+    live=sweep(1320,63,low,IGNITION_PAGE);
+    live.recent_tires=SNAPSHOT_DME_MOST;
+    w.observe(live);
+    context.time=1380; context.ignition_load=IGN_LOAD_OFF; w.observe(context);
+    assert(!w.tracking(1380) && w.retard(1)==-1 && !w.redAlert(1380));
+    context.time=1500; context.ignition_load=IGN_LOAD_START; w.observe(context);
+    live.time=live.ignition.time=1560; w.observe(live);
+    live.time=live.ignition.time=1620; w.observe(live);
+    assert(!w.tracking(2201));
+    context.time=2300; w.observe(context);
+    assert(w.retard(1)==-1 && !w.redAlert(2300));
+    live.time=live.ignition.time=2360; w.observe(live);
+    live.time=live.ignition.time=2420; w.observe(live);
+    context.time=2500; w.observe(context);
+    assert(w.redAlert(2500) && w.retard(1)==-7);
+    context.time=2600; context.ignition_load=IGN_LOAD_OFF; w.observe(context);
+    assert(!w.tracking(2600) && w.retard(1)==-7 && w.band(IGNITION_PAGE,2600)==0);
+    snapshot enet=sweep(2610,63,low,IGNITION_PAGE);
+    enet.link_generation=1;
+    w.observe(enet);
+    // Switching transport clears the active band but preserves an unseen warning.
+    assert(!w.band(IGNITION_PAGE,2610) && w.redAlert(2610) && w.retard(1)==-7);
+    w.reset();
+    assert(!w.tracking(2600) && !w.hasRetard(1));
+    context.time=2700; context.ignition_load=IGN_LOAD_START; w.observe(context);
+    live.time=live.ignition.time=2760; live.link_generation=1;
+    w.observe(live);
+    assert(!w.tracking(2760) && !w.hasRetard(1));
+}
+
+static void checkLoadContinuity() {
+    const double low[6]={0,-7,0,0,0,0};
+    const unsigned costs[]={60,120,150,151,200,250,300,301,400};
+    for(unsigned j=0;j<sizeof costs/sizeof costs[0];++j) {
+        drive::Watch w;
+        const unsigned cost=costs[j];
+        snapshot s={};
+        s.recent_tires=SNAPSHOT_DME_MOST;
+        s.page=IGNITION_PAGE;
+        s.time=1000; s.ignition_load=IGN_LOAD_START;
+        w.observe(s);
+        for(unsigned i=0;i<3;++i) {
+            for(unsigned k=1;k<=3;++k) {
+                snapshot live=sweep(s.time+k*cost,63,low,IGNITION_PAGE);
+                live.recent_tires=SNAPSHOT_DME_MOST;
+                w.observe(live);
+            }
+            s.time+=4*cost;
+            w.observe(s);
+        }
+        assert(w.tracking(s.time)==(cost<=300));
+        assert(w.hasRetard(1)==(cost<=300));
+        if(cost>300) continue;
+        assert(w.redAlert(s.time));
+        w.seen(IGNITION_PAGE,s.time);
+        s.ignition_load=IGN_LOAD_NONE;
+        s.page=OVERVIEW_PAGE; ++s.page_generation;
+        s.time+=60; w.observe(s);
+        assert(!w.tracking(s.time) && w.redAlert(s.time));
+        assert(!w.redAlert(s.time+3000));
+    }
+    // A hidden lift may be discarded by the collector to process a queued
+    // return. The first visible group must invalidate the pending red.
+    drive::Watch w;
+    snapshot c={};
+    c.recent_tires=SNAPSHOT_DME_MOST;
+    c.page=IGNITION_PAGE; c.time=120; c.ignition_load=IGN_LOAD_START;
+    w.observe(c);
+    snapshot a=sweep(180,63,low,IGNITION_PAGE);
+    a.recent_tires=SNAPSHOT_DME_MOST;
+    w.observe(a);
+    a.time=a.ignition.time=240; w.observe(a);
+    a.time=a.ignition.time=360; a.ignition_load=IGN_LOAD_RESET; w.observe(a);
+    c.time=420; w.observe(c);
+    assert(!w.redAlert(420) && !w.hasRetard(1));
+}
+
+static snapshot enetSweep(uint64_t t,uint64_t comparable,const double deviation[6],unsigned page=1) {
+    snapshot s=snapshot();
+    s.time=t; s.page=page; s.updated=63ull<<CYL1;
+    s.ignition_load=IGN_LOAD_PAIRED;
+    for(unsigned i=0;i<6;++i) put(&s,CYL1+i,10+deviation[i]);
+    s.ignition.time=t; s.ignition.median=10; s.ignition.comparable=comparable;
+    for(unsigned i=0;i<6;++i) s.ignition.deviation[i]=deviation[i];
+    return s;
+}
+
+static void checkEnetFilter() {
     const double low[6]={0,-7,0,0,0,0};
     drive::Watch w;
     // RPM is half a revolution/minute per count, filling is 0.75% per count.
@@ -146,7 +265,7 @@ static void checkLoadFilter() {
     assert(!ignition_loaded(6000,79) && !ignition_loaded(10000,0));
     assert(!ignition_loaded(65535,80) && !ignition_loaded(10000,255));
 
-    snapshot s=sweep(1000,63,low);
+    snapshot s=enetSweep(1000,63,low);
     s.ignition_load=IGN_LOAD_OFF;
     w.observe(s);
     assert(!w.hasRetard(1) && !w.redAlert(1000));
@@ -182,22 +301,22 @@ static void checkLoadFilter() {
     s.time=s.ignition.time=1900;
     s.recent_tires=SNAPSHOT_DME_MOST;
     w.observe(s);
-    assert(!w.filtersIgnition() && w.retard(1)==-9);
+    assert(!w.tracking(1900) && w.retard(1)==-7);
 }
 
 static void checkIgnition() {
     drive::Watch watch;
     const double calm[6]={.2,-.4,.1,0,.3,-.2};
-    watch.observe(sweep(1000,63,calm));
+    watch.observe(enetSweep(1000,63,calm));
     assert(watch.hasRetard(1) && watch.retard(1)==-.4 && watch.band(IGNITION_PAGE,1000)==0);
     // An unconfirmed large deviation (not comparable) is never kept.
     const double knock[6]={.2,-6.4,.1,0,.3,-.2};
-    watch.observe(sweep(2000,63&~2u,knock));
+    watch.observe(enetSweep(2000,63&~2u,knock));
     assert(watch.retard(1)==-.4);
-    watch.observe(sweep(2100,63,knock));
+    watch.observe(enetSweep(2100,63,knock));
     assert(watch.retard(1)==-6.4 && watch.band(IGNITION_PAGE,2100)==4);
     // Each sweep counts once; later snapshots repeat its comparison.
-    snapshot repeat=sweep(2100,63,knock);
+    snapshot repeat=enetSweep(2100,63,knock);
     repeat.time=2150;
     watch.observe(repeat);
     assert(watch.band(IGNITION_PAGE,2150)==4);
@@ -209,20 +328,20 @@ static void checkIgnition() {
     watch.seen(IGNITION_PAGE,2100+drive::ALERT_MS+1);
     assert(!watch.redAlert(2100+drive::ALERT_MS+1));
     // The most negative value stays for the drive.
-    watch.observe(sweep(9000,63,calm));
+    watch.observe(enetSweep(9000,63,calm));
     assert(watch.retard(1)==-6.4);
     // A different cylinder can start a new event even while the viewed one is still red.
-    watch.observe(sweep(9100,63,knock));
+    watch.observe(enetSweep(9100,63,knock));
     watch.seen(IGNITION_PAGE,9100);
-    watch.observe(sweep(9200,63,knock));
+    watch.observe(enetSweep(9200,63,knock));
     const double secondCylinder[6]={.2,-6.4,-6.1,0,.3,-.2};
-    watch.observe(sweep(9300,63,secondCylinder));
-    watch.observe(sweep(9400,63,calm));
+    watch.observe(enetSweep(9300,63,secondCylinder));
+    watch.observe(enetSweep(9400,63,calm));
     assert(watch.redAlert(9400));
     watch.seen(IGNITION_PAGE,9400);
     assert(!watch.redAlert(9400));
     // An old comparison carried in a later snapshot is not a new sweep.
-    snapshot old=sweep(9500,63,knock);
+    snapshot old=enetSweep(9500,63,knock);
     old.ignition.time=9000-IGNITION_MAX_AGE_MS-1;
     watch.reset();
     watch.observe(old);
@@ -254,7 +373,31 @@ static void checkBarPeaks() {
     assert(!watch.has(drive::RPM_MAX) && !watch.has(drive::FAN_REQUEST_MAX) && !watch.has(drive::PUMP_MAX));
 }
 
+static void checkStatsIgnitionAlert() {
+    drive::Watch watch;
+    ignition_sweep history={};
+    snapshot s={};
+    s.page=IGNITION_PAGE;
+    s.recent_tires=SNAPSHOT_DME_MOST;
+    s.updated=63ull<<CYL1;
+    for(unsigned i=0;i<6;++i) put(&s,CYL1+i,i==2?1:10);
+    // Stats keeps the Ignition subscription but does not acknowledge its alerts.
+    for(unsigned t=1000;t<=2000;t+=1000) {
+        s.time=t;
+        for(unsigned i=0;i<6;++i) record_cylinder(&history,&s,CYL1+i,t);
+        s.ignition.hold=2000;
+        s.ignition_load=IGN_LOAD_PAIRED;
+        watch.observe(s);
+        assert(watch.redAlert(t)==(t==2000));
+    }
+    assert(watch.hasRetard(2) && watch.retard(2)==-9);
+    assert(watch.redAlert(6000));
+    watch.seen(IGNITION_PAGE,6000);
+    assert(!watch.redAlert(6000));
+}
+
 int main() {
+    checkStatsIgnitionAlert();
     checkTemperaturePeaks();
     drive::Watch flow;
     assert(!flow.has(drive::FUEL_FLOW_MAX));
@@ -275,8 +418,10 @@ int main() {
     checkMargin();
     checkMarkers();
     checkViewedRedRecovery();
-    checkLoadFilter();
     checkIgnition();
+    checkLoadContinuity();
+    checkLoadFilter();
+    checkEnetFilter();
     checkBarPeaks();
     puts("PASS: drive peaks from every completed read, paired pressure margins, latched tab markers, confirmed ignition deviations and the bar peaks");
 }

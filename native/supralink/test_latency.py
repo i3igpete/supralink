@@ -10,7 +10,7 @@ import threading
 import time
 
 from fixture import payload
-from test_replay import EXCHANGE_OFFSET, IGNITION_OFFSET, CYLINDER_GROUP, EXCHANGE, FRAME, OIL_GROUP, OVERVIEW_GROUP, RAIL_GROUP, packets
+from test_replay import EXCHANGE_OFFSET, IGNITION, IGNITION_OFFSET, CYLINDER_GROUP, EXCHANGE, FRAME, OIL_GROUP, OVERVIEW_GROUP, RAIL_GROUP, packets
 
 
 # Change these signals on every read so repeated snapshots cannot hide old data.
@@ -24,9 +24,10 @@ SIGNALS = {
 }
 CYLINDERS = tuple(SIGNALS[f"ign{i}"][1] for i in range(6))
 CYLINDER_BITS = 63 << 25
+IGN_LOAD_PAIRED = 3
 LOADED_GROUP = CYLINDER_GROUP + "48075813"
 TIMING_GROUP = "22562459fa59fd"
-IGNITION = struct.Struct("<QQ7d")
+
 
 
 class PacedECU(socketserver.StreamRequestHandler):
@@ -68,7 +69,8 @@ class PacedECU(socketserver.StreamRequestHandler):
                 if pid == getattr(self.server, "busy_once", None):
                     self.server.busy_once = None
                     reply = bytes.fromhex("7f2221")
-                elif self.server.single_only or (pid == LOADED_GROUP and
+                elif self.server.single_only or (pid in (CYLINDER_GROUP, LOADED_GROUP) and
+                                                  getattr(self.server, "reject_angles", False)) or (pid == LOADED_GROUP and
                                                getattr(self.server, "reject_load", False)):
                     reply = bytes.fromhex("7f2231")
                 else:
@@ -165,9 +167,9 @@ def check_cylinder_comparisons(collector, server):
                 return updated == valid == CYLINDER_BITS and sweep and comparable == 63
             # Cross each half-RPM boundary with the real collector and keep
             # comparing cylinders through idle, lift and invalid load readings.
-            for rpm, filling, state in ((1500,17,1), (5999,100,1), (6000,80,2),
-                                        (8000,79,1), (14000,100,2), (14001,100,1),
-                                        (8000,255,1), (8000,100,2)):
+            for rpm, filling, state in ((1500,17,1), (5999,100,1), (6000,80,IGN_LOAD_PAIRED),
+                                        (8000,79,1), (14000,100,IGN_LOAD_PAIRED), (14001,100,1),
+                                        (8000,255,1), (8000,100,IGN_LOAD_PAIRED)):
                 server.load_sample = rpm, filling
                 observe(complete)  # A response may already be in flight.
                 assert observe(complete)[-1] == state, (rpm, filling)

@@ -4,6 +4,7 @@
 #include <stdio.h>
 #include <string.h>
 #include "dashboard.h"
+#include "factory_tires.h"
 #include "readout.h"
 extern "C" int uncompress(unsigned char*,unsigned long*,const unsigned char*,unsigned long);
 static unsigned pageInflations;
@@ -187,6 +188,27 @@ static void check_common_timing_ramp() {
         topics::Values simultaneous(s,comparable_cylinders(&s,now));
         assert(screen.color(simultaneous,topics::IGN_FIRE_ANGLE_CYL_6)==(pass==0?1:4));
     }
+}
+// A grouped MOST reply: six angles with one timestamp and the hold the
+// collector gives it until its next group is due.
+static void check_grouped_comparison_hold() {
+    snapshot s={};
+    ignition_sweep sweep={};
+    for(unsigned i=0;i<6;++i) put(&s,CYL1+i,i==2?1.0:10.2+.2*i);
+    int compared=0;
+    for(unsigned i=0;i<6;++i) compared=record_cylinder(&sweep,&s,CYL1+i,5000);
+    assert(compared && s.ignition.time==5000 && s.ignition.hold==0);
+    // Without a confirming reply the outlier is not comparable yet.
+    assert(s.ignition.comparable==(63u&~4u) && sweep.candidates==4u);
+    s.ignition.hold=2000;
+    assert(comparable_cylinders(&s,6900)==(63u&~4u) && !comparable_cylinders(&s,7001));
+    // The next reply repeats it while the first is still current, however far
+    // apart: a 250 ms window would have expired.
+    for(unsigned i=0;i<6;++i) compared=record_cylinder(&sweep,&s,CYL1+i,6000);
+    assert(compared && s.ignition.comparable==63u && s.ignition.hold==0);
+    assert(s.ignition.deviation[2]<-9.5 && s.ignition.deviation[2]>-9.7);
+    // A serial or HSFZ comparison keeps the 250 ms window.
+    assert(comparable_cylinders(&s,6250) && !comparable_cylinders(&s,6251));
 }
 static void check_metric_pressure() {
     static topics::Screen display;
@@ -511,7 +533,6 @@ static void check_peaks_and_markers() {
     // The most negative confirmed deviation per cylinder, on the Cylinders page.
     snapshot sweep={};
     sweep.time=2000; sweep.updated=63ull<<CYL1;
-    sweep.recent_tires=SNAPSHOT_DME_MOST;
     const double deviation[6]={.2,-6.4,.1,0,.3,-.2};
     for(unsigned i=0;i<6;++i) put(&sweep,CYL1+i,10+deviation[i]);
     sweep.ignition.time=2000; sweep.ignition.median=10; sweep.ignition.comparable=63;
@@ -519,6 +540,10 @@ static void check_peaks_and_markers() {
     display.select(IGNITION_PAGE,2100,topics::Immediate);
     assert(display.render(empty,false,2100));
     const unsigned before=count_band(display,0,0,w,topics::HEIGHT-10,4);
+    sweep.ignition_load=IGN_LOAD_PAIRED;
+    watch.observe(sweep);
+    assert(!watch.hasRetard(1));
+    sweep.time=sweep.ignition.time=2120;
     watch.observe(sweep);
     assert(display.render(empty,false,2200));
     assert(count_band(display,0,0,w,topics::HEIGHT-10,4)>before+20);
@@ -815,23 +840,76 @@ static void check_ignition_table() {
     capture("host-ignition-table.png",display.encode(),display);
     drive::Watch recording;
     display.watch=&recording;
-    s.updated=63ull<<CYL1;
-    recording.observe(s);
-    assert(display.render(s,false,3021));
+    snapshot load={};
+    load.time=3020; load.page=IGNITION_PAGE;
+    recording.observe(load);
+    display.force=true;
+    assert(display.render(s,false,3020));
     assert(display.next[(bar2->y+7)*w+bar2->x+display.zoneX(*bar2,-5)]!=display.ink(4));
-    s.time=s.ignition.time=3022;
-    s.ignition_load=IGN_LOAD_PAIRED;
-    recording.observe(s);
-    assert(display.render(s,false,3022));
+    // A deviation confirmed at idle stays visible but subdued on tip-in.
+    snapshot tip=s;
+    tip.updated=63ull<<CYL1;
+    tip.ignition_load=IGN_LOAD_OFF;
+    recording.observe(tip);
+    tip.ignition_load=IGN_LOAD_PAIRED;
+    tip.time=tip.ignition.time=3020;
+    recording.observe(tip);
+    display.render(tip,false,3020);
+    assert(display.trackingLoad && !recording.hasRetard(1));
+    assert(display.next[(bar2->y+7)*w+bar2->x+display.zoneX(*bar2,-5)]!=display.ink(4));
+    tip.time=tip.ignition.time=3021;
+    recording.observe(tip);
+    assert(display.render(tip,false,3021) && recording.hasRetard(1));
     assert(display.next[(bar2->y+7)*w+bar2->x+display.zoneX(*bar2,-5)]==display.ink(4));
-    const Slot* delta=display.slot(topics::DELTA,topics::IGN_FIRE_ANGLE_CYL_2);
-    assert(delta && display.render(s,false,3273));
-    assert(!display.trackingLoad && count_band(display,delta->x,delta->y,delta->width,delta->size+6,3)>30);
-    snapshot missing=s;
+    load.recent_tires=SNAPSHOT_DME_MOST;
+    load.time=3021;
+    recording.observe(load);
+    display.force=true;
+    display.render(s,false,3021); // Both transports start in LIVE ONLY.
+    assert(display.filteringLoad && !display.trackingLoad);
+    assert(display.painted.ignition.comparable==63);
+    assert(display.next[(bar2->y+7)*w+bar2->x+display.zoneX(*bar2,-5)]!=display.ink(4));
+    capture("host-ignition-live.png",display.encode(),display);
+    load.time=3022; load.ignition_load=IGN_LOAD_START;
+    recording.observe(load);
+    display.render(s,false,3022);
+    assert(!recording.tracking(3022));
+    snapshot live=s;
+    live.updated=63ull<<CYL1;
+    live.recent_tires=SNAPSHOT_DME_MOST;
+    live.time=live.ignition.time=3023;
+    recording.observe(live);
+    load.time=3024; recording.observe(load);
+    assert(display.render(s,false,3024));
+    assert(display.next[(bar2->y+7)*w+bar2->x+display.zoneX(*bar2,-5)]==display.ink(4));
+    capture("host-ignition-load.png",display.encode(),display);
+    const Slot* check=display.slot(topics::DELTA,topics::IGN_FIRE_ANGLE_CYL_2);
+    assert(check);
+    // The plugin selects the tire source after Drive Watch sees the packet.
+    // That step can strip the transport flag before rendering.
+    snapshot primary=s, shown={};
+    primary.page=IGNITION_PAGE;
+    primary.recent_tires=SNAPSHOT_DME_MOST;
+    factory_tires tires={};
+    select_tire_source(&shown,&primary,&tires,3251);
+    // After a late summary the values are still held but the comparison expired.
+    assert(display.render(shown,false,3251));
+    assert(count_band(display,check->x,check->y,check->width,check->size+6,3)>30);
+    capture("host-ignition-late.png",display.encode(),display);
+    snapshot missing=shown;
     missing.valid&=~(63ull<<CYL1);
     assert(display.render(missing,false,5600));
-    assert(count_band(display,delta->x,delta->y,delta->width,delta->size+6,0)>30);
+    assert(count_band(display,check->x,check->y,check->width,check->size+6,0)>30);
+    capture("host-ignition-no-data.png",display.encode(),display);
     display.watch=0;
+    display.force=true;
+    assert(display.render(s,false,3024));
+
+    // Hard expiry can remove a cylinder without leaving a STALE flag.
+    snapshot expired=s;
+    expired.valid&=~BIT(CYL4);
+    assert(display.render(expired,false,3025));
+    assert(!display.painted.ignition.comparable);
 
     // Without a confirmed cylinder 2 there is no spread.
     s.ignition.comparable=63&~2u;
@@ -985,6 +1063,7 @@ int main() {
     check_peaks_clear_of_stale();
     check_ignition_table();
     check_common_timing_ramp();
+    check_grouped_comparison_hold();
     snapshot s={};
     put(&s,PRESSURE,70); put(&s,::RPM,5977); put(&s,OIL,105);
     put(&s,COOLANT,(201.-32)/1.8); put(&s,RADIATOR,(186.-32)/1.8);

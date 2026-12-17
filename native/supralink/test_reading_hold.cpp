@@ -396,7 +396,40 @@ static void interruptedOverviewGroup() {
     assert((staleAt(hold,most(4300),5451)&pair)==pair);
 }
 
+static void groupedIgnition() {
+    ReadingHold hold;
+    // A single angle immediately before a group is a short gap. It must
+    // not mark the fresh group stale before the next scheduled comparison.
+    reply(hold,most(900,IGNITION_PAGE),CYL5,9);
+    snapshot group=most(1000,IGNITION_PAGE);
+    group.ignition.time=1000;
+    group.ignition.hold=2000;
+    group.updated=63ull<<CYL1;
+    for(unsigned ch=CYL1;ch<=CYL6;++ch) put(&group,ch,10);
+    hold.observe(group);
+    assert(!(staleAt(hold,group,1999)&group.updated));
+    assert(staleAt(hold,group,2001)&BIT(CYL5));
+    // The collector can publish a millisecond after recording the group.
+    // The next watch slot must still cover the delayed summary and reply.
+    group.time=3001;
+    group.ignition.time=3000;
+    hold.clear();
+    reply(hold,most(2600,IGNITION_PAGE),CYL6,9);
+    hold.observe(group);
+    snapshot watch=group;
+    watch.time=3400;
+    watch.updated=BIT(OIL);
+    put(&watch,OIL,95);
+    hold.observe(watch);
+    assert(!(staleAt(hold,watch,4200)&group.updated));
+    snapshot failure=most(4300,IGNITION_PAGE);
+    failure.updated=BIT(CYL5);
+    hold.observe(failure);
+    assert(staleAt(hold,failure,4300)&BIT(CYL5));
+}
+
 int main() {
+    groupedIgnition();
     interruptedOverviewGroup();
     rejectedLambdaAndMisses();
     checkRailPair();
