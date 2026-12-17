@@ -1,6 +1,7 @@
 """A read-only competitor on a synthetic single-client HSFZ gateway."""
 from pathlib import Path
 import queue
+import select
 import socket
 import subprocess
 import sys
@@ -12,10 +13,21 @@ from test_most_fallback import (RPM, SwitchableGateway, dme_over_most, full_hsfz
 
 
 class SingleClientGateway(SwitchableGateway):
+    def handle(self):
+        with self.server.lock:
+            reader = getattr(self.server, "reader", None)
+            # The reader sends just one request. A readable socket after
+            # that request indicates peer shutdown, even if its handler
+            # is still waiting for the test to release a timed-out reply.
+            if reader in self.server.clients and not select.select([reader], [], [], 0)[0]:
+                self.server.overlap.set()
+        super().handle()
+
     def response(self, target, req, mode):
         if target == 0x12 and req == "22f190":
             with self.server.lock:
                 alone = len(self.server.clients) == 1
+                self.server.reader = self.request
             self.server.requests.put(alone)
             if not alone:
                 return None
@@ -27,6 +39,7 @@ class SingleClientGateway(SwitchableGateway):
 
 
 def prepare(server, outcome):
+    server.overlap = threading.Event()
     server.requests = queue.Queue()
     server.release = threading.Event()
     server.disconnect = outcome == "disconnect"
@@ -39,16 +52,10 @@ def compete(server, reader, outcome, logs=None):
         try:
             assert server.requests.get(timeout=3), "One-shot read shared the HSFZ gateway"
             acquired = time.monotonic()
-            if logs is not None:
-                # Let the stderr reader drain any send preceding acquisition.
-                time.sleep(.03)
-                sends = logs.qsize()
-                time.sleep(.10)
-                assert logs.qsize() == sends, "MOST issued a request under the exclusive lease"
-            else:
-                time.sleep(.12)  # Longer than the collector's handoff and retry slots.
+            time.sleep(.12)  # Longer than the collector's handoff and retry slots.
             with server.lock:
                 assert len(server.clients) == 1, "Telemetry reconnected during the read"
+            held_until = time.monotonic()
             if outcome == "kill":
                 child.kill()
             elif outcome == "cancel":
@@ -56,6 +63,7 @@ def compete(server, reader, outcome, logs=None):
             elif outcome != "timeout":
                 server.release.set()
             code = child.wait(timeout=2)
+            done = time.monotonic_ns() // 1_000_000
             if outcome == "kill":
                 assert code != 0
             else:
@@ -64,7 +72,19 @@ def compete(server, reader, outcome, logs=None):
             server.release.set()
             if child.poll() is None:
                 child.kill()
+    assert not server.overlap.is_set(), "A second client connected before reader shutdown"
+    if logs is not None:
+        # Use send times, independent of when the stderr thread drains the pipe.
+        def resumed(line):
+            if not line.startswith(b"FAKE-MOST send "):
+                return False
+            sent = int(line.split()[-1]) / 1e9
+            assert not acquired <= sent < held_until, "MOST issued a request under the exclusive lease"
+            return sent >= held_until
+
+        wait_for(logs, resumed, timeout=2)
     print(f"{outcome}: exclusive access after {(acquired - began) * 1000:.0f} ms")
+    return acquired - began, done
 
 
 def handoff(executable, reader, transport, fake, outcomes, recover=False):
@@ -77,8 +97,7 @@ def handoff(executable, reader, transport, fake, outcomes, recover=False):
             wait_for(logs, lambda line: b"transport: MOST" in line)
         before = wait_for(frames, live, timeout=6)
         for outcome in outcomes:
-            compete(server, reader, outcome, logs if healthy else None)
-            done = time.monotonic_ns() // 1_000_000
+            _, done = compete(server, reader, outcome, logs if healthy else None)
 
             def fresh_rpm(f):
                 updated, generation, _ = f[-3:]
@@ -105,7 +124,9 @@ def worker_first(executable, reader):
                 assert child.wait(timeout=2) == 4
                 server.release.set()
                 wait_for(frames, dme_over_most, timeout=4)
-                assert server.seen == {(0, 0x12, "22f190")}
+    # Handler records the request after response() returns. Wait for the
+    # gateway context to join its handlers before checking the complete trace.
+    assert server.seen == {(0, 0x12, "22f190")}, server.seen
     print("PASS: an occupied lease at startup does not demote healthy MOST")
 
 
@@ -117,8 +138,11 @@ def silent_probe(executable, reader):
         before = wait_for(frames, full_hsfz, timeout=22)
         wait_for(logs, lambda line: b"verifying RPM" in line, timeout=36)
         # Either the silent RPM wait or the 2.3 s DSI close would exhaust the lease budget.
-        compete(server, reader, "ok")
-        wait_for(frames, lambda f: f[-2] > before[-2] and full_hsfz(f), timeout=3)
+        elapsed, done = compete(server, reader, "ok")
+        assert elapsed < 1, "Reader waited for the silent RPM timeout"
+        fresh = wait_for(frames, lambda f: f[0] > done and f[-2] > before[-2]
+                         and f[-3] & f[1] & RPM and f[3] == 5000, timeout=1)
+        print(f"Probe interruption: fresh ENET RPM after {fresh[0] - done} ms")
     print("PASS: a pending MOST probe yields with the ENET owner")
 
 

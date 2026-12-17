@@ -293,7 +293,11 @@ static void on_send(const fake_req_t *r)
     const fake_write_t *w;
     size_t n;
     if (r->id != TUNNEL_SEND || r->n < 1) return;
-    if (getenv("ID6_FAKE_MOST_TRACE_SEND")) fputs("FAKE-MOST send\n", stderr);
+    if (getenv("ID6_FAKE_MOST_TRACE_SEND")) {
+        struct timespec sent;
+        clock_gettime(CLOCK_MONOTONIC, &sent);
+        fprintf(stderr, "FAKE-MOST send %lld%09ld\n", (long long)sent.tv_sec, sent.tv_nsec);
+    }
     w = &r->w[r->n - 1];
     if (w->size <= TUNNEL_HDR) return;
     n = (size_t)w->size - TUNNEL_HDR;
