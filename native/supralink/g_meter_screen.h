@@ -128,7 +128,7 @@ inline void barScale(Screen& screen,const Slot& s,const char* low,const char* mi
 // live g fills from zero in the colour of its side, white ticks mark the g
 // held for 1 s, pointers the drive extremes.
 inline void signedBar(Screen& screen,int y,const gm::Value& now,const gm::Value* held,const gm::Value* extreme,
-                      int lowBand,int highBand,const char* low,const char* high) {
+                      int lowBand,int highBand) {
     const Slot s=axisBar(y);
     const int zero=screen.rowX(s,.5);
     screen.pill(s.x,s.y,s.width,s.size,TRACK_INDEX);
@@ -143,10 +143,7 @@ inline void signedBar(Screen& screen,int y,const gm::Value& now,const gm::Value*
         if(held[side].valid) screen.tick(s,scale(sign*held[side].value,-Scale,Scale),Screen::ink(5));
         if(extreme[side].valid && peakmarkers::shown()) screen.pointer(s,scale(sign*extreme[side].value,-Scale,Scale));
     }
-    // Keep the limits at the ends and center each maneuver over its half.
     barScale(screen,s,"1.5","0","1.5");
-    screen.scaleEnd(s,low,.25,0,8);
-    screen.scaleEnd(s,high,.75,0,8);
 }
 // A bar from zero: the live value in its colour, an amber tick, a pointer.
 inline void plainBar(Screen& screen,int y,double top,const gm::Value& now,int band,
@@ -194,13 +191,13 @@ inline void Screen::paintMeter(const gm::View& v) {
     const gm::Value longExtreme[2]={v.extreme[gm::Brake],v.extreme[gm::Accel]};
     int y=RowTop;
     meter::value(*this,NowX,y,26,NowW,v.lateral,SignedG,1);
-    // The plotted force points outward; labels name the opposite turn.
-    signedBar(*this,y+8,v.lateral,lateralHeld,lateralExtreme,1,1,"RIGHT","LEFT");
+    signedBar(*this,y+8,v.lateral,lateralHeld,lateralExtreme,1,1);
+    // The plotted force points outward; peak initials name the opposite turn.
     sidePeaks(*this,y,lateralExtreme,1,1,"R","L");
     y+=RowPitch;
     const int longBand=v.longitudinal.value<0?4:v.longitudinal.value>0?2:5;
     meter::value(*this,NowX,y,26,NowW,v.longitudinal,SignedG,longBand);
-    signedBar(*this,y+8,v.longitudinal,longHeld,longExtreme,4,2,"BRAKE","ACCEL");
+    signedBar(*this,y+8,v.longitudinal,longHeld,longExtreme,4,2);
     sidePeaks(*this,y,longExtreme,4,2,"B","A");
     y+=RowPitch;
     gm::Value combined;
