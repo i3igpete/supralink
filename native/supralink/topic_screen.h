@@ -24,7 +24,7 @@ struct Backplate { const unsigned char* data; unsigned size; };
 #include "topic_values.h"
 namespace topics {
 // Pressures arrive in PSI. In metric mode they are shown in bar and the
-// pressure bars span 0-6 bar, so 0/2/4/6 bar land exactly on the 0, 1/3, 2/3 and full-scale ticks.
+// pressure bars span 0 to 6 bar.
 inline double barFromPsi(double psi) { return psi/14.5038; }
 static const double BAR_SCALE_TOP_PSI=6*14.5038;
 // The oil pressure margin bar spans -15 to +45 PSI, in metric -1 to +3 bar.
@@ -154,11 +154,16 @@ struct Screen {
         const int a=rowX(s,from), b=rowX(s,to);
         pill(s.x+a,s.y,b-a,s.size,ink(band,ZONE_SHADE),a==0,b>=s.width-1);
     }
+    // Quarter marks sit below the track, clear of the live and peak markers.
+    void scaleTicks(const Slot& s) {
+        for(int i=0;i<=4;++i)
+            rect(s.x+rowX(s,i/4.),s.y+s.size+3,1,i==2?6:3,ink(0,11));
+    }
     // The scale ends below a row bar, in the grey of the ignition scale.
-    void scaleEnd(const Slot& s,const char* text,double f,int align) {
+    void scaleEnd(const Slot& s,const char* text,double f,int align,int gap=4) {
         const int w=measure(text,13);
         const int x=s.x+(align<0?0:align>0?s.width-w:rowX(s,f)-w/2);
-        label(x,s.y+s.size+4,13,0,text,WIDTH,12);
+        label(x,s.y+s.size+gap,13,0,text,WIDTH,12);
     }
     // A row bar: the value from zero, a dim zone for high radiator fan request, the
     // calculated minimum, the pump target and the 6,500 RPM shift point as
@@ -259,11 +264,10 @@ struct Screen {
         }
         if(k==RAIL_PRESSURE && target.ok && !target.stale)
             tick(s,intakeFuelPosition(s,target.value),ink(3));
-        for(int i=0;i<=4;++i) {
+        scaleTicks(s);
+        for(int i=0;i<=4;i+=2) {
             const double f=i/4.;
             const int x=s.x+rowX(s,f);
-            rect(x,s.y+s.size+3,1,i==2?6:3,ink(0,11));
-            if(i%2) continue;
             double n=s.low+(s.high-s.low)*f;
             if(k==PEAK_FUEL_FLOW) n=displayedFlow(n);
             if(temp && !fahrenheit) n=(n-32)/1.8;

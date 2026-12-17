@@ -16,6 +16,23 @@ class GMeterArtTest(unittest.TestCase):
         for name, value in names.items():
             self.assertEqual(getattr(art, re.sub(r"(?<!^)(?=[A-Z])", "_", name).upper()), value, name)
 
+    def test_lateral_turn_labels_match_force_direction(self):
+        from PIL import Image
+        source = (HERE / "g_meter_art.py").read_text(encoding="utf-8")
+        self.assertIn('CENTER_X - RADIUS - 9, CENTER_Y + 6), "RIGHT"', source)
+        self.assertIn('CENTER_X + RADIUS + 9, CENTER_Y + 6), "LEFT"', source)
+        renderer = (HERE / "g_meter_screen.h").read_text(encoding="utf-8")
+        # test_topics.cpp checks the rendered scale labels and their positions.
+        self.assertIn('sidePeaks(*this,y,lateralExtreme,1,1,"R","L")', renderer)
+        self.assertIn('v.lastSide<0?"Right":v.lastSide>0?"Left":"--"', renderer)
+        # Check the committed backplate too: RIGHT is wider than LEFT in Segoe UI.
+        im = Image.open(HERE / "artwork/page-4.png").convert("RGB")
+        def label_width(x0, x1):
+            xs = [x for x in range(x0, x1) for y in range(197, 225)
+                  if im.getpixel((x, y)) != art.FILL]
+            return max(xs) - min(xs) + 1
+        self.assertGreater(label_width(18, 78), label_width(387, 446))
+
     def test_only_the_disc_has_the_tinted_band_colours(self):
         # The renderer tints exactly these colours inside the reach area: the
         # rings, the axes and everything outside the 1.5 g circle must differ.
