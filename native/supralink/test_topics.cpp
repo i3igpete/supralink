@@ -111,6 +111,20 @@ static void check_rotary_frames() {
         }
     }
 }
+// Measure the circle labels in the settled frame shared by standard and
+// fullscreen. The native build consumes topic_atlas.inc, not the source PNG.
+static int meter_label_width(int x0,int x1) {
+    int first=x1, last=x0-1;
+    for(int y=topics::meter::CenterY-12;y<=topics::meter::CenterY+12;++y) {
+        const unsigned char* row=screen.raw+y*(topics::WIDTH+1)+1;
+        for(int x=x0;x<x1;++x) if(row[x]!=row[x0]) {
+            if(x<first) first=x;
+            if(x>last) last=x;
+        }
+    }
+    assert(first<=last);
+    return last-first+1;
+}
 static void check_meter() {
     using namespace topics::meter;
     snapshot s={}; gm::View v={};
@@ -127,6 +141,10 @@ static void check_meter() {
     assert(screen.page==G_METER_PAGE);
     screen.draw(s,true,6000,&v);
     capture("host-g-meter.png",screen.draw(s,true,6350,&v));
+    // RIGHT is wider than LEFT. The turn is opposite the outward force.
+    const int leftWidth=meter_label_width(18,CenterX-Radius-4);
+    const int rightWidth=meter_label_width(CenterX+Radius+4,446);
+    assert(leftWidth>rightWidth);
     assert(!screen.draw(s,true,6360,&v));
     const int w=topics::WIDTH;
     const double c30=cos(30*M_PI/180), s30=sin(30*M_PI/180), c280=cos(280*M_PI/180), s280=sin(280*M_PI/180);
