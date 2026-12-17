@@ -12,7 +12,7 @@ import threading
 import time
 
 from fixture import Gateway, Handler
-from test_replay import FRAME
+from test_replay import EXCHANGE, EXCHANGE_OFFSET, FRAME
 
 RPM = 1 << 1
 MOST_SOURCE = 1 << 8
@@ -44,8 +44,8 @@ class TestGateway(Gateway):
 
 
 @contextmanager
-def gateway(*, chassis_delay=0):
-    with tempfile.TemporaryDirectory() as tmp, TestGateway(("127.0.0.1", 46801), SwitchableGateway) as server:
+def gateway(*, chassis_delay=0, handler=SwitchableGateway):
+    with tempfile.TemporaryDirectory() as tmp, TestGateway(("127.0.0.1", 46801), handler) as server:
         server.chassis_delay = chassis_delay
         server.delayed = queue.Queue()
         server.clients = set()
@@ -72,12 +72,13 @@ def gateway(*, chassis_delay=0):
 
 
 @contextmanager
-def worker(executable, fake, args=(), frame=FRAME, delay_ms=0):
+def worker(executable, fake, args=(), frame=FRAME, delay_ms=0, extra_env=None):
     env = dict(os.environ)
     env.pop("ID6_FAKE_MOST", None)
     if fake:
         env["ID6_FAKE_MOST"] = fake
     env["ID6_FAKE_MOST_DELAY_MS"] = str(delay_ms)
+    env.update(extra_env or {})
     with subprocess.Popen([executable, *args], stdin=subprocess.PIPE, stdout=subprocess.PIPE,
                           stderr=subprocess.PIPE, env=env) as child:
         frames, logs = queue.Queue(), queue.Queue()
@@ -89,7 +90,8 @@ def worker(executable, fake, args=(), frame=FRAME, delay_ms=0):
                 values = frame.unpack(packet)
                 if frame is FRAME:
                     source_flags, = struct.unpack_from("<I", packet, 16)
-                    values = (*values, source_flags)
+                    updated, generation, _ = EXCHANGE.unpack_from(packet, EXCHANGE_OFFSET)
+                    values = (*values, updated, generation, source_flags)
                 frames.put(values)
 
         def log_lines():
