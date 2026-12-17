@@ -185,11 +185,11 @@ static void checkLoadFilter() {
     assert(w.redAlert(2500) && w.retard(1)==-7);
     context.time=2600; context.ignition_load=IGN_LOAD_OFF; w.observe(context);
     assert(!w.tracking(2600) && w.retard(1)==-7 && w.band(IGNITION_PAGE,2600)==0);
-    // HSFZ retains its existing alerts without any load context.
     snapshot enet=sweep(2610,63,low,IGNITION_PAGE);
     enet.link_generation=1;
     w.observe(enet);
-    assert(w.redAlert(2610));
+    // Switching transport clears the active band but preserves an unseen warning.
+    assert(!w.band(IGNITION_PAGE,2610) && w.redAlert(2610) && w.retard(1)==-7);
     w.reset();
     assert(!w.tracking(2600) && !w.hasRetard(1));
     context.time=2700; context.ignition_load=IGN_LOAD_START; w.observe(context);
@@ -245,19 +245,78 @@ static void checkLoadContinuity() {
     assert(!w.redAlert(420) && !w.hasRetard(1));
 }
 
+static snapshot enetSweep(uint64_t t,uint64_t comparable,const double deviation[6],unsigned page=1) {
+    snapshot s=snapshot();
+    s.time=t; s.page=page; s.updated=63ull<<CYL1;
+    s.ignition_load=IGN_LOAD_PAIRED;
+    for(unsigned i=0;i<6;++i) put(&s,CYL1+i,10+deviation[i]);
+    s.ignition.time=t; s.ignition.median=10; s.ignition.comparable=comparable;
+    for(unsigned i=0;i<6;++i) s.ignition.deviation[i]=deviation[i];
+    return s;
+}
+
+static void checkEnetFilter() {
+    const double low[6]={0,-7,0,0,0,0};
+    drive::Watch w;
+    // RPM is half a revolution/minute per count, filling is 0.75% per count.
+    assert(!ignition_loaded(1600,17) && !ignition_loaded(5000,100));
+    assert(!ignition_loaded(5999,100) && ignition_loaded(6000,80));
+    assert(ignition_loaded(14000,80) && !ignition_loaded(14001,100));
+    assert(!ignition_loaded(6000,79) && !ignition_loaded(10000,0));
+    assert(!ignition_loaded(65535,80) && !ignition_loaded(10000,255));
+
+    snapshot s=enetSweep(1000,63,low);
+    s.ignition_load=IGN_LOAD_OFF;
+    w.observe(s);
+    assert(!w.hasRetard(1) && !w.redAlert(1000));
+    s.ignition_load=IGN_LOAD_PAIRED;
+    s.time=s.ignition.time=1050;
+    w.observe(s);
+    assert(w.tracking(1050) && !w.hasRetard(1));
+    s.time=s.ignition.time=1100;
+    w.observe(s);
+    assert(w.hasRetard(1) && w.retard(1)==-7 && w.redAlert(1100));
+    drive::Watch crossing;
+    crossing.observe(s);
+    snapshot returned=s;
+    returned.time=returned.ignition.time=1130;
+    returned.ignition_load|=IGN_LOAD_RESET;
+    crossing.observe(returned);
+    assert(!crossing.hasRetard(1));
+    returned.time=returned.ignition.time=1190;
+    returned.ignition_load=IGN_LOAD_PAIRED;
+    crossing.observe(returned);
+    assert(crossing.hasRetard(1));
+    w.seen(IGNITION_PAGE,1100);
+    snapshot other=read(1110,COOLANT,90);
+    ++other.page_generation;
+    w.observe(other);
+    assert(w.redAlert(1110) && !w.tracking(1110));
+    assert(!w.redAlert(4110));
+    s.time=s.ignition.time=1800;
+    s.ignition_load=IGN_LOAD_NONE;
+    s.ignition.deviation[1]=-9;
+    w.observe(s);
+    assert(!w.tracking(1800) && w.retard(1)==-7);
+    s.time=s.ignition.time=1900;
+    s.recent_tires=SNAPSHOT_DME_MOST;
+    w.observe(s);
+    assert(!w.tracking(1900) && w.retard(1)==-7);
+}
+
 static void checkIgnition() {
     drive::Watch watch;
     const double calm[6]={.2,-.4,.1,0,.3,-.2};
-    watch.observe(sweep(1000,63,calm));
+    watch.observe(enetSweep(1000,63,calm));
     assert(watch.hasRetard(1) && watch.retard(1)==-.4 && watch.band(IGNITION_PAGE,1000)==0);
     // An unconfirmed large deviation (not comparable) is never kept.
     const double knock[6]={.2,-6.4,.1,0,.3,-.2};
-    watch.observe(sweep(2000,63&~2u,knock));
+    watch.observe(enetSweep(2000,63&~2u,knock));
     assert(watch.retard(1)==-.4);
-    watch.observe(sweep(2100,63,knock));
+    watch.observe(enetSweep(2100,63,knock));
     assert(watch.retard(1)==-6.4 && watch.band(IGNITION_PAGE,2100)==4);
     // Each sweep counts once; later snapshots repeat its comparison.
-    snapshot repeat=sweep(2100,63,knock);
+    snapshot repeat=enetSweep(2100,63,knock);
     repeat.time=2150;
     watch.observe(repeat);
     assert(watch.band(IGNITION_PAGE,2150)==4);
@@ -269,20 +328,20 @@ static void checkIgnition() {
     watch.seen(IGNITION_PAGE,2100+drive::ALERT_MS+1);
     assert(!watch.redAlert(2100+drive::ALERT_MS+1));
     // The most negative value stays for the drive.
-    watch.observe(sweep(9000,63,calm));
+    watch.observe(enetSweep(9000,63,calm));
     assert(watch.retard(1)==-6.4);
     // A different cylinder can start a new event even while the viewed one is still red.
-    watch.observe(sweep(9100,63,knock));
+    watch.observe(enetSweep(9100,63,knock));
     watch.seen(IGNITION_PAGE,9100);
-    watch.observe(sweep(9200,63,knock));
+    watch.observe(enetSweep(9200,63,knock));
     const double secondCylinder[6]={.2,-6.4,-6.1,0,.3,-.2};
-    watch.observe(sweep(9300,63,secondCylinder));
-    watch.observe(sweep(9400,63,calm));
+    watch.observe(enetSweep(9300,63,secondCylinder));
+    watch.observe(enetSweep(9400,63,calm));
     assert(watch.redAlert(9400));
     watch.seen(IGNITION_PAGE,9400);
     assert(!watch.redAlert(9400));
     // An old comparison carried in a later snapshot is not a new sweep.
-    snapshot old=sweep(9500,63,knock);
+    snapshot old=enetSweep(9500,63,knock);
     old.ignition.time=9000-IGNITION_MAX_AGE_MS-1;
     watch.reset();
     watch.observe(old);
@@ -362,6 +421,7 @@ int main() {
     checkIgnition();
     checkLoadContinuity();
     checkLoadFilter();
+    checkEnetFilter();
     checkBarPeaks();
     puts("PASS: drive peaks from every completed read, paired pressure margins, latched tab markers, confirmed ignition deviations and the bar peaks");
 }

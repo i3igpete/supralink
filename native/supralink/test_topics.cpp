@@ -540,6 +540,10 @@ static void check_peaks_and_markers() {
     display.select(IGNITION_PAGE,2100,topics::Immediate);
     assert(display.render(empty,false,2100));
     const unsigned before=count_band(display,0,0,w,topics::HEIGHT-10,4);
+    sweep.ignition_load=IGN_LOAD_PAIRED;
+    watch.observe(sweep);
+    assert(!watch.hasRetard(1));
+    sweep.time=sweep.ignition.time=2120;
     watch.observe(sweep);
     assert(display.render(empty,false,2200));
     assert(count_band(display,0,0,w,topics::HEIGHT-10,4)>before+20);
@@ -841,12 +845,28 @@ static void check_ignition_table() {
     recording.observe(load);
     display.force=true;
     assert(display.render(s,false,3020));
+    assert(display.next[(bar2->y+7)*w+bar2->x+display.zoneX(*bar2,-5)]!=display.ink(4));
+    // A deviation confirmed at idle stays visible but subdued on tip-in.
+    snapshot tip=s;
+    tip.updated=63ull<<CYL1;
+    tip.ignition_load=IGN_LOAD_OFF;
+    recording.observe(tip);
+    tip.ignition_load=IGN_LOAD_PAIRED;
+    tip.time=tip.ignition.time=3020;
+    recording.observe(tip);
+    display.render(tip,false,3020);
+    assert(display.trackingLoad && !recording.hasRetard(1));
+    assert(display.next[(bar2->y+7)*w+bar2->x+display.zoneX(*bar2,-5)]!=display.ink(4));
+    tip.time=tip.ignition.time=3021;
+    recording.observe(tip);
+    assert(display.render(tip,false,3021) && recording.hasRetard(1));
     assert(display.next[(bar2->y+7)*w+bar2->x+display.zoneX(*bar2,-5)]==display.ink(4));
     load.recent_tires=SNAPSHOT_DME_MOST;
     load.time=3021;
     recording.observe(load);
     display.force=true;
-    assert(display.render(s,false,3021));
+    display.render(s,false,3021); // Both transports start in LIVE ONLY.
+    assert(display.filteringLoad && !display.trackingLoad);
     assert(display.painted.ignition.comparable==63);
     assert(display.next[(bar2->y+7)*w+bar2->x+display.zoneX(*bar2,-5)]!=display.ink(4));
     capture("host-ignition-live.png",display.encode(),display);

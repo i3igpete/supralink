@@ -37,10 +37,11 @@ class Watch {
     double pendingMin[6];
     unsigned pendingSet, loadLink, loadVisit;
     uint64_t loadAt, previousSweep;
-    unsigned loadWindow;
-    bool paired, filterLoad, recording;
+    unsigned loadWindow, pendingColor;
+    bool paired, onMost, recording;
 
     void clearLoad() {
+        pendingColor=0;
         loadAt=previousSweep=0;
         pendingSet=0;
         pendingWarnings=Warnings();
@@ -62,16 +63,36 @@ class Watch {
         pendingWarnings=Warnings();
     }
     void hsfzIgnition(const snapshot& s) {
-        // Each confirmed sweep once. Only comparable cylinders count, so a
-        // deviation that one sweep alone reported is never kept.
         const ignition_comparison& g=s.ignition;
-        if(g.time && g.time!=sweepAt && g.comparable && s.time>=g.time &&
-           s.time-g.time<=IGNITION_MAX_AGE_MS) {
+        if(s.link_generation!=loadLink || s.page_generation!=loadVisit ||
+           (s.ignition_load & IGN_LOAD_RESET)) {
+            loadAt=0;
+            pendingColor=0;
+            if(s.link_generation!=loadLink) sweepWarnings=Warnings();
+        }
+        loadLink=s.link_generation;
+        loadVisit=s.page_generation;
+        const uint64_t cylinders=63ull<<CYL1;
+        const bool freshGroup=(s.ignition_load & ~IGN_LOAD_RESET)==IGN_LOAD_PAIRED && (s.updated & cylinders)==cylinders &&
+                              (s.valid & cylinders)==cylinders && g.time && s.time>=g.time &&
+                              s.time-g.time<=IGNITION_MAX_AGE_MS;
+        const bool previousLoaded=loadAt && g.time>loadAt && g.time-loadAt<=IGNITION_MAX_AGE_MS;
+        if(s.updated & cylinders) {
+            loadAt=freshGroup ? g.time : 0;
+            if(!loadAt) sweepWarnings=Warnings();
+        }
+        if(freshGroup && g.time!=sweepAt && g.comparable) {
+            pendingColor=0;
             sweepWarnings=Warnings();
             sweepAt=g.time;
             for(unsigned i=0;i<6;++i) {
                 if(!(g.comparable & (1u<<i))) continue;
                 const double d=g.deviation[i];
+                // A candidate from idle cannot confirm a loaded outlier.
+                if(!previousLoaded && (d>=3 || d<=-3)) {
+                    pendingColor|=1u<<i;
+                    continue;
+                }
                 if(!(retardSet & (1u<<i)) || d<retardValue[i]) {
                     retardValue[i]=d; retardSet|=1u<<i; ++revisionCount;
                 }
@@ -187,7 +208,7 @@ public:
         __builtin_memset(value,0,sizeof value);
         __builtin_memset(latched,0,sizeof latched);
         sweepAt=marginAt=0;
-        filterLoad=false;
+        onMost=false;
         loadLink=loadVisit=0;
         clearLoad();
         peakSet=retardSet=0;
@@ -199,8 +220,9 @@ public:
     // Changes whenever a peak shown on a page changes.
     unsigned revision() const { return revisionCount; }
 
-    bool filtersIgnition() const { return filterLoad; }
+    unsigned unconfirmedColors() const { return pendingColor; }
     bool tracking(uint64_t now) const {
+        if(!onMost) return loadAt && now>=loadAt && now-loadAt<=IGNITION_MAX_AGE_MS;
         return recording && loadAt && now>=loadAt && now-loadAt<=loadWindow;
     }
     void observe(const snapshot& s) {
@@ -231,11 +253,11 @@ public:
             }
         }
         const bool most=(s.recent_tires & SNAPSHOT_DME_MOST)!=0;
-        if(filterLoad!=most) {
+        if(onMost!=most) {
             clearLoad();
             sweepWarnings=Warnings();
             sweepAt=0;
-            filterLoad=most;
+            onMost=most;
         }
         if(most) mostIgnition(s);
         else hsfzIgnition(s);

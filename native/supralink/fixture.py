@@ -147,9 +147,14 @@ class Handler(socketserver.StreamRequestHandler):
             hdr=self.rfile.read(6)
             if len(hdr)!=6: return
             n,kind=struct.unpack(">IH",hdr)
-            if kind!=1 or n not in (4,5,7,9): return
+            if kind!=1 or n not in (4,5,7,9,15,19): return
             b=self.rfile.read(n)
             if len(b)!=n or b[0]!=0xf4: return
+            # Recognize the six-angle and extended ignition lists. Unsupported
+            # reads get the normal negative response on this same connection.
+            if n in (15,19) and (b[1]!=0x12 or b[2:].hex() not in (
+                    "224a494a4a4a4c4a4d4a4e4a4f", "224a494a4a4a4c4a4d4a4e4a4f48075813")):
+                return
             mode=self.server.phase.read_text().strip()
             req=b[2:].hex()
             answer=self.response(b[1],req,mode)
