@@ -72,7 +72,7 @@ type offlineStore struct {
 	folder    string // The user's Downloads folder for release ZIPs; empty keeps them in the cache
 	client    *http.Client
 	releases  []releaseOption
-	newest    string // ID of the most recently published release
+	newest    string // ID of the newest release (newest.go)
 }
 type savedRelease struct {
 	releaseOption
@@ -88,7 +88,12 @@ type offlineView struct {
 	PreferredID                 string
 	NewestID                    string `json:",omitempty"` // Set after "Get newest release" saved it
 	AddedID                     string `json:",omitempty"` // Set after "Add local build" saved it
+	BundledRelease              string `json:",omitempty"` // Version or local build identifier from the packager
+	NoConnection                bool   `json:",omitempty"` // GitHub could not be reached
 }
+
+// errNoConnection means the PC could not reach GitHub, as opposed to an error GitHub returned.
+var errNoConnection = errors.New("Cannot reach GitHub. Check your internet connection and retry.")
 
 func (s *offlineStore) get(ctx context.Context, endpoint, accept string, limit int64) ([]byte, error) {
 	req, err := http.NewRequestWithContext(ctx, "GET", s.api+endpoint, nil)
@@ -98,7 +103,7 @@ func (s *offlineStore) get(ctx context.Context, endpoint, accept string, limit i
 	req.Header.Set("Accept", accept)
 	resp, err := s.client.Do(req)
 	if err != nil {
-		return nil, errors.New("Cannot reach GitHub. Check your internet connection and retry.")
+		return nil, errNoConnection
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode != 200 {
@@ -120,7 +125,7 @@ func limitedRead(r io.Reader, limit int64) ([]byte, error) {
 
 func (s *offlineStore) refreshReleases(ctx context.Context) error {
 	var options []releaseOption
-	var newest string
+	var newest releaseOption
 	var latest time.Time
 	for page := 1; ; page++ {
 		data, err := s.get(ctx, fmt.Sprintf("/releases?per_page=100&page=%d", page), "application/vnd.github+json", 8<<20)
@@ -160,9 +165,9 @@ func (s *offlineStore) refreshReleases(ctx context.Context) error {
 			}
 			if selected.ID != "" {
 				options = append(options, selected)
-				// Keep the first eligible result on ties or when all dates are absent.
-				if newest == "" || r.Published.After(latest) {
-					newest, latest = selected.ID, r.Published
+				// Rank by release number first. Publication time breaks ties.
+				if newest.ID == "" || preferRelease(selected.Tag, newest.Tag, r.Published.After(latest)) {
+					newest, latest = selected, r.Published
 				}
 			}
 		}
@@ -173,13 +178,13 @@ func (s *offlineStore) refreshReleases(ctx context.Context) error {
 	// Keep GitHub's release order within the stable and prerelease groups.
 	sort.SliceStable(options, func(i, j int) bool { return !options[i].Beta && options[j].Beta })
 	s.cache.Lock()
-	s.releases, s.newest = options, newest
+	s.releases, s.newest = options, newest.ID
 	s.cache.Unlock()
 	return nil
 }
 
-// newestRelease refreshes the list and returns the most recently published
-// release, beta or not, that offers a SupraLink archive.
+// newestRelease refreshes the list and returns the release with the highest
+// release number, beta or not, that offers a SupraLink archive.
 func (s *offlineStore) newestRelease(ctx context.Context) (releaseOption, error) {
 	if err := s.refreshReleases(ctx); err != nil {
 		return releaseOption{}, err
@@ -234,6 +239,20 @@ func (s *offlineStore) registry() (firmwareRegistry, string, string) {
 	return compatibilityRegistry, "Bundled chart", digest(compatibilityData)
 }
 
+func validAssetID(id string) bool {
+	n, err := strconv.ParseInt(id, 10, 64)
+	return err == nil && n > 0 && strconv.FormatInt(n, 10) == id
+}
+
+// Completed releases and their recoverable backups count. Staging directories do not.
+func savedReleaseID(entry os.DirEntry) string {
+	id := strings.TrimPrefix(entry.Name(), backupPrefix)
+	if !entry.IsDir() || !validAssetID(id) {
+		return ""
+	}
+	return id
+}
+
 func (s *offlineStore) saved(id string) (preparedRelease, string, error) {
 	if localID.MatchString(id) {
 		dir := filepath.Join(s.localRoot(), id)
@@ -245,8 +264,7 @@ func (s *offlineStore) saved(id string) (preparedRelease, string, error) {
 		}
 		return meta, dir, nil
 	}
-	n, err := strconv.ParseInt(id, 10, 64)
-	if err != nil || n <= 0 || strconv.FormatInt(n, 10) != id {
+	if !validAssetID(id) {
 		return preparedRelease{}, "", errors.New("invalid download selection")
 	}
 	parent := filepath.Join(s.root, "releases")
@@ -270,25 +288,22 @@ func (s *offlineStore) view(message string) offlineView {
 	_, chart, chartDigest := s.registry()
 	s.cache.Lock()
 	defer s.cache.Unlock()
-	v := offlineView{Releases: s.releases, Chart: chart, ChartDigest: chartDigest, Message: message}
+	v := offlineView{Releases: s.releases, Chart: chart, ChartDigest: chartDigest, Message: message, BundledRelease: dashboardRelease}
 	var damaged []string
 	dirs, _ := os.ReadDir(filepath.Join(s.root, "releases"))
 	seen := make(map[string]bool, len(dirs))
 	var recent time.Time
 	for _, entry := range dirs {
-		id := strings.TrimPrefix(entry.Name(), backupPrefix)
-		if !entry.IsDir() || strings.HasPrefix(id, ".") || seen[id] {
+		id := savedReleaseID(entry)
+		if id == "" || seen[id] {
 			continue
 		}
 		seen[id] = true
 		meta, dir, err := s.saved(id)
 		if err != nil {
-			if n, e := strconv.ParseInt(id, 10, 64); e == nil && n > 0 {
-				damaged = append(damaged, "release "+id)
-			}
+			damaged = append(damaged, "release "+id)
 			continue
 		}
-
 		if _, err := readyPayload(dir, meta); err != nil {
 			damaged = append(damaged, meta.Release.Tag)
 			continue

@@ -109,7 +109,7 @@ Use the same installer for updates. A copy installed through NBTApps must be man
 1. At home, download [SupraLink-v0.1.0-beta.8-Setup-Windows.exe](https://github.com/kchan438/supralink/releases/download/v0.1.0-beta.8/SupraLink-v0.1.0-beta.8-Setup-Windows.exe), run it, open **SupraLink Installer** and choose **Download for offline use**. Also download [Bavarian SSH Client for Windows](https://ssh.bavarian-aa.uk/).
 2. Park, wake iDrive and connect the ENET cable. In **Bavarian SSH Client**, leave **SSH IP** blank, choose **Enable SSH** and wait for confirmation. Repeat this step after an iDrive restart before checking or updating again.
 3. Return to **SupraLink Installer** and choose **Check compatibility**. Verify the head-unit fingerprint and enter the head-unit password if prompted. Once the check passes, choose **Install SupraLink** and save the backup path.
-4. Restart iDrive: hold the volume knob until the screen goes dark, about 30 to 45 seconds, then release it.
+4. Restart iDrive: hold the volume knob until the screen goes dark, about 30 to 45 seconds, then release it. Press the volume knob once, then wait for the animated Supra logo.
 5. Open **My Vehicle → SupraLink**.
 
 **With NBTApps**, once SupraLink is listed: pair your phone with the head unit, install SupraLink from the community packages and wait for iDrive to restart.
@@ -231,6 +231,8 @@ SupraLink was laid out for the Supra and reads the Supra's engine computer. The 
 **Test on Linux.** Run `bash tools/test-host.sh` with GCC, G++, Python 3 with Pillow, zlib development files and loopback access. It builds the host worker and exercises failover, recovery, tires, replay, local CDS pedals and both dashboard renderers.
 
 [Polling rates by dashboard page](docs/DASHBOARD_POLLING.md) lists the fixed targets, measured MOST reply gaps and freshness rules.
+
+**Testing dashboard builds.** In the installer built from this branch, choose **Refresh releases**, select a published version and choose **Download for offline use**. To test a trusted dashboard ZIP from `tools/package-dashboard.py`, choose **Add local build…**. Check the selected build before installing. See the [Windows installation guide](docs/INSTALL.md#1-prepare-at-home) for startup and offline behavior.
 
 **Build the vehicle binaries.** The local native build uses Ubuntu with Clang/LLD, Python with Pillow, a host C++ compiler and zlib development files. It runs the full-screen renderer and footer focus tests against the freshly generated atlas.
 

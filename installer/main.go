@@ -6,6 +6,7 @@ import (
 	"embed"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"flag"
 	"fmt"
 	"io"
@@ -112,8 +113,12 @@ func main() {
 			switch action {
 			case "releases":
 				err = downloads.refreshReleases(ctx)
-				if err == nil && len(downloads.releases) == 0 {
-					message = "No published installer packages are available."
+				if err == nil {
+					if len(downloads.releases) == 0 {
+						message = "No published installer packages are available."
+					} else {
+						message = "Release list refreshed."
+					}
 				}
 			case "local":
 				var added releaseOption
@@ -141,6 +146,9 @@ func main() {
 				if err == nil {
 					if action == "newest" {
 						newestID = newest.ID
+						message = newest.Tag + " is the newest release. It is selected and saved for offline use."
+					} else {
+						message = "Release verified and saved for offline use."
 					}
 					if chartErr := downloads.refreshChart(ctx); chartErr != nil {
 						chartError = chartErr.Error()
@@ -154,6 +162,7 @@ func main() {
 			}
 			view := downloads.view(message)
 			view.ChartResult, view.ChartError, view.NewestID, view.AddedID = chartResult, chartError, newestID, addedID
+			view.NoConnection = errors.Is(err, errNoConnection)
 			reply(view)
 		case "local-keys":
 			reply(inspection{Result: localKeyStatus(openLocalAgent)})

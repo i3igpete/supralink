@@ -234,8 +234,8 @@ func TestLocalBuildRequiresMatchingNativePair(t *testing.T) {
 			files[name] = append(files[name], "another build"...)
 		}
 		store := offlineStore{root: t.TempDir()}
-		if _, err := store.importLocal("mixed.zip", zipFixture(t, "", files)); err == nil {
-			t.Errorf("accepted changed %s with the same ABI", name)
+		if _, err := store.importLocal("mixed.zip", zipFixture(t, "", files)); err == nil || !strings.Contains(err.Error(), "Cannot verify the collector and plugin") {
+			t.Errorf("expected a pair verification error for changed %s, got %v", name, err)
 		}
 	}
 }

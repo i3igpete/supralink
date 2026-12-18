@@ -21,6 +21,7 @@ type request struct {
 
 type outcome struct {
 	State, Message, Head, Gateway, Local, Fingerprint string
+	BackupPath                                        string `json:",omitempty"`
 	Firmware                                          string `json:",omitempty"`
 	Display                                           string `json:",omitempty"`
 	AppHash, CoreHash                                 string
@@ -147,13 +148,21 @@ func perform(in request, build dashboardBuild) (response outcome) {
 		return outcome{State: "checked", Message: message}
 	}
 	backup, err := installWithProgress(runner, build.source, target.Gateway, result.screen, false, in.progress, selection...)
+	return installationOutcome(backup, err)
+}
+
+func installationOutcome(backup string, err error) outcome {
 	if err != nil {
-		if backup != "" {
-			return fail(fmt.Errorf("%w. Head-unit transaction folder %s", err, backup))
+		var state string
+		if errors.Is(err, errInstallUnconfirmed) {
+			state = "unconfirmed"
 		}
-		return fail(err)
+		if backup != "" {
+			err = fmt.Errorf("%w. Head-unit transaction folder %s", err, backup)
+		}
+		return outcome{State: state, Message: err.Error()}
 	}
-	return outcome{State: "installed", Message: fmt.Sprintf(
+	return outcome{State: "installed", BackupPath: backup, Message: fmt.Sprintf(
 		"SupraLink installed. Save your backup path: %s", backup)}
 }
 

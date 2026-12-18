@@ -203,6 +203,55 @@ func TestInstallStagesThreeAndRestoresAfterFailedRename(t *testing.T) {
 	}
 }
 
+type publicationFixture struct {
+	shellFixture
+	fault     string
+	published bool
+}
+
+func (f *publicationFixture) run(cmd string, input []byte, limit int) ([]byte, error) {
+	data, err := f.shellFixture.run(cmd, input, limit)
+	if err != nil {
+		return data, err
+	}
+	if cmd == "/bin/sh -s" {
+		f.published = true
+		if f.fault == "publication" {
+			return nil, fmt.Errorf("connection lost")
+		}
+	} else if f.published && strings.HasPrefix(cmd, "cat "+root+"/Plugins/") {
+		if f.fault == "readback" {
+			return nil, fmt.Errorf("connection lost")
+		}
+		return []byte("mismatched bytes"), nil
+	}
+	return data, nil
+}
+
+func TestInstallationOutcomeAfterPublication(t *testing.T) {
+	for _, fault := range []string{"publication", "readback", "mismatch"} {
+		t.Run(fault, func(t *testing.T) {
+			dir := shellFixtureDir(t)
+			if err := os.Mkdir(filepath.Join(dir, "Plugins"), 0755); err != nil {
+				t.Fatal(err)
+			}
+			f := &publicationFixture{shellFixture: shellFixture{dir: dir}, fault: fault}
+			tx, err := install(f, bundled, "169.254.21.3", panel{1280, 480}, false, apps[0])
+			result := installationOutcome(tx, err)
+			if !f.published || err == nil || tx == "" || !strings.Contains(result.Message, tx) {
+				t.Fatalf("missing publication or transaction details: %+v", result)
+			}
+			if fault == "mismatch" {
+				if result.State != "" || !strings.Contains(result.Message, "differs") {
+					t.Errorf("expected verified failure: %+v", result)
+				}
+			} else if result.State != "unconfirmed" || !strings.Contains(result.Message, "connection lost") {
+				t.Errorf("expected unconfirmed installation: %+v", result)
+			}
+		})
+	}
+}
+
 func TestStagedReadbackMismatchLeavesLivePluginsAlone(t *testing.T) {
 	dir := shellFixtureDir(t)
 	live := filepath.Join(dir, "Plugins", "SupraLink")

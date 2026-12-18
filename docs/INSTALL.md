@@ -53,12 +53,16 @@ Use one way for a car and stay with it. The Windows installer refuses to change 
 
 1. Open [Releases](https://github.com/kchan438/supralink/releases) and download **SupraLink-*version*-Setup-Windows.exe** for the version you want.
 2. Run it once. It adds **SupraLink Installer** to the Start menu. For a portable install, extract the entire **SupraLink-*version*-T24081I-Installer-Windows.zip** instead and run **Open SupraLink Installer.cmd** inside its versioned folder. If the app asks for WebView2, install the [Microsoft Edge WebView2 Evergreen Runtime](https://developer.microsoft.com/microsoft-edge/webview2/) and open the app again.
-3. Open **SupraLink Installer** and choose **Get newest release** to download, verify and select the most recently published eligible release, including betas. To choose a specific version, select **Refresh releases**, pick a version and choose **Download for offline use**. The installer verifies the ZIP against GitHub’s SHA-256 digest and refreshes its firmware compatibility chart. **Saved release file** shows the path in Downloads or, if that folder is unavailable, the installer cache. Public downloads require no GitHub account.
+3. Open **SupraLink Installer** while the laptop is online. By default it downloads and selects the highest numbered eligible release, including betas. **Get newest release** selects that version again. The installer verifies the ZIP against GitHub’s SHA-256 digest and refreshes its firmware compatibility chart. **Saved release file** shows the path in Downloads or, if that folder is unavailable, the installer cache. Public downloads require no GitHub account.
 4. Download [Bavarian SSH Client for Windows](https://ssh.bavarian-aa.uk/) to the same laptop.
+
+To choose another version, select **Refresh releases**, pick a release and choose **Download for offline use**. **Download again** verifies the saved copy and reuses it if intact. Saved releases and the bundled dashboard stay selectable offline.
+
+A locally built installer without a release number starts with its bundled test dashboard selected. A release installer keeps a local ZIP selected when it is the preferred saved build. In both cases the online startup check refreshes the list without switching builds. Choose **Get newest release** to switch to the published dashboard.
 
 To test your own dashboard, run `tools/build-native.sh` and then `python3 tools/package-dashboard.py`. Choose **Add local build…** and select the resulting ZIP. Local builds appear above online releases. The installer checks the layout and manifest and compares both native files with the SHA-256 hashes recorded by the build. These checks catch mixed files but do not authenticate the ZIP. Only import builds you trust. Older local ZIPs without hashes need rebuilding unless both binaries match the installer’s bundled build or the original supported pair.
 
-At the car, the installer works from the files on the laptop and needs no internet.
+At the car, the installer works from the files on the laptop and needs no internet. Wait for the startup check to finish. On narrow windows, choose **2. Vehicle** to continue.
 
 ### 2. Connect at the car
 
@@ -77,7 +81,7 @@ Leave **Connection settings** as they are. The installer finds the head unit on 
 2. The first time, the installer shows the head unit's SSH fingerprint. Verify the fingerprint against a trusted record for your head unit before accepting it.
 3. If the head unit does not accept a key from this PC, enter the head-unit service password when prompted.
 4. If the installer asks for a firmware version, enter the full `NBTevo_` code shown in iDrive. If it asks for a display resolution, choose 1280 × 480 only if you know your display has it, then check again.
-5. Read the result.
+5. Read the result. Open **Compatibility report** for framework hashes and reporting links. Choose **Close** or press Esc to return.
 
 | Result | What to do |
 | --- | --- |
@@ -89,18 +93,22 @@ Leave **Connection settings** as they are. The installer finds the head unit on 
 
 ### 4. Install
 
-1. Choose **Install SupraLink** and confirm.
+1. Choose **Install SupraLink** and verify the dashboard name before confirming. If you change builds, check compatibility again.
 2. Enter the head-unit service password again, or leave the field empty to use the key accepted during the compatibility check. **Connection settings → Check this PC for a saved key** shows whether the PC has a key available.
 3. Watch the steps: staging, backup, publishing and file verification. Keep iDrive awake until the installer reports success.
-4. **Write down the backup path** shown at the end, for example `/var/opt/hmi/data/ID5/GaugeDeck-…`. It holds the version that was replaced and is your way back.
+4. After the installer verifies the dashboard files on the head unit, a green check appears beside **SupraLink installed**. Choose **Copy** to save the backup path, for example `/var/opt/hmi/data/ID5/GaugeDeck-…`. Choose **Done** or **×** to close the dialog. **Restart instructions** reopens it until you start another check or change the selection.
 
 The installer copies the dashboard into `/var/opt/hmi/data/ID5/Plugins/SupraLink`. Besides that folder it only creates the backup folder and, if you come from v0.1.0-beta.6 or older, moves the old copy out of BoostDeck's folder into that backup. If publishing fails, the installer attempts to restore the previous state. If it reports that rollback needs inspection, save the error and backup path and stop before retrying.
+
+**Installation failed** means the installer detected an error, such as a file that did not match the staged copy. **Installation unconfirmed** means the installer lost the final result or could not verify the published files. SupraLink may already be installed. Check the head unit before trying again.
+
+In either case, choose **Copy error** to save the complete message, including any transaction folder path. You can reopen **Error details** from the vehicle panel until you start another check or change the selection.
 
 ### 5. Restart iDrive
 
 1. Hold the volume knob until the screen goes dark, about 30 to 45 seconds, then release it.
-2. If the screen stays dark, press the volume knob once.
-3. Wait for the Supra startup animation and the iDrive menu.
+2. Press the volume knob once, then wait for the animated Supra logo.
+3. When the iDrive menu returns, open **My Vehicle → SupraLink**.
 
 Then [check that it works](#check-that-it-works).
 

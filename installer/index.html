@@ -1,168 +1,363 @@
 <!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>SupraLink Installer</title><style>
-body{margin:0;background:#101318}main{--bg:#101318;--panel:#181d24;--field:#202731;--line:#394451;--text:#eef3f8;--muted:#b6c2ce;--blue:#91caff;color-scheme:dark;background:var(--bg);color:var(--text);font:15px/1.48 "Segoe UI",system-ui,sans-serif;padding:22px clamp(14px,3vw,26px) 16px;}
-main *{box-sizing:border-box}
-main [hidden]{display:none!important}
-main .inner{max-width:1100px;margin:auto}
-main .workspace{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:18px;align-items:start;align-content:start;margin-top:18px}
-main .steps{grid-column:1/-1;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));grid-auto-rows:1fr;gap:18px}
-main .step-heading{display:flex;align-items:center;gap:9px}
-main .step-number{display:inline-grid;place-items:center;flex:none;min-width:1.8em;height:1.8em;border-radius:50%;background:var(--field);color:var(--blue);font-size:14px;font-weight:700}
-main header{display:flex;align-items:baseline;justify-content:space-between;flex-wrap:wrap;gap:8px}
-main h2{font-size:clamp(24px,4vw,33px);line-height:1.15;letter-spacing:-.03em;margin:0;color:var(--text)}
-main h3{font-size:17px;color:var(--text);margin:0}
-main p,main ol{margin:0}
-main .minor,main small{color:var(--muted);font-size:13px}
-main .stack{display:grid;gap:9px}
-main .prep{min-width:0;align-content:start;gap:12px;background:var(--panel);border:1px solid var(--line);border-radius:9px;padding:18px}
-main label{display:grid;gap:5px}
-main .line{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap}
-main .actions{display:flex;gap:8px;flex-wrap:wrap}
-main button,main select{font:inherit;color:var(--text);background:var(--field);padding:7px 11px;border:1px solid var(--line);border-radius:5px}
-main button{font-weight:600;cursor:pointer}
-main select{width:100%}
-main .release select{height:40px;text-overflow:ellipsis}
-main .release select[title]{font-size:13px}
-main .release>.actions,main .vehicle>.actions{display:grid;grid-template-columns:repeat(2,minmax(0,1fr))}
-main .release>.actions button,main .vehicle>.actions button{min-height:40px}
-main .vehicle>.minor,main .release>.minor{font-size:14px}
-main .vehicle ol{display:grid;gap:4px}
-main button.primary{background:var(--blue);color:#102134;border-color:var(--blue)}
-main button:disabled{opacity:.45;cursor:default}
-main button:focus-visible,main select:focus-visible,main summary:focus-visible{outline:2px solid var(--blue);outline-offset:2px}
-main summary{cursor:pointer;color:var(--muted);font-weight:600}
-main .prep details{border-top:1px solid var(--line);padding-block:12px 2px}
-main details>*:not(summary){margin-top:12px}
-main .prep details>summary{padding-block:3px}
-main .saved-path{display:block;overflow-wrap:anywhere;user-select:all;font:13px/1.5 Consolas,monospace}
-main .value-line{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:start;gap:10px}
-main .value-line code{background:transparent;color:var(--text);padding:0;white-space:normal;user-select:all}
-main [data-copy]{font-size:13px;min-width:68px;padding:4px 8px}
-main [data-copy][data-copied]{color:#86e2a7}
-main .hash-field{display:grid;gap:7px;margin-top:16px}
-main .hash-field strong{font-size:13px}
-main .chart{border-top:1px solid var(--line);padding-top:10px}
-main .chart-actions{display:flex;align-items:center;flex-wrap:wrap;gap:6px 10px}
-main .chart-result{font-size:13px;font-weight:600}
-main ol{padding-left:24px}
-main li{padding-left:3px;margin:3px 0}
-main li::marker{color:var(--blue);font-weight:600}
-main table{table-layout:fixed;width:100%;border-collapse:collapse;text-align:left;font-size:14px;color:var(--text)}
-main th,main td{padding:9px 4px;border-bottom:1px solid var(--line);overflow-wrap:anywhere}
-main th{font-weight:600}
-main th:first-child{width:24%}
-main thead th:last-child{width:27%}
-main thead th{font-size:13px;color:var(--muted)}
-main .result{border-left:3px solid var(--blue);padding-left:12px}
-main .free-notice{display:grid;gap:6px;margin-top:14px;padding:12px 16px;background:#2a2414;border:1px solid #6b5a2a;border-left:4px solid #f2c46d;border-radius:9px}
-main .free-notice strong{color:#f2c46d}
-main .free-notice a,main .prep a{color:var(--blue);text-underline-offset:3px}
-main .hash-result{display:flex;align-items:baseline;gap:.55em;font-weight:600;color:var(--muted)}
-main [data-state="pass"]{color:#86e2a7}
-main [data-state="fail"]{color:#ff9999}
-main .hash-icon{font-size:1.1em;font-weight:700}
-main .status{overflow-wrap:anywhere}
-main .status:empty{display:none}
-main .ready{display:flex;align-items:baseline;gap:.55em;font-weight:600}
-main .hash{font:12px/1.45 monospace;overflow-wrap:anywhere;color:var(--muted)}
-main .repo-link{display:flex;justify-content:flex-end;margin-top:10px}
-main .repo-link a{color:var(--blue);text-underline-offset:3px}
-main dialog{box-sizing:border-box;width:min(420px,calc(100% - 32px));padding:22px;margin:auto;color:var(--text);background:var(--panel);border:1px solid var(--line);border-radius:10px;box-shadow:0 18px 55px #0006}
-main dialog::backdrop{background:rgb(5 8 12 / 72%)}
-main dialog .stack{gap:16px}
-main dialog .actions{justify-content:flex-end}
-main dialog input{width:100%;font:inherit;color:var(--text);background:var(--field);border:1px solid var(--line);border-radius:5px;padding:8px 10px}
-main .install-meter{display:block;width:100%;height:12px;accent-color:var(--blue)}
-main .install-meter:where([value="100"]){accent-color:#86e2a7}
-main .progress-label{display:flex;align-items:baseline;justify-content:space-between;gap:12px;margin-bottom:8px}
-main .progress-label #percent{font-variant-numeric:tabular-nums}
-@media(max-width:739px){
-  main .workspace,main .steps{grid-template-columns:minmax(0,1fr)}
+*{box-sizing:border-box}
+[hidden],dialog:not([open]){display:none!important}
+:root{
+  color-scheme:dark;
+  --bg:#191a1c;--panel:#292a2d;--field:#36373b;--line:#494a4e;
+  --inset:#202124;--border:#65666a;--accent:#ffb52e;--ink:#1c1b14;
+  --text:#fafafa;--muted:#c7c7ca;--green:#76e2ad;
+  --pad:clamp(12px,2.1vh,18px);
+  font:clamp(12px,min(1.48vw,2.1vh),16px)/1.42 "Segoe UI Variable Text","Segoe UI",sans-serif;
 }
-@media(max-width:490px){
-  main .release>.actions,main .vehicle>.actions{grid-template-columns:minmax(0,1fr)}
+body,h1,h2,h3,p,ol{margin:0}
+body{background:var(--bg);color:var(--text)}
+.inner{width:min(100%,1180px);height:min(100dvh,800px);margin:clamp(0px,50dvh - 400px,32px) auto 0;padding:var(--pad);display:flex;flex-direction:column;gap:.7rem}
+header,.line,.actions,.progress-label,.dialog-head,.dialog-foot{display:flex;align-items:center;justify-content:space-between;gap:.65rem}
+header{padding:.25rem 0}
+header h1{margin-right:auto}
+.free-notice{font-size:max(12px,.875rem);text-wrap:pretty;padding:.65rem 1rem;background:#312b20;border:1px solid #70532b;border-left:4px solid var(--accent);border-radius:9px;overflow-wrap:anywhere}
+.free-notice strong{color:var(--accent)}
+.free-notice a,.ssh a{text-decoration:underline;text-underline-offset:3px}
+.readings li{margin:0}
+.readings ol{padding-left:1.2rem}
+#release[title]{font-size:13px;font-weight:400;text-overflow:ellipsis}
+h1,h2,h3{font-family:"Segoe UI Variable Display","Segoe UI",sans-serif;line-height:1.2;letter-spacing:-.025em;font-weight:650}
+h1{font-size:1.7rem;display:flex;align-items:center;gap:.5rem}
+h1 svg{width:1.65em;flex:none}
+h1 span{font-weight:400;color:var(--muted)}
+h2,h3{font-size:1.23rem}
+a,.link{color:var(--accent);text-decoration:none}
+a:hover,.link:hover:not(:disabled){text-decoration:underline;text-underline-offset:3px}
+header a{font-size:.92rem;font-weight:600;color:var(--muted)}
+.steps{flex:1;min-height:0;display:grid;grid-template-rows:minmax(0,1fr);grid-template-columns:repeat(2,minmax(0,1fr));gap:var(--pad)}
+.prep{
+  display:grid;grid-template-columns:minmax(0,1fr);grid-template-rows:2.6rem minmax(0,1fr) 8.2rem 5.6rem;
+  gap:.55rem;padding:var(--pad);
+  background:var(--panel);border:1px solid var(--line);border-radius:14px;
 }
-@media(pointer:coarse){main [data-copy]{min-height:44px}}
-main .prep details:not([open])::details-content{content-visibility:visible;visibility:hidden}
-main .fields{display:grid;gap:10px}
-main input{width:100%;min-width:0;font:inherit;color:var(--text);background:var(--field);border:1px solid var(--line);border-radius:5px;padding:7px 11px}
-main #connection:not([open])::details-content{content-visibility:hidden}
-main .note,main .message{overflow-wrap:anywhere;white-space:pre-wrap}
-main .additional{margin:12px 0 0}
-main .additional a{color:var(--blue)}
-main .stack p:empty{display:none}
-main .progress-label{margin-top:10px}
-dialog:not([open]){display:none}
+.prep>*,.line>*,.actions>*,.fields>*{min-width:0}
+.line button{flex:none}
+.step-heading{display:flex;gap:.65rem;align-items:center}
+.step-number{font:600 .83rem Consolas,monospace;color:var(--accent);background:var(--field);padding:.45rem;border-radius:6px}
+button,select,input{font:inherit;color:inherit;background:var(--field);border:1px solid var(--border);border-radius:7px;padding:0 .8rem;height:2.8rem}
+button{cursor:pointer;font-weight:600;font-size:.92rem;white-space:nowrap;color:var(--accent);border-color:var(--accent);background:transparent}
+button:where(.primary,#check,#update){background:var(--accent);color:var(--ink);border-color:transparent}
+button:hover:not(:disabled):not(.link){background:#ffcc68;color:var(--ink);border-color:transparent}
+button:active:not(:disabled):not(.link){background:#f39b12}
+button:disabled{color:#b7b7bb;background:var(--field);border-color:var(--line);cursor:default}
+#cancel,#switcher button[aria-pressed="false"]{color:var(--muted);border-color:var(--border)}
+#cancel:hover,#switcher button[aria-pressed="false"]:hover{color:var(--text);background:var(--field)}
+button[data-copied]:not(:hover){color:var(--green);border-color:var(--green)}
+button.link{border:0;background:none;padding:0;height:2rem}
+button:focus-visible,select:focus-visible,input:focus-visible,a:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+select,input{width:100%;min-width:0}
+select{cursor:pointer}
+#release{height:3rem;font-weight:600}
+.minor,small,.hint,label,.status,ol,table,.hash-result,.chart-result{font-size:max(12px,.9rem)}
+.minor,small,.hint,label,ol,.chart-result{color:var(--muted)}
+.picker,.readings{min-height:0;overflow:auto;display:flex;flex-direction:column;gap:.65rem;padding-top:.2rem}
+.release-actions,.vehicle-actions{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:.6rem}
+.hint{max-width:49ch}
+table{border-spacing:0;width:100%;text-align:left;table-layout:fixed}
+th,td{padding:.37rem .6rem;border-bottom:1px solid var(--line);overflow-wrap:anywhere}
+th{font-weight:600}
+thead th{background:var(--field);color:var(--accent);font-size:max(11px,.78rem);font-weight:700;letter-spacing:.055em;text-transform:uppercase}
+thead th:first-child{border-radius:6px 0 0 0}
+thead th:last-child{border-radius:0 6px 0 0}
+th:first-child{width:26%}
+th:last-child{width:37%}
+td:last-child{font-variant-numeric:tabular-nums}
+.feedback{background:var(--inset);border:1px solid var(--line);border-radius:9px;padding:.6rem .85rem;display:grid;grid-template-columns:minmax(0,1fr);grid-template-rows:2rem minmax(0,1fr) 1.65rem;align-content:start;gap:.2rem}
+.feedback .line{font-size:.9rem;font-weight:600}
+.feedback .link,.chart-result .link{font-size:max(12px,.86rem);height:1.6rem}
+.status,.chart-result span,.hash-result{overflow-wrap:anywhere}
+.status{color:var(--muted);display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden;align-self:start}
+.hash-result,.chart-result,.ellipsis{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.feedback .actions{justify-content:flex-start;gap:1rem}
+[data-state="pass"]{color:var(--green)}
+[data-state="fail"]{color:#ffaaaa}
+.panel-foot{border-top:1px solid var(--line);padding-top:1rem}
+#chart{display:block}
+.chart-result{min-width:0;flex:1}
+.chart-extra{margin-top:.15rem}
+.vehicle-actions{align-items:start}
+#switcher{display:none}
+dialog{width:min(460px,94vw);max-width:none;max-height:94dvh;padding:1.45rem;margin:auto;color:var(--text);background:var(--panel);border:1px solid var(--border);border-radius:14px;box-shadow:0 18px 55px #0008}
+dialog::backdrop{background:#080808bf}
+.stack,label,.hash-field{display:grid;gap:1rem}
+label,.hash-field{gap:.4rem}
+label input,label select{color:var(--text)}
+dialog .actions{justify-content:flex-end}
+.install-meter{display:block;width:100%;height:12px;accent-color:var(--accent);margin-top:.45rem}
+.install-meter[value="100"]{accent-color:var(--green)}
+#percent{font-variant-numeric:tabular-nums}
+#details{width:min(708px,94vw);height:min(510px,91dvh);grid-template-rows:auto minmax(0,1fr) auto;gap:1rem}
+#details[open]{display:grid}
+.dialog-head{padding-bottom:.85rem;border-bottom:1px solid var(--line)}
+.dialog-foot{min-height:2.8rem}
+#verified,#failed{width:3.15rem;flex:none;color:var(--green)}
+#failed{color:#ff8989}
+#details.result{width:min(680px,94vw)}
+#details.failure{height:min(458px,91dvh)}
+.result .dialog-head{gap:1rem;padding-bottom:1.15rem}
+.result #detailsTitle{font-size:1.5rem}
+.result .dialog-heading p{margin-top:.2rem;color:var(--green);font-size:.93rem}
+.failure #errorStep{color:#ffaaaa}
+#errorText{display:block;white-space:pre-wrap;background:var(--bg);border:1px solid #684047;border-radius:8px;padding:1rem}
+#copyError{height:2.8rem;min-width:7rem}
+.failure .dialog-foot{flex-wrap:wrap}
+.failure #copyNotice:empty{display:none}
+.dialog-heading{flex:1}
+#closeDetails{display:grid;place-items:center;width:2.3rem;height:2.3rem;padding:0;border-color:transparent;background:transparent;color:var(--muted)}
+#closeDetails svg{width:1.25rem}
+#closeDetails:hover{color:var(--text);background:var(--field)}
+#done{min-width:7rem;margin-left:auto}
+#receipt h3{font-size:1.08rem}
+#receipt ol{list-style:none;padding:0;counter-reset:step;color:var(--text);font-size:.96rem}
+#receipt li{display:grid;grid-template-columns:1.55rem 1fr;gap:.75rem;margin:0;padding:0;align-items:start}
+#receipt li+li{margin-top:.8rem}
+#receipt li::before{counter-increment:step;content:counter(step);display:grid;place-items:center;border-radius:50%;background:var(--field);color:var(--accent);height:1.55rem;font-size:.85rem;font-weight:650}
+.backup-line{background:var(--bg);border:1px solid var(--line);border-radius:8px;padding:.7rem .9rem;align-items:center}
+.backup-line strong{color:var(--muted);display:block;font-size:.82rem;margin-bottom:.15rem}
+@media(max-height:540px),(max-width:600px){
+  .result .dialog-head{gap:.7rem;padding-bottom:.6rem}
+  #receipt li+li{margin-top:.45rem}
+  .backup-line{padding:.45rem .6rem}
+}
+#pages{min-width:0;columns:1;column-gap:0;column-fill:auto;overflow:hidden;overflow-wrap:anywhere}
+#pages>section{padding:4px}
+#pages>section>*+*{margin-top:1rem}
+.fields{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:1rem}
+.value-line{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:start;gap:1rem}
+code{font: max(12px,.89rem)/1.5 Consolas,monospace;user-select:all}
+[data-copy]{min-width:5.1rem;height:2.25rem}
+.note,#fullMessage{white-space:pre-wrap;overflow-wrap:anywhere}
+#firmwareLinks{justify-content:flex-start;gap:1.4rem;font-size:.92rem}
+ol{padding-left:1.4rem}
+li{padding-left:.3rem;margin-bottom:.6rem}
+li::marker{color:var(--accent);font-weight:600}
+@media(max-width:900px),(max-height:750px){
+  :root{--pad:clamp(10px,2vh,14px)}
+  button{padding:0 .45rem}
+  .prep{grid-template-rows:2.4rem minmax(0,1fr) 8.3rem 5.5rem;gap:.45rem}
+  .picker,.readings{gap:.5rem}
+  .picker .hint{max-width:none}
+  .feedback{padding:.45rem .7rem}
+  .panel-foot{padding-top:.7rem}
+}
+@media(max-width:735px){
+  :root{font-size:clamp(12px,min(3.1vw,2.1vh),15px)}
+  .steps{display:block}
+  .prep{height:100%}
+  #switcher{display:flex;gap:.5rem}
+  #switcher button{flex:1}
+  [aria-pressed="true"]{background:var(--accent);color:var(--ink)}
+  .steps:not(.second) .vehicle,.steps.second .release{display:none}
+}
+@media(max-height:570px){
+  .inner{gap:.5rem}
+  .prep{gap:.4rem;padding:.7rem}
+  .picker,.readings{gap:.4rem}
+  .hint{font-size:12px}
+  th,td{padding-block:.3rem}
+}
+@media(max-height:455px),(max-width:735px) and (max-height:490px){
+  :root{--pad:8px;font-size:12px}
+  .inner{gap:5px}
+  .prep{grid-template-rows:2rem minmax(0,1fr) 6.6rem 4.5rem;gap:4px;padding:7px}
+  .prep button:not(.link),#release,#switcher button{height:2.1rem}
+  .feedback{padding:.2rem .6rem;grid-template-rows:1.7rem minmax(0,1fr) 1.5rem;gap:0}
+  .picker,.readings{padding:0;gap:3px}
+  .release-actions{row-gap:4px}
+  .panel-foot{padding-top:.35rem}
+  .chart-extra{margin:0}
+  .chart-extra .link{height:1.4rem}
+  .chart-result{line-height:1.2}
+  #details{height:95dvh;padding:1rem;gap:.6rem}
+  #pages>section>*+*{margin-top:.65rem}
+}
+@media(max-width:735px) and (max-height:490px){
+  .inner{display:grid;grid-template-columns:auto 1fr;grid-template-rows:auto minmax(0,1fr)}
+  .steps{grid-column:1/-1}
+  header{gap:5px}
+  header a{display:none}
+  h1{font-size:1.25rem}
+}
+@media(max-height:570px),(max-width:735px){
+  .picker,.readings{line-height:1.25}
+  .readings li{padding-left:0}
+  .readings th,.readings td{padding-block:.2rem}
+}
+@media(max-width:480px){
+  header h1{font-size:1.25rem}
+  header a{display:none}
+}
 </style></head><body><main>
 <div class="inner">
-<header><h2>SupraLink Installer</h2></header>
+<header>
+  <h1><svg aria-hidden="true" viewBox="0 0 3840 1885">
+    <path fill="#fff" d="M473 0H3840L3367 1885H0Z"/>
+    <path fill="#000" d="M523 63H3759L3317 1822H81Z"/>
+    <path fill="#f00" d="M2106 63H3759L3317 1822H1663Z"/>
+  </svg>SupraLink <span>Installer</span></h1>
+  <a href="https://github.com/kchan438/supralink" target="_blank" rel="noopener noreferrer">GitHub ↗</a>
+  <button id="readNotice" hidden class="link" data-view="noticePage">SupraLink is free</button>
+</header>
 <aside class="free-notice" aria-labelledby="freeNoticeTitle">
 <p><strong id="freeNoticeTitle">SupraLink is free for the Supra community.</strong> This entire app is free to install and use. Please don't pay for it. If you already paid, please ask for a refund and email <a href="mailto:supralinkgithub@gmail.com?subject=SupraLink%20was%20sold%20to%20me">supralinkgithub@gmail.com</a> to tell us which organization charged you. You'll find everything you need to get SupraLink running in your car at <a href="https://github.com/kchan438/supralink" target="_blank" rel="noopener noreferrer">SupraLink on GitHub</a>.</p>
 </aside>
-<div class="workspace">
-<div class="steps">
-<section class="prep stack release">
-<h3 class="step-heading"><span class="step-number">1</span> Dashboard release</h3>
-<select id="release" aria-label="Dashboard release"><option value="">Bundled dashboard</option></select>
-<div class="actions">
-  <button id="newest" class="primary" type="button">Get newest release</button>
-  <button id="addLocal" type="button">Add local build…</button>
-  <button id="download" type="button">Download for offline use</button>
-  <button id="refresh" type="button">Refresh releases</button>
-</div>
-<input id="localFile" type="file" accept=".zip,application/zip" hidden>
-<p class="minor">Releases save to <strong>Downloads</strong> for offline use. <span id="localHint">Choose <strong>Add local build…</strong> to import a dashboard ZIP from this PC.</span></p>
-<p>Download <a href="https://ssh.bavarian-aa.uk/" target="_blank" rel="noopener noreferrer">Bavarian SSH Client for Windows</a> before going to the car. Have your head-unit password or SSH key ready.</p>
-<details id="savedFile" open hidden><summary>Saved release file</summary>
-<div class="value-line"><code class="saved-path" id="filename"></code><button type="button" data-copy="filename" aria-label="Copy installer file path">Copy</button></div></details>
-<p class="ready" data-state="pass" id="ready" role="status" hidden><span aria-hidden="true">✓</span> Ready for offline use</p>
-<p class="status" role="status" id="downloadStatus"></p>
-<div class="line chart">
-  <div><strong>Compatibility chart</strong><br><small id="chart">Bundled chart</small></div>
-  <div class="chart-actions">
-    <button id="update" type="button">Update chart</button>
-    <span class="chart-result" id="chartResult" role="status" aria-atomic="true"><span id="chartIcon" aria-hidden="true"></span> <span id="chartMessage"></span></span>
+<nav id="switcher" aria-label="Installer steps">
+  <button id="firstStep" aria-pressed="true">1. Release</button>
+  <button id="secondStep" aria-pressed="false">2. Vehicle</button>
+</nav>
+<div class="steps" id="steps">
+<section class="prep release">
+  <h2 class="step-heading"><span class="step-number">01</span> Dashboard release</h2>
+  <div class="picker">
+    <select id="release" aria-label="Dashboard release"><option value="">Bundled dashboard</option></select>
+    <div class="release-actions">
+      <button id="newest" class="primary">Get newest release</button>
+      <button id="addLocal">Add local build…</button>
+      <button id="download">Download for offline use</button>
+      <button id="refresh">Refresh releases</button>
+    </div>
+    <input id="localFile" type="file" accept=".zip,application/zip" hidden>
+    <p class="hint"><span id="newestHint">The newest release saves to <strong>Downloads</strong> automatically.</span> Choose <strong>Add local build…</strong> to import a dashboard ZIP from this PC.</p>
+    <p class="hint ssh">Download <a href="https://ssh.bavarian-aa.uk/" target="_blank" rel="noopener noreferrer">Bavarian SSH Client for Windows</a> before going to the car. Have your head-unit password or SSH key ready.</p>
   </div>
-</div>
+  <div class="feedback">
+    <div class="line">
+      <span id="ready" data-state="pass" role="status" hidden>✓ Ready for offline use</span>
+      <span id="releaseState">Release status</span>
+      <button class="link" id="savedFile" data-view="archive" hidden>Saved release file</button>
+    </div>
+    <p class="status" role="status" id="downloadStatus"></p>
+    <div class="actions"><button class="link" id="releaseDetails" data-message="downloadStatus" hidden>Release details</button></div>
+  </div>
+  <div class="panel-foot">
+    <div class="line">
+      <div><strong>Compatibility chart</strong><small class="ellipsis" id="chart">Bundled chart</small></div>
+      <button id="update">Update chart</button>
+    </div>
+    <div class="line chart-extra">
+      <div class="chart-result" id="chartResult" role="status" aria-atomic="true"><span id="chartIcon" aria-hidden="true"></span> <span id="chartMessage"></span></div>
+      <button class="link" id="chartDetails" data-message="chartMessage" hidden>Chart details</button>
+    </div>
+  </div>
 </section>
-<section class="prep stack vehicle"><h3 class="step-heading"><span class="step-number">2</span> Vehicle connection</h3>
-<ol>
-  <li>Park, wake iDrive and connect the laptop over wired ENET.</li>
-  <li>In <strong>Bavarian SSH Client</strong>, leave <strong>SSH IP</strong> blank, select <strong>Enable SSH</strong> and wait for confirmation.</li>
-  <li>Return here and select <strong>Check compatibility</strong>.</li>
-</ol>
-<p class="minor">SSH authentication can take up to 30 seconds. If iDrive restarts, enable SSH again before checking or updating.</p>
-<table aria-label="Dashboard target and vehicle readings"><thead><tr><th>Head unit</th><th>Dashboard target</th><th>Your Supra</th></tr></thead>
-<tbody><tr><th scope="row">Firmware</th><td>Any iDrive 6 software, tested on NBTevo_T24081I</td><td id="firmware">Awaiting check</td></tr><tr><th scope="row">Display size</th><td>1280 × 480</td><td id="display">Awaiting check</td></tr></tbody></table>
-<details id="connection">
-<summary>Connection settings</summary>
-<div class="fields">
-
-<label>Head unit IP<input id="head" placeholder="Discover automatically" inputmode="decimal" autocomplete="off"></label>
-<label>Diagnostic gateway IP<input id="gateway" placeholder="169.254.21.3" inputmode="decimal" autocomplete="off"></label>
-<label>Firmware<input id="version" placeholder="Automatic or enter the full NBTevo code" autocomplete="off"></label>
-<label>Display resolution<select id="resolution"><option value="">Automatic</option><option value="1280x480">1280 × 480</option></select></label>
-<button type="button" id="local-keys">Check this PC for a saved key</button>
-<span id="key-result" role="status"></span>
-</div>
-</details>
-<div class="actions"><button id="check" type="button" disabled>Check compatibility</button><button id="install" class="primary" type="button" disabled>Install SupraLink</button></div>
-<p class="hash-result" id="hashResult" role="status" hidden><span class="hash-icon" id="hashIcon" aria-hidden="true"></span><span id="match"></span></p>
-<p class="status message" id="vehicleStatus" role="status"></p>
-<details id="report" open hidden><summary>Compatibility report</summary>
-<p class="minor" id="reportRelease"></p>
-<div class="hash-field"><strong>AppFramework SHA-256</strong><div class="value-line"><code class="hash" id="appHash"></code><button type="button" data-copy="appHash" aria-label="Copy AppFramework SHA-256">Copy</button></div></div>
-<div class="hash-field"><strong>CoreFramework SHA-256</strong><div class="value-line"><code class="hash" id="coreHash"></code><button type="button" data-copy="coreHash" aria-label="Copy CoreFramework SHA-256">Copy</button></div></div>
-<p class="minor" id="validation"></p>
-<div id="firmwareLinks" class="actions additional" hidden><a id="existing" target="_blank" rel="noreferrer">Find matching reports</a><a id="newReport" target="_blank" rel="noreferrer">Prepare GitHub report</a></div>
-</details>
+<section class="prep vehicle">
+  <div class="line">
+    <h2 class="step-heading"><span class="step-number">02</span> Vehicle connection</h2>
+    <button id="settings" class="link" data-view="connection">Connection settings</button>
+  </div>
+  <div class="readings">
+    <ol>
+      <li>Park, wake iDrive and connect the laptop over wired ENET.</li>
+      <li>In <strong>Bavarian SSH Client</strong>, leave <strong>SSH IP</strong> blank, select <strong>Enable SSH</strong> and wait for confirmation.</li>
+      <li>Return here and select <strong>Check compatibility</strong>.</li>
+    </ol>
+    <p class="minor">SSH authentication can take up to 30 seconds. If iDrive restarts, enable SSH again before checking or updating.</p>
+    <table aria-label="Dashboard target and vehicle readings">
+      <thead><tr><th scope="col">Head unit</th><th scope="col">Target</th><th scope="col">Your Supra</th></tr></thead>
+      <tbody>
+        <tr><th scope="row">Firmware</th><td>iDrive 6</td><td id="firmware">Awaiting check</td></tr>
+        <tr><th scope="row">Display</th><td>1280 × 480</td><td id="display">Awaiting check</td></tr>
+      </tbody>
+    </table>
+  </div>
+  <div class="feedback">
+    <div class="line">
+      <p class="hash-result" id="hashResult" role="status" hidden><span id="hashIcon" aria-hidden="true"></span> <span id="match"></span></p>
+      <span id="vehicleState">Vehicle status</span>
+      <button class="link" id="report" data-view="compatibility" hidden>Compatibility report</button>
+    </div>
+    <p class="status" id="vehicleStatus" role="status">Waiting for a compatibility check.</p>
+    <div class="actions">
+      <button id="restart" class="link" data-view="receipt" hidden>Restart instructions</button>
+      <button class="link" id="vehicleDetails" data-message="vehicleStatus" hidden>Vehicle details</button>
+    </div>
+  </div>
+  <div class="vehicle-actions panel-foot">
+    <button id="check" disabled>Check compatibility</button>
+    <button id="install" class="primary" disabled>Install SupraLink</button>
+  </div>
 </section>
 </div>
-<section class="stack result" id="restart" hidden><h3 class="step-heading"><span class="step-number">3</span> Restart iDrive and check SupraLink</h3>
-<ol><li>While parked, hold the head unit’s volume knob until the display goes dark (about 30–45 seconds), then release it.</li><li>If the display stays off, press the volume/power knob once to turn the head unit back on.</li><li>Watch for the Supra startup animation and wait for the iDrive menu.</li><li>Open <strong>My Vehicle → SupraLink</strong>. Check that the dashboard opens, the controller changes pages, and live readings appear.</li></ol></section>
-
-</div>
-<div class="repo-link"><a href="https://github.com/kchan438/supralink" target="_blank" rel="noopener noreferrer">SupraLink on GitHub</a></div>
+<dialog id="details" aria-labelledby="detailsTitle">
+  <div class="dialog-head">
+    <svg id="verified" viewBox="0 0 48 48" aria-hidden="true" hidden>
+      <circle cx="24" cy="24" r="23" fill="currentColor" opacity=".14"/>
+      <circle cx="24" cy="24" r="18" fill="currentColor"/>
+      <path d="m15.5 24 5.5 5.5L32.5 18" stroke="#082e25" stroke-width="3.6" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+    </svg>
+    <svg id="failed" viewBox="0 0 48 48" aria-hidden="true" hidden>
+      <circle cx="24" cy="24" r="23" fill="currentColor" opacity=".14"/>
+      <circle cx="24" cy="24" r="18" fill="currentColor"/>
+      <path d="M24 14v12m0 7v.5" stroke="#421619" stroke-width="4" stroke-linecap="round"/>
+    </svg>
+    <div class="dialog-heading">
+      <h3 id="detailsTitle"></h3>
+      <p id="verifiedText" hidden>Dashboard files verified on the head unit.</p>
+      <p id="errorStep" hidden></p>
+    </div>
+    <button id="closeDetails" aria-label="Close" title="Close" autofocus>
+      <svg viewBox="0 0 20 20" aria-hidden="true"><path d="m4 4 12 12M4 16 16 4" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>
+    </button>
+  </div>
+  <div id="pages">
+    <section id="noticePage" hidden></section>
+    <section id="archive" hidden>
+      <div class="value-line"><code id="filename"></code><button data-copy="filename" aria-label="Copy installer file path">Copy</button></div>
+    </section>
+    <section id="connection" hidden>
+      <div class="fields">
+        <label>Head unit IP<input id="head" placeholder="Discover automatically" inputmode="decimal" autocomplete="off"></label>
+        <label>Diagnostic gateway IP<input id="gateway" placeholder="169.254.21.3" inputmode="decimal" autocomplete="off"></label>
+        <label>Firmware<input id="version" placeholder="Automatic or enter the full NBTevo code" autocomplete="off"></label>
+        <label>Display resolution<select id="resolution"><option value="">Automatic</option><option value="1280x480">1280 × 480</option></select></label>
+      </div>
+      <button id="local-keys">Check this PC for a saved key</button>
+      <p id="key-result" role="status"></p>
+    </section>
+    <section id="compatibility" hidden>
+      <p id="matchDetail"></p>
+      <p class="minor" id="reportRelease"></p>
+      <div class="hash-field"><strong>AppFramework SHA-256</strong><div class="value-line"><code class="hash" id="appHash"></code><button type="button" data-copy="appHash" aria-label="Copy AppFramework SHA-256">Copy</button></div></div>
+      <div class="hash-field"><strong>CoreFramework SHA-256</strong><div class="value-line"><code class="hash" id="coreHash"></code><button type="button" data-copy="coreHash" aria-label="Copy CoreFramework SHA-256">Copy</button></div></div>
+      <p class="minor" id="validation"></p>
+      <div id="firmwareLinks" class="actions additional" hidden><a id="existing" target="_blank" rel="noreferrer">Find matching reports</a><a id="newReport" target="_blank" rel="noreferrer">Prepare GitHub report</a></div>
+    </section>
+    <section id="receipt" hidden>
+      <h3>Restart iDrive while parked</h3>
+      <ol>
+        <li><span>Hold the <strong>volume knob</strong> until the screen goes dark, usually <strong>30–45 seconds</strong>. Then release it.</span></li>
+        <li><span>Press the <strong>volume knob once</strong>, then wait for the animated Supra logo.</span></li>
+        <li><span>Open <strong>My Vehicle → SupraLink</strong>. Check that the controller changes pages and live readings appear.</span></li>
+      </ol>
+      <div class="value-line backup-line">
+        <div><strong>Save your backup path</strong><code id="backup"></code></div>
+        <button data-copy="backup" aria-label="Copy backup path">Copy</button>
+      </div>
+    </section>
+    <section id="failure" hidden>
+      <h3>Error details</h3>
+      <code id="errorText"></code>
+      <p class="minor">Save the error and any backup path before closing the installer. Check the head unit before trying again.</p>
+    </section>
+    <section id="message" hidden>
+      <div class="value-line"><p id="fullMessage"></p><button data-copy="fullMessage" aria-label="Copy full message">Copy</button></div>
+    </section>
+  </div>
+  <div class="dialog-foot">
+    <button id="copyError" data-copy="errorText" hidden>Copy error</button>
+    <div role="status" class="minor" id="copyNotice"></div>
+    <div class="actions" id="paging" hidden>
+      <button id="prevPage">Previous</button><span id="pageNumber" aria-live="polite"></span><button id="nextPage">Next</button>
+    </div>
+    <button class="primary" id="done" hidden>Done</button>
+  </div>
+</dialog>
 <dialog id="operation" aria-labelledby="promptTitle">
   <div class="stack"><h3 id="promptTitle"></h3><p class="note" id="promptDetail"></p>
     <label id="credential" hidden>Head-unit service password<input id="password" type="password" autocomplete="off"></label>
@@ -171,7 +366,6 @@ dialog:not([open]){display:none}
     <div class="actions"><button type="button" id="cancel">Cancel</button><button type="button" class="primary" id="next">Continue</button></div>
   </div>
 </dialog>
-<div role="status" class="minor" id="copyNotice"></div>
 </div></main>
 <script>
 'use strict';
@@ -179,28 +373,137 @@ const $ = id => document.getElementById(id);
 const release = $('release'), dialog = $('operation');
 let saved = new Map(), online = [], busy = false, checked = null;
 let promptAction = null, preparing = '', chartDigest = '', checkVersion = 0;
-let libraryLoaded = false;
+let libraryLoaded = false, localBundle = false;
+const details = $('details'), pages = $('pages');
+let pageIndex = 0, installError = null;
+
+function showPage(index) {
+  if (!details.open) return;
+  const count = Math.max(1, Math.round(pages.scrollWidth / pages.clientWidth));
+  pageIndex = Math.min(Math.max(index, 0), count - 1);
+  pages.scrollLeft = pageIndex * pages.clientWidth;
+  $('paging').hidden = count === 1;
+  $('pageNumber').textContent = (pageIndex + 1) + ' / ' + count;
+  $('prevPage').disabled = pageIndex === 0;
+  $('nextPage').disabled = pageIndex === count - 1;
+}
+
+// Keep the full notice in the header unless the window needs the compact layout.
+const notice = document.querySelector('.free-notice');
+const compact = matchMedia('(max-height: 680px), (max-width: 899px)');
+function placeNotice() {
+  $('readNotice').hidden = !compact.matches;
+  if (compact.matches) $('noticePage').append(notice);
+  else {
+    if (details.open && !$('noticePage').hidden) details.close();
+    document.querySelector('header').after(notice);
+  }
+}
+compact.addEventListener('change', placeNotice);
+placeNotice();
+
+function openDetails(view, title) {
+  const installed = view === 'receipt', failed = view === 'failure';
+  details.classList.toggle('result', installed || failed);
+  details.classList.toggle('failure', failed);
+  $('verified').toggleAttribute('hidden', !installed);
+  $('verifiedText').hidden = !installed;
+  $('failed').toggleAttribute('hidden', !failed);
+  $('errorStep').hidden = !failed || !installError?.step;
+  $('copyError').hidden = !failed;
+  $('done').hidden = !installed && !failed;
+  $('done').textContent = failed ? 'Close' : 'Done';
+  if (failed) {
+    title = installError.title;
+    $('errorStep').textContent = 'Last step · ' + installError.step;
+    $('errorText').textContent = installError.message;
+  }
+  $('detailsTitle').textContent = installed ? 'SupraLink installed' : title;
+  $('copyNotice').textContent = '';
+  for (const section of pages.children) section.hidden = section.id !== view;
+  details.showModal();
+  showPage(0);
+}
+
+for (const button of document.querySelectorAll('[data-view]')) {
+  button.onclick = () => openDetails(button.dataset.view, button.textContent);
+}
+for (const button of document.querySelectorAll('[data-message]')) {
+  button.onclick = () => {
+    if (button.id === 'vehicleDetails' && installError) return openDetails('failure');
+    $('fullMessage').textContent = $(button.dataset.message).textContent;
+    openDetails('message', button.textContent);
+  };
+}
+$('closeDetails').onclick = $('done').onclick = () => details.close();
+$('prevPage').onclick = () => showPage(pageIndex - 1);
+$('nextPage').onclick = () => showPage(pageIndex + 1);
+pages.onfocusin = e => {
+  const left = e.target.getBoundingClientRect().left - pages.getBoundingClientRect().left;
+  showPage(Math.floor((pages.scrollLeft + left) / pages.clientWidth));
+};
+new ResizeObserver(() => showPage(pageIndex)).observe(pages);
+
+// Installation errors stay available even when the summary fits.
+function updateSummaries() {
+  for (const button of document.querySelectorAll('[data-message]')) {
+    if (button.id === 'vehicleDetails') {
+      button.textContent = installError ? 'Error details' : 'Vehicle details';
+      if (installError) {
+        button.hidden = false;
+        continue;
+      }
+    }
+    const message = $(button.dataset.message);
+    const box = message.id === 'chartMessage' ? $('chartResult') : message;
+    button.hidden = true;
+    button.hidden = box.scrollHeight <= box.clientHeight && box.scrollWidth <= box.clientWidth;
+  }
+}
+new ResizeObserver(updateSummaries).observe($('steps'));
+function selectStep(second) {
+  $('steps').classList.toggle('second', second);
+  $('firstStep').setAttribute('aria-pressed', !second);
+  $('secondStep').setAttribute('aria-pressed', second);
+  updateSummaries();
+}
+$('firstStep').onclick = () => selectStep(false);
+$('secondStep').onclick = () => selectStep(true);
+
+// Shown when the installer could not get the newest release because the PC is offline.
+function noInternet() {
+  const r=saved.get(release.value);
+  return 'No internet connection. Connect this PC to the internet and choose Get newest release to get the newest SupraLink.'+
+    (r&&!r.Local?' Until then, '+r.Tag+' saved on this PC can be installed.':'');
+}
 
 function displayStatus(id, text, state='') {
   $(id).textContent = text;
   $(id).dataset.state = state;
+  updateSummaries();
 }
 function controls() {
   const selected = release.value;
   const file = saved.get(selected);
-  // Long local filenames include the build digest at the end.
   if(file?.Local) release.title = file.Tag;
   else release.removeAttribute('title');
   const archivePath = file?.ArchivePath || '';
+  if (details.open && !$('archive').hidden && $('filename').textContent !== archivePath) details.close();
   $('filename').textContent = archivePath;
   $('savedFile').hidden = !archivePath;
   $('ready').hidden = !file;
-  $('download').disabled = !!preparing || !online.some(r=>r.ID===selected);
+  $('releaseState').hidden = !!file;
+  $('vehicleState').hidden = !$('hashResult').hidden;
+  $('settings').disabled = busy;
+  $('download').disabled = busy || !!preparing || !online.some(r=>r.ID===selected);
   $('download').textContent = file && !file.Local ? 'Download again' : 'Download for offline use';
-  $('check').disabled = !libraryLoaded || busy || (!!selected && !file);
-  $('install').disabled = busy || !checked;
-  for(const id of ['newest','refresh','update','addLocal']) $(id).disabled = !!preparing;
-  release.disabled = busy || !libraryLoaded;
+  const changingReleases = !!preparing && preparing!=='chart';
+  const unavailable = !libraryLoaded || busy || changingReleases || release.selectedIndex<0 || (!!selected && !file);
+  $('check').disabled = unavailable;
+  $('install').disabled = unavailable || !checked;
+  for(const id of ['newest','refresh','addLocal']) $(id).disabled = busy || !!preparing;
+  $('update').disabled = !!preparing;
+  release.disabled = busy || !libraryLoaded || changingReleases;
   $('connection').inert = busy;
 }
 const changedInputs = 'Dashboard or compatibility chart changed. Check compatibility again.';
@@ -208,9 +511,14 @@ function clearCheck(reason='') {
   ++checkVersion;
   // A background refresh invalidates pending approvals. Keep completed
   // operation results, especially the install receipt and its backup path.
-  if(reason && !checked && !promptAction)return;
+  if(reason && !checked && !promptAction){
+    if(!$('restart').hidden || installError)return;
+    reason='Waiting for a compatibility check.';
+  }
+  if(details.open && !$('compatibility').hidden)details.close();
   if(promptAction) { dismiss(); busy=false; }
   checked = null;
+  installError = null;
   $('restart').hidden = $('hashResult').hidden = $('report').hidden = true;
   $('firmware').textContent = $('display').textContent = 'Awaiting check';
   displayStatus('vehicleStatus',reason);
@@ -225,19 +533,26 @@ function chartFeedback(text, error) {
   $('chartResult').dataset.state = text ? (error?'fail':'pass') : '';
   $('chartIcon').textContent = text ? (error?'✕':'✓') : '';
   $('chartMessage').textContent = text;
+  updateSummaries();
 }
-async function prepare(action, extra={}) {
+// auto: the lookup at startup. It explains a missing connection.
+async function prepare(action, {file,auto=false}={}) {
   if(preparing)return;
   const before=release.value;
   preparing=action;
   controls();
   displayStatus('downloadStatus',({releases:'Checking GitHub Releases…',download:'Downloading and checking the selected release…',newest:'Finding, downloading and checking the newest release…',local:'Checking the local build…'})[action]||'');
   if(action==='chart') {
-    chartFeedback('',false);
-    $('chartMessage').textContent='Updating…';
+    chartFeedback('Updating…',false);
+    $('chartIcon').textContent='';
   }
   try {
-    const response=await post(action,{ID:before,...extra});
+    const input={ID:before};
+    if(file){
+      input.Name=file.name;
+      input.Data=await encodeLocal(file);
+    }
+    const response=await post(action,input);
     const data=await response.json();
     if(!data.Chart) throw new Error(data.Message||'Could not read the download library.');
     const selected=release.value;
@@ -246,47 +561,57 @@ async function prepare(action, extra={}) {
     online=data.Releases||[];
     const offline=[...saved.values()].filter(r=>!online.some(o=>o.ID===r.ID));
     const versions=[...offline.filter(r=>r.Local),...online,...offline.filter(r=>!r.Local)];
-    release.replaceChildren(new Option('Bundled dashboard',''),...versions.map(r=>new Option(r.Tag+(r.Beta?' · Beta':'')+(saved.has(r.ID)&&!r.Local?' · Saved':''),r.ID)));
-    release.value=action==='offline' ? (data.PreferredID || '') : (action==='newest' && data.NewestID) || (action==='local' && data.AddedID) || selected;
+    const bundle=data.BundledRelease||'';
+    localBundle=bundle.startsWith('local-');
+    const bundleLabel=localBundle ? bundle.slice(0,18) : bundle;
+    const bundled=new Option('Bundled dashboard'+(bundleLabel?' · '+bundleLabel:''),'');
+    release.replaceChildren(bundled,...versions.map(r=>new Option(r.Tag+(r.Beta&&!/beta/i.test(r.Tag)?' · Beta':'')+(saved.has(r.ID)&&!r.Local?' · Saved':''),r.ID)));
+    // Opening a test installer must not select a cached published dashboard.
+    const preferred=localBundle ? '' : data.PreferredID||'';
+    release.value=(action==='newest' && data.NewestID) || (action==='local' && data.AddedID) ||
+      (libraryLoaded ? selected : preferred);
     if(release.selectedIndex<0) release.value='';
     if(libraryLoaded && (release.value!==selected || saved.get(selected)?.Digest!==previousDigest ||
        data.ChartDigest!==chartDigest)) clearCheck(changedInputs);
     chartDigest=data.ChartDigest;
     $('chart').textContent=data.Chart;
     if(data.ChartError || data.ChartResult)chartFeedback(data.ChartError||data.ChartResult,!!data.ChartError);
-    if((action==='download' && selected===before && saved.has(before)) || (action==='newest' && data.NewestID))$('savedFile').open=true;
-    displayStatus('downloadStatus',data.Message||'',action==='local'&&!data.AddedID?'fail':'');
+    let status=data.Message||'';
+    // Only replace the connection error. Later lines explain how to repair the cache.
+    if(auto && data.NoConnection) status=[noInternet(), ...status.split('\n').slice(1)].join(' ');
+    displayStatus('downloadStatus',status,action==='local'&&!data.AddedID?'fail':'');
+    libraryLoaded=true;
   } catch(e) {
     if(action==='chart')chartFeedback(e.message,true);
     else displayStatus('downloadStatus',e.message,'fail');
-  } finally {preparing='';libraryLoaded=true;controls()}
+  } finally {preparing='';controls()}
 }
 $('download').onclick=()=>prepare('download');
 $('update').onclick=()=>prepare('chart');
 $('refresh').onclick=()=>prepare('releases');
 $('newest').onclick=()=>prepare('newest');
 $('addLocal').onclick=()=>{if(!preparing)$('localFile').click()};
-$('localFile').onchange=async()=>{
+$('localFile').onchange=()=>{
   const file=$('localFile').files[0];
   $('localFile').value='';
-  if(!file)return;
-  if(file.size>64*1024*1024){displayStatus('downloadStatus','The ZIP file is larger than 64 MB.','fail');return}
-  let data;
+  if(file)prepare('local',{file});
+};
+async function encodeLocal(file){
+  if(file.size>64*1024*1024)throw new Error('The ZIP file is larger than 64 MB.');
   try {
     const bytes=new Uint8Array(await file.arrayBuffer());
     let text='';
     for(let i=0;i<bytes.length;i+=0x8000)text+=String.fromCharCode(...bytes.subarray(i,i+0x8000));
-    data=btoa(text);
-  } catch(e){displayStatus('downloadStatus','Could not read '+file.name+'.','fail');return}
-  prepare('local',{Name:file.name,Data:data});
-};
+    return btoa(text);
+  } catch {throw new Error('Could not read '+file.name+'.')}
+}
 release.onchange=()=>{displayStatus('downloadStatus','');clearCheck()};
 $('connection').oninput=()=>clearCheck();
 $('local-keys').onclick=async()=>{
   $('local-keys').disabled=true;
   try {const r=await (await post('local-keys',{})).json();$('key-result').textContent=r.Result||r.Message}
   catch(e){$('key-result').textContent=e.message}
-  finally{$('local-keys').disabled=false}
+  finally{$('local-keys').disabled=false;showPage(0)}
 };
 function showReport(r) {
   $('firmware').textContent=r.Firmware||'Unavailable';
@@ -298,7 +623,7 @@ function showReport(r) {
   const state=match?'pass':complete?'fail':'';
   $('hashResult').dataset.state=state;
   $('hashIcon').textContent=match?'✓':complete?'✕':'…';
-  $('match').textContent=match?'Both hashes match the '+r.ReferenceMatches.join(', ')+' reference pair.':
+  $('matchDetail').textContent=match?'Both hashes match the '+r.ReferenceMatches.join(', ')+' reference pair.':
     r.ReferenceConflict?'Hash mismatch for the reported firmware.':complete?'No matching reference pair.':'Incomplete fingerprint.';
   $('reportRelease').textContent=[r.Firmware,r.Display,r.CompatibilityReport.match(/^SupraLink build: (.*)$/m)?.[1]].filter(Boolean).join(' · ');
   for(const [id,value] of [['appHash',r.AppHash],['coreHash',r.CoreHash]]) {
@@ -308,10 +633,12 @@ function showReport(r) {
   $('validation').textContent=r.CompatibilityReport.match(/^SupraLink in-car validation: .*$/m)?.[0]||'';
   $('firmwareLinks').hidden=!(r.ReportURL && r.RelatedReportsURL);
   if(!$('firmwareLinks').hidden){$('existing').href=r.RelatedReportsURL;$('newReport').href=r.ReportURL}
-  $('report').open=true;
+  $('matchDetail').dataset.state=state;
+  $('match').textContent=match?'Framework hashes match':r.ReferenceConflict?'Hash mismatch':complete?'Unknown hashes':'Incomplete fingerprint';
 }
 for(const button of document.querySelectorAll('[data-copy]')) {
   let timeout;
+  const label = button.textContent;
   button.onclick=async()=>{
     const source=$(button.dataset.copy);
     try {await navigator.clipboard.writeText(source.textContent)}
@@ -324,7 +651,7 @@ for(const button of document.querySelectorAll('[data-copy]')) {
     $('copyNotice').textContent='';
     button.textContent='Copied';button.dataset.copied='';
     clearTimeout(timeout);
-    timeout=setTimeout(()=>{button.textContent='Copy';delete button.dataset.copied},1600);
+    timeout=setTimeout(()=>{button.textContent=label;delete button.dataset.copied},1600);
   };
 }
 function showPrompt(title,detail,label,action,needsPassword=false) {
@@ -348,7 +675,7 @@ function progress(value,phase) {
   $('percent').textContent=value+'%';
   $('progress').value=value;
 }
-async function installResponse(request) {
+async function installResponse(request, onProgress) {
   const response=await post('install',request,'application/x-ndjson');
   if(!response.headers.get('content-type')?.includes('application/x-ndjson'))return response.json();
   const reader=response.body.pipeThrough(new TextDecoderStream()).getReader();
@@ -362,15 +689,25 @@ async function installResponse(request) {
       while((end=buffer.indexOf('\n'))>=0){
         const event=JSON.parse(buffer.slice(0,end));buffer=buffer.slice(end+1);
         if(event.Result)return event.Result;
-        progress(event.Percent,event.Phase);
+        onProgress(event.Percent,event.Phase);
       }
     }
     throw new Error('The install connection closed before verification. Check the head unit before retrying.');
   } finally {reader.releaseLock()}
 }
+function showInstallError(title, message, step) {
+  checked = null;
+  $('restart').hidden = true;
+  installError = {title, message: message || 'No error details were returned.', step};
+  displayStatus('vehicleStatus', installError.message, 'fail');
+  dismiss();
+  openDetails('failure');
+}
+
 async function run(request, version=checkVersion) {
   busy=true;controls();promptAction=null;
   const installing=!request.CheckOnly;
+  let lastStep = '';
   if(installing){
     $('promptTitle').textContent='Installing SupraLink';
     $('promptDetail').textContent=release.selectedOptions[0].textContent;
@@ -381,7 +718,10 @@ async function run(request, version=checkVersion) {
     dismiss();displayStatus('vehicleStatus','Checking compatibility…');
   }
   try {
-    const response = installing?installResponse(request):post('install',request).then(r=>r.json());
+    const response = installing ? installResponse(request, (percent, phase) => {
+      lastStep = phase;
+      progress(percent, phase);
+    }) : post('install',request).then(r=>r.json());
     delete request.ServicePassword;
     $('password').value='';
     const r=await response;
@@ -405,6 +745,10 @@ async function run(request, version=checkVersion) {
     checked=r.State==='checked'?{...request}:null;
     $('restart').hidden=r.State!=='installed';
     showReport(r);
+    if (installing && r.State !== 'installed') {
+      showInstallError(r.State==='unconfirmed' ? 'Installation unconfirmed' : 'Installation failed', r.Message, lastStep);
+      return;
+    }
     const success=r.State==='checked'||r.State==='installed';
     displayStatus('vehicleStatus',r.Message,success?'':'fail');
     if(r.State==='installed'){
@@ -412,8 +756,14 @@ async function run(request, version=checkVersion) {
       await new Promise(resolve=>setTimeout(resolve,650));
     }
     dismiss();
-    if(r.State==='installed')$('restart').scrollIntoView({block:'nearest'});
-  } catch(e){checked=null;dismiss();displayStatus('vehicleStatus',e.message,'fail')}
+    if(r.State==='installed'){
+      $('backup').textContent=r.BackupPath || r.Message;
+      openDetails('receipt');
+    }
+  } catch(e){
+    if (installing) showInstallError('Installation unconfirmed', e.message, lastStep);
+    else {checked=null;dismiss();displayStatus('vehicleStatus',e.message,'fail')}
+  }
   finally {if(!promptAction){busy=false;controls()}}
 }
 $('check').onclick=()=>{
@@ -423,15 +773,20 @@ $('check').onclick=()=>{
        Version:$('version').value,DisplayResolution:$('resolution').value,CheckOnly:true});
 };
 $('install').onclick=()=>{
-  if(!checked || busy)return;
+  if(!checked || busy || release.selectedIndex<0)return;
   const request={...checked,CheckOnly:false};
   busy=true;controls();
-  const local=saved.get(release.value)?.Local?' This is a local build, not a published release.':'';
+  const local=(saved.get(release.value)?.Local || (!release.value && localBundle))?' This is a local build, not a published release.':'';
   showPrompt('Confirm installation','Back up the current dashboard and install '+release.selectedOptions[0].textContent+'?'+local,'Confirm installation',()=>{
     showPrompt('Head unit password','Enter the service password, or leave it blank to use an authorized key on this laptop.','Install',()=>run({...request,ServicePassword:$('password').value}),true);
   });
 };
+// Keep local test builds selected until the user explicitly chooses a release.
 prepare('offline').then(()=>{
-  if(!saved.size && navigator.onLine)prepare('releases');
+  if(!libraryLoaded)return;
+  const testing=localBundle || saved.get(release.value)?.Local;
+  if(testing)$('newestHint').textContent='Get newest release switches to the latest published dashboard.';
+  if(navigator.onLine)prepare(testing?'releases':'newest',{auto:true});
+  else displayStatus('downloadStatus',[noInternet(),$('downloadStatus').textContent].filter(Boolean).join(' '));
 });
 </script></body></html>
