@@ -6,6 +6,7 @@
 #define _POSIX_C_SOURCE 200809L
 #include <pthread.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 #include <time.h>
 #include "fake_dme.h"
@@ -29,6 +30,7 @@ static struct {
     int n_refuse;
     struct { char prefix[HEX_MAX]; uint8_t reply[REPLY_MAX]; size_t n; } raw[MAX_RAW];
     int n_raw;
+    char ignore[HEX_MAX];
     int silent_from, silent_n, tunnel_refused, drop_at, pending, hold_ms;
     uint8_t slot[REQ_MAX];
     size_t slot_n;
@@ -183,6 +185,7 @@ void fake_dme_run_hook(void *app)
     pthread_mutex_lock(&g_mu);
     hold = g.hold_ms;
     pthread_mutex_unlock(&g_mu);
+    if (fake_client_inits > 1 && getenv("ID6_FAKE_MOST_SLOW_PROBE_CLOSE")) hold = 2300;
     sleep_us(hold * 1000L);          /* a slow DME is a slow stop too */
 }
 
@@ -229,7 +232,8 @@ static void answer(const uint8_t *rq, size_t n, int seq)
     pthread_mutex_lock(&g_mu);
     drop = g.drop_at && seq >= g.drop_at;
     if (drop) g.drop_at = 0;
-    silent = g.silent_from > 0 && seq >= g.silent_from && (g.silent_n < 0 || seq < g.silent_from + g.silent_n);
+    silent = (g.silent_from > 0 && seq >= g.silent_from && (g.silent_n < 0 || seq < g.silent_from + g.silent_n)) ||
+             (g.ignore[0] && starts_with(hex, g.ignore));
     refused = g.tunnel_refused > 0 && seq >= g.tunnel_refused;
     pend = g.pending;
     hold = g.hold_ms;
@@ -289,6 +293,11 @@ static void on_send(const fake_req_t *r)
     const fake_write_t *w;
     size_t n;
     if (r->id != TUNNEL_SEND || r->n < 1) return;
+    if (getenv("ID6_FAKE_MOST_TRACE_SEND")) {
+        struct timespec sent;
+        clock_gettime(CLOCK_MONOTONIC, &sent);
+        fprintf(stderr, "FAKE-MOST send %lld%09ld\n", (long long)sent.tv_sec, sent.tv_nsec);
+    }
     w = &r->w[r->n - 1];
     if (w->size <= TUNNEL_HDR) return;
     n = (size_t)w->size - TUNNEL_HDR;
@@ -360,6 +369,13 @@ void fake_dme_refuse(const char *hex_prefix, uint8_t nrc, int times)
         g.refuse[g.n_refuse].left = times == 0 ? -1 : times;
         g.n_refuse++;
     }
+    pthread_mutex_unlock(&g_mu);
+}
+
+void fake_dme_ignore(const char *hex_prefix)
+{
+    pthread_mutex_lock(&g_mu);
+    snprintf(g.ignore, HEX_MAX, "%s", hex_prefix);
     pthread_mutex_unlock(&g_mu);
 }
 

@@ -119,7 +119,7 @@ func main() {
 				var added releaseOption
 				added, err = downloads.importLocal(in.Name, in.Data)
 				if err == nil {
-					message = added.Tag + " is saved and selected. It is a local build, not a published release."
+					message = "Local build selected. This ZIP was imported from your PC."
 					addedID = added.ID
 				}
 			case "chart":
@@ -139,9 +139,7 @@ func main() {
 					err = downloads.download(ctx, in.ID)
 				}
 				if err == nil {
-					message = "Release saved for offline use."
 					if action == "newest" {
-						message = newest.Tag + " is the newest release. It is selected and saved for offline use."
 						newestID = newest.ID
 					}
 					if chartErr := downloads.refreshChart(ctx); chartErr != nil {

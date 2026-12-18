@@ -113,7 +113,7 @@ int diag_hsfz_exchange(int fd, unsigned ecu, const unsigned char *uds, unsigned 
  * shutdown. */
 enum { LOOP_FAILS_TO_MOST = 5, MOST_OPEN_MS = 2000, MOST_RETRY_MS = 30000, MOST_WAIT_MIN_MS = 2000,
        LOOP_WATCHDOG_S = 60, STOP_WATCHDOG_S = 15, LOOP_LEASE_WAIT_MS = 300, ONESHOT_LEASE_WAIT_MS = 2000,
-       LEASE_POLL_MS = 20, MOST_YIELD_MS = 100 };
+       MOST_YIELD_MS = 100 };
 static volatile sig_atomic_t most_armed;
 
 static void stop(int sig) {
@@ -152,13 +152,21 @@ static int take_lease(unsigned wait_ms) {
     for (;;) {
         int lock = reserve_gateway();
         if (lock >= 0 || errno != EADDRINUSE || !diag_running || bd_mono_ms() >= until) return lock;
-        poll(0, 0, LEASE_POLL_MS);
+        poll(0, 0, DIAG_LEASE_POLL_MS);
     }
 }
 
 int diag_link_reserve_oneshot(struct diag_link *l) {
     if (l->lock < 0) l->lock = take_lease(ONESHOT_LEASE_WAIT_MS);
     return l->lock >= 0;
+}
+
+/* Only a background probe has a loop lease without an HSFZ connection.
+ * Retire its reference before DSI close, which can outlast a one-shot. */
+static void end_probe(struct diag_link *l) {
+    if (l->cfg.kind != DIAG_LOOP || l->fd >= 0 || l->lock < 0) return;
+    most_set_running(&diag_running, -1);
+    release_gateway(&l->fd, &l->lock);
 }
 
 /* 1 when the tunnel is up. A failed open is closed here; when that close cannot stop the DSI thread, or the
@@ -168,12 +176,13 @@ static int open_most(struct diag_link *l) {
     most_armed = 1;
     alarm(LOOP_WATCHDOG_S);
     if (l->cfg.dsi_name) dsi_client_set_name(l->cfg.dsi_name);
-    most_set_running(&diag_running);
+    most_set_running(&diag_running, l->cfg.kind == DIAG_LOOP ? l->lock : -1);
     rc = most_open(MOST_OPEN_MS);
     if (rc == MOST_UP) {
         fputs(l->cfg.transport == DIAG_PREFER_MOST ? "MOST tunnel open; verifying RPM\n" : "transport: MOST\n", stderr);
         return 1;
     }
+    end_probe(l);
     fprintf(stderr, "MOST open failed: %s\n", rc == MOST_NO_LIBRARY ? "no library" :
             rc == MOST_NO_TARGET ? "no target" : "no server");
     if (rc == MOST_NO_LIBRARY) l->most_usable = 0;
@@ -186,20 +195,29 @@ static int open_most(struct diag_link *l) {
 int diag_link_up(struct diag_link *l) {
     int oneshot = l->cfg.kind == DIAG_ONESHOT, session = l->cfg.session && !oneshot;
     uint64_t now = bd_mono_ms();
+    l->gateway_busy = 0;
     if (l->on_most) return !l->lost;
-    if (l->cfg.transport == DIAG_PREFER_MOST && diag_link_try_most(l)) return 1;
     if (l->fd >= 0) return 1;
+    if (l->cfg.transport == DIAG_PREFER_MOST) {
+        if (diag_link_try_most(l)) return 1;
+        if (l->gateway_busy) return 0;
+    }
     if (l->cfg.host && now >= l->retry_at) {
-        if (session) l->lock = reserve_gateway();
-        if (!session || l->lock >= 0) {
-            l->fd = diag_hsfz_connect(l->cfg.host, l->cfg.port);
-            if (l->fd < 0) ++l->hsfz_fails;
-            else l->hsfz_fails = 0;
-            if (l->fd >= 0) l->hsfz_seen = 1;
-            if (l->fd < 0 && session) {
-                release_gateway(&l->fd, &l->lock);
-                l->retry_at = bd_mono_ms()+DIAGNOSTIC_RETRY_MS;
-            } else if (session) l->lease_until = bd_mono_ms()+DIAGNOSTIC_LEASE_MS;
+        /* Both forced ENET and Auto fallback own the gateway until TCP close.
+         * A busy lease is not a transport failure. One-shots reserve separately. */
+        if (!oneshot && (l->lock = reserve_gateway()) < 0) {
+            l->gateway_busy = errno == EADDRINUSE;
+            return 0;
+        }
+        l->fd = diag_hsfz_connect(l->cfg.host, l->cfg.port);
+        if (l->fd < 0) {
+            ++l->hsfz_fails;
+            if (!oneshot) release_gateway(&l->fd, &l->lock);
+            if (session) l->retry_at = bd_mono_ms()+DIAGNOSTIC_RETRY_MS;
+        } else {
+            l->hsfz_fails = 0;
+            l->hsfz_seen = 1;
+            if (session) l->lease_until = bd_mono_ms()+DIAGNOSTIC_LEASE_MS;
         }
     }
     if (l->fd >= 0) return 1;
@@ -225,9 +243,12 @@ static int most_request_link(struct diag_link *l, unsigned ecu, const unsigned c
     int lock = -1;
     if (l->lost) return -1;
     if (!diag_running || ecu != MOST_ECU_DME || n == 0 || n > 16) return -3;
-    if (l->cfg.kind == DIAG_LOOP) {
+    if (l->cfg.kind == DIAG_LOOP && l->lock < 0) {
         pause_until(l->most_yield_until);   /* a yield does not count against the 300 ms */
-        if ((lock = take_lease(LOOP_LEASE_WAIT_MS)) < 0) return -3;
+        if ((lock = take_lease(LOOP_LEASE_WAIT_MS)) < 0) {
+            if (!l->on_most && errno == EADDRINUSE) l->gateway_busy = 1;
+            return -3;
+        }
     }
     rc = most_request_wait(MOST_ECU_DME, uds, n, reply, cap, &len,
                            timeout_ms > MOST_WAIT_MIN_MS ? timeout_ms : MOST_WAIT_MIN_MS);
@@ -299,18 +320,25 @@ int diag_link_try_most(struct diag_link *l) {
     unsigned char reply[5];
     unsigned negative;
     if (!diag_running || l->cfg.transport != DIAG_PREFER_MOST || !l->most_usable ||
-        l->on_most || bd_mono_ms() < l->most_retry_at) return 0;
+        l->on_most || bd_mono_ms() < l->most_retry_at) {
+        end_probe(l);
+        return 0;
+    }
     if (!open_most(l)) {
         l->most_retry_at = bd_mono_ms() + MOST_RETRY_MS;
         return 0;
     }
-    if (most_request_link(l, MOST_ECU_DME, rpm, sizeof rpm, prefix, sizeof prefix,
-                          reply, sizeof reply, MOST_WAIT_MIN_MS, &negative) != sizeof reply ||
+    int n = most_request_link(l, MOST_ECU_DME, rpm, sizeof rpm, prefix, sizeof prefix,
+                              reply, sizeof reply, MOST_WAIT_MIN_MS, &negative);
+    end_probe(l);
+    if (n != (int)sizeof reply ||
         (reply[3] == 0xff && reply[4] == 0xff)) {
         leave_most(l);
+        /* Local contention at startup says nothing about tunnel health. */
+        if (l->gateway_busy) l->most_retry_at = 0;
         return 0;
     }
-    release_gateway(&l->fd, &l->lock);
+    if (l->cfg.kind == DIAG_LOOP) release_gateway(&l->fd, &l->lock);
     l->on_most = 1;
     return 1;
 }

@@ -19,17 +19,25 @@ python3 -B supralink/test_oil_cooling_art.py
 python3 -B supralink/test_g_meter_art.py
 python3 -B supralink/test_footer_icons.py
 python3 -B supralink/test_stats_art.py
+python3 -B supralink/test_notice_art.py
 python3 -B supralink/test_stats_menu.py
 python3 -B supralink/test_stats_footer.py
 flags=(-O2 -std=c99 -Wall -Wextra -Werror)
-cc "${flags[@]}" -pthread -DMOST_HOST -Isrc -Itests supralink/collector.c supralink/factory_tire_worker.c src/gauge_core.c src/diag_link.c src/most/*.c tests/fake_most_env.c tests/fake_dsi.c tests/fake_dme.c -lm -o "$out/host-worker"
+cc "${flags[@]}" -pthread -DMOST_HOST -Isrc -Itests tests/test_dsi_stop.c tests/fake_dsi.c src/most/dsi_bind.c src/most/dsi_client.c -o "$out/test-dsi-stop"
+"$out/test-dsi-stop"
+transport=(src/gauge_core.c src/diag_link.c src/most/*.c tests/fake_most_env.c tests/fake_dsi.c tests/fake_dme.c)
+cc "${flags[@]}" -pthread -DMOST_HOST -Isrc -Itests supralink/collector.c supralink/factory_tire_worker.c "${transport[@]}" -lm -o "$out/host-worker"
 cc "${flags[@]}" supralink/test_factory_tires.c -o "$out/test-factory-tires"
 "$out/test-factory-tires"
+cc "${flags[@]}" -pthread -DMOST_HOST -Isrc -Itests tests/gateway_reader.c "${transport[@]}" -lm -o "$out/gateway-reader"
+python3 -Bu supralink/test_gateway_handoff.py "$out/host-worker" "$out/gateway-reader"
 python3 -Bu supralink/test_most_fallback.py "$out/host-worker"
 for cost in 5 10 20 50 100 150 200 300; do
     python3 -Bu supralink/test_most_cadence.py --reply-ms "$cost"
     python3 -Bu supralink/test_most_cadence.py --single-only --reply-ms "$cost"
 done
+python3 -Bu supralink/test_most_ignition.py
+python3 -Bu supralink/test_hsfz_ignition.py "$out/host-worker"
 python3 -Bu supralink/test_replay.py "$out/host-worker"
 python3 -Bu supralink/test_latency.py "$out/host-worker"
 python3 -Bu supralink/test_latency.py "$out/host-worker" --single-only --reply-ms 20

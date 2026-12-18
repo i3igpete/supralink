@@ -9,6 +9,7 @@ extern "C" int uncompress(unsigned char*,unsigned long*,const unsigned char*,uns
 #define dlclose test_dlclose
 #define dlsym test_dlsym
 #include "fullscreen.h"
+#include "free_notice.h"
 #include "boost_arc.h"
 #include "dashboard_preferences.h"
 
@@ -303,6 +304,38 @@ int main() {
         checked|=1u<<page;
     }
     assert(checked==0x1f);
+    // The OK label is centred at (1030,342) in the 1172 x 400 artwork.
+    // The tire widget underneath it returns to full size after dismissal.
+    bool foundOK=false;
+    for(const expanded::ButtonBounds& button : expanded::buttonBounds) {
+        for(bool full : {false,true}) {
+            const int* normal=expanded::touchBounds(button,full,false);
+            const int* r=expanded::touchBounds(button,full,true);
+            if(button.id!=326) { assert(r==normal); continue; }
+            foundOK=true;
+            auto hit=[](const int* box,int sx,int sy) {
+                const int x=sx*1440/1280-180, y=sy*540/480-62;
+                return x>=box[0] && x<box[0]+box[2] && y>=box[1] && y<box[1]+box[3];
+            };
+            const int x=full?1125:1097, y=full?368:371;
+            assert(hit(r,x,y) && hit(r,x-75,y-18) && hit(r,x+75,y+18));
+            assert(!hit(r,x-104,y) && !hit(r,x+104,y));
+            assert(!hit(r,x,y-28) && !hit(r,x,y+28));
+            assert(hit(normal,x-104,y) && hit(normal,x,y-28));
+        }
+    }
+    assert(foundOK);
+    expanded::FooterFocus cursor;
+    cursor.visibility(true);
+    freenotice::Notice notice;
+    notice.visible=notice.counted=true;
+    notice.since=1000;
+    assert(!notice.focusChanged(cursor,0,true) && notice.visible);
+    assert(!notice.focusChanged(cursor,1,true) && cursor.takeFocus()==-1);
+    assert(!notice.rotarySelect(cursor,2) && notice.visible);
+    assert(notice.tapOK(6,1,1800));
+    assert(notice.rotarySelect(cursor,3) && !notice.visible);
+    assert(notice.focusChanged(cursor,4,true) && cursor.takeFocus()==4);
     expanded::FooterFocus footer;
     assert(!footer.selects(0)); // initial selection may precede dashboard entry
     footer.visibility(true);

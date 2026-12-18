@@ -116,7 +116,7 @@ static void reach() {
 
 static void turnPair(unsigned rpmAge,bool available,double rpmAtMinimum) {
     gm::Model m;
-    group(m,950,5,3300); // Outside the left turn.
+    group(m,950,5,3300); // Before the negative lateral force (right turn).
     for(unsigned t=1000;t<=2200;t+=100) {
         axis(m,t,t==2200?.6:-.8); // Immediate reversal after 1.1 s.
         if(t==1500) {
@@ -125,7 +125,7 @@ static void turnPair(unsigned rpmAge,bool available,double rpmAtMinimum) {
         } else if(t==1600) group(m,t,0,6200); // A tie cannot rewrite the RPM.
         else group(m,t,60,5500);
     }
-    // The subsequent right turn has begun, but has not qualified.
+    // The subsequent left turn has begun, but has not qualified.
     gm::View v=at(m,2500);
     assert(v.lastSide==-1 && v.lastPressure.valid && v.lastPressure.value==0);
     assert(v.lastRpm.valid==(rpmAge<=50 && available));

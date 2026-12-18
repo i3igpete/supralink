@@ -218,8 +218,8 @@ func localDashboardFiles(archive []byte) (map[string][]byte, error) {
 	return files, nil
 }
 
-// The checked-in vehicle payload predates the native pair comment. Allow only
-// this exact unmarked pair, never an arbitrary pair sharing the same pipe ABI.
+// Older test installers accepted this specific unmarked pair. Preserve
+// previously imported builds across upgrades.
 const unmarkedNativePair = "2e34304f1d90b14168a96ef3d1a59326c160d2cbe207fb1b5dcecd9cf4a3edda " +
 	"c15128724ebbbb71cf62fe2f3486f98d1147c08870ee319302d8a9c700a16b1e"
 
@@ -317,10 +317,24 @@ func checkLocalPayload(files map[string][]byte) error {
 	if _, err := zip.NewReader(bytes.NewReader(images), int64(len(images))); err != nil {
 		return errors.New("SupraLink_ALL_Images.zip is not a ZIP archive.")
 	}
+	actual := digest(collector) + " " + digest(plugin)
 	if pair == "" {
-		pair = unmarkedNativePair
+		if actual == unmarkedNativePair {
+			return nil
+		}
+		// Pre-fingerprint ZIPs can also match the installer's exact binaries.
+		// A shared ABI alone does not establish that both came from one build.
+		worker, err := bundled.ReadFile(dashboardPayload + "supralink-collector-qnx")
+		if err != nil {
+			return err
+		}
+		dashboard, err := bundled.ReadFile(dashboardPayload + "libSupraLink.so")
+		if err != nil {
+			return err
+		}
+		pair = digest(worker) + " " + digest(dashboard)
 	}
-	if pair != digest(collector)+" "+digest(plugin) {
+	if pair != actual {
 		return errors.New("Cannot verify the collector and plugin against the manifest. Rebuild them together with tools/build-native.sh.")
 	}
 	return nil

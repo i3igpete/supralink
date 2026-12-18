@@ -1,7 +1,9 @@
 """Report foreground MOST response gaps using the production collector with a virtual clock."""
 import argparse
 import statistics
+import struct
 import subprocess
+import sys
 import tempfile
 from pathlib import Path
 
@@ -84,6 +86,47 @@ def measure(executable, page, cost, mode):
               f"{statistics.median(warm):g},{max(warm)},{1000/statistics.mean(warm):.3f}")
 
 
+def ignition_groups(executable):
+    """At full load a persistent deviation must not add unscheduled confirmation reads."""
+    rows = subprocess.check_output([executable, "3", "60", "outlier"], text=True)
+    cylinders, summary = 63 << 25, 7 << 31
+    updates = []
+    for line in rows.splitlines():
+        if not line[0].isdigit():
+            continue
+        t, mask, valid = map(int, line.split())
+        if mask & (cylinders | summary):
+            assert mask & valid == mask
+            assert mask == (summary if len(updates) % 4 == 1 else cylinders)
+            updates.append(t)
+    assert updates[:4] == [60, 120, 180, 240]
+    cylinders_at = [t for i,t in enumerate(updates) if i % 4 != 1]
+    gaps = [b-a for a,b in zip(cylinders_at,cylinders_at[1:])]
+    assert statistics.median(gaps) == 60 and max(gaps) <= 240
+    print("PASS: 60 ms full-load outlier, three cylinder groups per summary", file=sys.stderr)
+
+
+def ignition_exits(executable):
+    """Switch during a six-angle request. No further cylinder traffic is allowed."""
+    from test_replay import FRAME, EXCHANGE, EXCHANGE_OFFSET, IGNITION, IGNITION_OFFSET
+    for destination in (0, 1, 2, 4):
+        frames = subprocess.check_output([executable, "3", "60", "outlier", str(destination), "1240"])
+        confirmed = switched = False
+        for offset in range(0, len(frames), FRAME.size):
+            page, = struct.unpack_from("<I", frames, offset + 20)
+            updated, *_ = EXCHANGE.unpack_from(frames, offset + EXCHANGE_OFFSET)
+            sweep, comparable, *_ = IGNITION.unpack_from(frames, offset + IGNITION_OFFSET)
+            if page == 3:
+                assert not switched
+                if sweep and comparable == 63:
+                    confirmed = True
+            else:
+                assert page == destination and confirmed
+                assert not sweep and not updated & (511 << 25)
+                switched = True
+        assert switched
+
+
 def changing_latency(executable):
     """The same Oil visit must keep its groups and cooling targets through a slowdown."""
     rows = subprocess.check_output([executable, "1", "10", "variable"], text=True)
@@ -121,6 +164,8 @@ if __name__ == "__main__":
                        check=True)
         if mode == "group" and args.reply_ms == 10:
             changing_latency(executable)
+            ignition_groups(executable)
+            ignition_exits(executable)
         print("Mode,Page,DID,Target ms,First reply ms,Median gap ms,Worst gap ms,Mean Hz")
         for page in range(len(PAGES)):
             measure(executable, page, args.reply_ms, mode)

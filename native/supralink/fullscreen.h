@@ -88,6 +88,11 @@ struct ButtonBounds { unsigned id; int standard[4],fullscreen[4]; };
 static const unsigned boundsProperties[]={20,21,9,10};
 #include "fullscreen_atlas.inc"
 
+inline const int* touchBounds(const ButtonBounds& button,bool fullscreen,bool notice) {
+    const ButtonBounds& target=notice && button.id==noticeOK.id?noticeOK:button;
+    return fullscreen?target.fullscreen:target.standard;
+}
+
 inline const Sprite *findSprite(unsigned id) {
     unsigned lo=0,hi=sizeof sprites/sizeof *sprites;
     while(lo<hi) { unsigned mid=(lo+hi)/2; if(sprites[mid].id<id) lo=mid+1; else hi=mid; }

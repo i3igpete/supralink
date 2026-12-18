@@ -27,7 +27,7 @@ void fake_dsi_set_cb(void *app, unsigned off, void *fn);
 static uint32_t g_app_mem[(DSI_APP_BYTES + 3) / 4] __attribute__((aligned(8)));
 static void *const g_app = g_app_mem;
 
-static pthread_mutex_t g_mu, g_send_mu;
+static pthread_mutex_t g_mu, g_send_mu, g_lifecycle_mu;
 static int g_init;
 static int g_running;                 /* g_app is initialized and not yet freed */
 static dsi_handlers_t g_h;
@@ -72,6 +72,7 @@ static void state_init_once(void)
     if (!g_init) {
         pthread_mutex_init(&g_mu, NULL);
         pthread_mutex_init(&g_send_mu, NULL);
+        pthread_mutex_init(&g_lifecycle_mu, NULL);
         g_init = 1;
     }
 }
@@ -443,9 +444,12 @@ int dsi_client_run(const char *role, const dsi_handlers_t *h, void *u)
     g_running = 0;
     g_have_client = g_term_up = 0;
     pthread_mutex_unlock(&g_mu);
+    /* ClientRun may return while ClientStop still uses the app. */
+    pthread_mutex_lock(&g_lifecycle_mu);
     pthread_mutex_lock(&g_send_mu);        /* wait out any send still using the stream */
     most_dsi.ClientFree(g_app);
     pthread_mutex_unlock(&g_send_mu);
+    pthread_mutex_unlock(&g_lifecycle_mu);
     return rc;
 }
 
@@ -454,9 +458,11 @@ void dsi_client_stop(void)
     int running;
     if (!g_init)
         return;
+    pthread_mutex_lock(&g_lifecycle_mu);
     pthread_mutex_lock(&g_mu);
     running = g_running;
     pthread_mutex_unlock(&g_mu);
     if (running)
         most_dsi.ClientStop(g_app, 0);
+    pthread_mutex_unlock(&g_lifecycle_mu);
 }

@@ -10,7 +10,7 @@ import unittest
 
 root = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(root / "tools"))
-from dashboard_payload import DASHBOARD_FILES  # noqa: E402
+from dashboard_payload import DASHBOARD_FILES, native_stamp  # noqa: E402
 
 
 class Manifest(unittest.TestCase):
@@ -104,7 +104,7 @@ class Hooks(unittest.TestCase):
         folder.mkdir()
         settings = ["tire-profile", "supralink.prefs", "supralink.prefs.tmp", "warning-limits", "bar-colors",
                     "value-display.tmp", "peak-markers", "shift-points", "head-unit-stats",
-                    "gateway-ip.txt"]
+                    "free-notice", "free-notice.tmp", "gateway-ip.txt"]
         for name in [*settings, "libSupraLink.so", "notes"]:
             (folder / name).write_text("x", encoding="utf-8")
         self.assertEqual(self.run_hook("pre-remove.sh", "upgrade").returncode, 0)
@@ -155,8 +155,13 @@ class Build(unittest.TestCase):
         shutil.copytree(root / "nbtapps", self.checkout / "nbtapps")
         self.payload = self.checkout / "build/native/SupraLink"
         self.build_script = tools / "build-native.sh"
-        self.build_script.write_text('mkdir -p build/native && cp -R fixture build/native/SupraLink\n')
-        shutil.copytree(root / "installer/payload/SupraLink", self.checkout / "fixture")
+        self.build_script.write_text(
+            "set -e\nmkdir -p build/native\ncp -R fixture build/native/SupraLink\n"
+            "cp fixture.sha256 build/native/native.sha256\n")
+        fixture = self.checkout / "fixture"
+        shutil.copytree(root / "installer/payload/SupraLink", fixture)
+        files = {name: (fixture / name).read_bytes() for name in DASHBOARD_FILES}
+        (self.checkout / "fixture.sha256").write_text(native_stamp(self.checkout, files))
 
     def build(self, *arguments):
         return subprocess.run([sys.executable, str(self.checkout / "tools/package-nbtapps.py"), "--nbtapps",
@@ -187,6 +192,13 @@ class Build(unittest.TestCase):
         self.assertEqual(record["record"]["source"], {"repo": "https://github.com/kchan438/supralink",
                                                       "commit": "a" * 40})
         self.assertEqual(len(record["record"]["sha256"]), 64)
+
+    def test_unsigned_build_without_a_native_stamp_is_rejected(self):
+        self.build_script.write_text("mkdir -p build/native && cp -R fixture build/native/SupraLink\n")
+        result = self.build("--version", "0.2.0")
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("Outdated local native payload", result.stderr)
+        self.assertFalse(self.output.exists())
 
     def test_failed_build_cannot_package_old_binaries(self):
         bundled = self.checkout / "installer/payload/SupraLink"
