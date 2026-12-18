@@ -6,6 +6,7 @@
 #define _POSIX_C_SOURCE 200809L
 #include <pthread.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 #include <time.h>
 #include "fake_dme.h"
@@ -184,6 +185,7 @@ void fake_dme_run_hook(void *app)
     pthread_mutex_lock(&g_mu);
     hold = g.hold_ms;
     pthread_mutex_unlock(&g_mu);
+    if (fake_client_inits > 1 && getenv("ID6_FAKE_MOST_SLOW_PROBE_CLOSE")) hold = 2300;
     sleep_us(hold * 1000L);          /* a slow DME is a slow stop too */
 }
 
@@ -291,6 +293,11 @@ static void on_send(const fake_req_t *r)
     const fake_write_t *w;
     size_t n;
     if (r->id != TUNNEL_SEND || r->n < 1) return;
+    if (getenv("ID6_FAKE_MOST_TRACE_SEND")) {
+        struct timespec sent;
+        clock_gettime(CLOCK_MONOTONIC, &sent);
+        fprintf(stderr, "FAKE-MOST send %lld%09ld\n", (long long)sent.tv_sec, sent.tv_nsec);
+    }
     w = &r->w[r->n - 1];
     if (w->size <= TUNNEL_HDR) return;
     n = (size_t)w->size - TUNNEL_HDR;

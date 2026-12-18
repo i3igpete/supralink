@@ -15,7 +15,7 @@
 int run_factory_tires(int parent);
 
 enum { DME_TIMEOUT_MS=650, CHASSIS_TIMEOUT_MS=150, CHASSIS_RETRY_MS=10000 };
-enum { COLLECT_RETRY=-1, COLLECT_STOP, COLLECT_RESTORED, COLLECT_CHASSIS_FAILED };
+enum { COLLECT_RETRY=-1, COLLECT_STOP, COLLECT_RESTORED, COLLECT_CHASSIS_FAILED, COLLECT_YIELD };
 
 struct most_probe {
     pthread_t thread;
@@ -37,9 +37,19 @@ static void *probe_most(void *context) {
 static void start_probe(struct most_probe *probe,struct diag_link *link) {
     if(!probe->usable || probe->active || !link->most_usable) return;
     diag_link_init(&probe->candidate,&link->cfg);
+    /* Hold the same socket in both threads. Each closes its own reference
+     * when it stops issuing reads, before potentially slow DSI teardown. */
+    probe->candidate.lock=dup(link->lock);
+    if(probe->candidate.lock<0) {
+        link->most_retry_at=bd_mono_ms()+1000;
+        return;
+    }
     probe->complete=0;
     probe->active=pthread_create(&probe->thread,NULL,probe_most,probe)==0;
-    if(!probe->active) probe->usable=0;
+    if(!probe->active) {
+        diag_link_drop(&probe->candidate);
+        probe->usable=0;
+    }
 }
 
 static int probe_complete(struct most_probe *probe) {
@@ -378,12 +388,16 @@ static int collect(struct diag_link *link,struct enet_target target,int parent,s
         sample.ignition_load=IGN_LOAD_NONE;
         uint64_t now=bd_mono_ms();
         diag_link_tick(link);
+        /* Check both descriptors in the existing nonblocking page poll.
+         * Keep the waiter queued until any borrowing probe has stopped. */
+        struct pollfd control[]={{0,POLLIN,0},{link->lock,POLLIN,0}};
+        int ready=poll(control,on_most ? 1 : 2,0);
+        if(ready>0 && !on_most && control[1].revents) return COLLECT_YIELD;
         if(!on_most && link->cfg.transport==DIAG_PREFER_MOST) {
             if(probe_complete(probe) && finish_probe(probe,link)) return COLLECT_RESTORED;
             if(now>=link->most_retry_at) start_probe(probe,link);
         }
-        struct pollfd control={0,POLLIN,0};
-        if(poll(&control,1,0)>0 && (control.revents&POLLIN)) {
+        if(ready>0 && (control[0].revents&POLLIN)) {
             unsigned char selected;
             const int got=(int)read(0,&selected,1);
             if(got==1 && (selected==CONTROL_FULL_LOAD || selected==CONTROL_PART_LOAD || selected==CONTROL_IGNITION_STATS)) {
@@ -702,7 +716,7 @@ static int collect(struct diag_link *link,struct enet_target target,int parent,s
                 if(rc==-1) goto link_lost;
                 // A page change during the optional check takes priority over
                 // another possible timeout. Charge the attempted read either way.
-                if(poll(&control,1,0)>0 && (control.revents&POLLIN)) {
+                if(poll(control,1,0)>0 && (control[0].revents&POLLIN)) {
                     stats_due=now+stats_ignition_interval((unsigned)(bd_mono_ms()-now));
                     continue;
                 }
@@ -1086,6 +1100,7 @@ int main(int argc,char **argv) {
     diag_link_signals();
     diag_link_init(&link,&cfg);
     while(diag_running && getppid()==parent) {
+        if(probe_complete(&probe)) finish_probe(&probe,&link);
         if(link.fd<0 && !link.on_most) {
             target=gateway_target();
             const unsigned char *ip=target.ip;
@@ -1097,15 +1112,28 @@ int main(int argc,char **argv) {
             trace_event("SupraLink telemetry connected\n");
             int result=collect(&link,target,parent,&subscription,++link_generation,&disabled_groups[diag_link_on_most(&link)!=0],
                                &probe,&chassis_retry_at);
+            /* A disconnect can race a lease request. Retire ENET before
+             * joining a probe even when the read failed before the poll. */
+            if(!link.on_most) diag_link_drop(&link);
+            if(result==COLLECT_YIELD) {
+                /* Reconnect ENET even if the interrupted probe is still
+                 * unregistering. Only finish_probe may publish its result. */
+                if(probe.active) link.most_retry_at=UINT64_MAX;
+                /* Allow a full retry slot for a waiting one-shot, even if its
+                 * current bind raced the close. No delay on ordinary reads. */
+                if(diag_running) poll(NULL,0,2*DIAG_LEASE_POLL_MS);
+                continue;
+            }
             int switched=finish_probe(&probe,&link);
             if(result==COLLECT_STOP) break;
             if(switched || result==COLLECT_RESTORED) continue;
             if(link.cfg.transport==DIAG_MOST && diag_link_lost(&link)) { status=1; break; }
-            diag_link_drop(&link);
+            if(link.on_most) diag_link_drop(&link);
             if(result==COLLECT_CHASSIS_FAILED) continue;
         }
-        if(diag_running) poll(NULL,0,500);
+        if(diag_running) poll(NULL,0,link.gateway_busy ? DIAG_LEASE_POLL_MS : 500);
     }
+    finish_probe(&probe,&link);
     diag_link_close(&link);
     return status;
 }

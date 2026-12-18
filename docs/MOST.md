@@ -39,6 +39,12 @@ Every worker takes `--transport auto|hsfz|most`. `auto` is the default, `hsfz` n
 
 Workers share the loopback diagnostics lease, as they do on HSFZ. On MOST a loop worker holds it for one request at a time and waits up to 300 ms for it. A one-shot worker holds it for its whole run and waits up to 2 s for it at startup. When a loop worker sees that another worker is waiting, it steps aside before its next request.
 
+SupraLink holds the lease for the life of an ENET socket, including Auto fallback. The collector checks the lease alongside page input. A waiting worker causes the collector to close TCP first, release the lease and allow two 20 ms retry intervals before reconnecting. A busy lease defers reconnects in 20 ms steps. Normal polling has no extra delay. Process exit releases the socket-backed lease, including after a crash. A live owner retains exclusive access until it closes or exits.
+
+The background Auto probe holds a duplicate of the same lease while opening MOST and checking RPM. A waiter interrupts the probe's condition waits. The probe drops its reference before unregistering DSI so slow shutdown cannot keep the gateway busy. Successful recovery returns to per-request ownership on MOST. A busy local lease during initial RPM verification does not start the 30 s transport failure cooldown.
+
+Run `bash tools/test-host.sh` to exercise the collector and the read-only `gateway-reader` fixture against a single-client loopback gateway. This simulation cannot establish the timing of the vehicle gateway or the head unit's DSI implementation.
+
 ## Library and limits
 
 - The DSI library is opened with `dlopen` only when a worker falls back, first by name and then from `/opt/sys/lib`. Nothing links against it. If it or one of its functions is missing, MOST stays off for that process. The plugins add `/opt/sys/lib` to the workers' library path.

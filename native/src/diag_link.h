@@ -13,6 +13,7 @@ struct diag_link_cfg { const char *host; unsigned port; int transport; int kind;
 struct diag_link {
     struct diag_link_cfg cfg;
     int fd, lock;                     /* HSFZ connection and lease lock, -1 when closed */
+    int gateway_busy;                 /* HSFZ connect deferred by another lease owner */
     int on_most, most_usable, lost;
     int request_timed_out;            /* Last request exhausted its reply deadline. */
     int hsfz_seen;                    /* original AUTO sticks to a previously connected gateway */
@@ -35,8 +36,9 @@ int  diag_link_request(struct diag_link *, unsigned ecu, const unsigned char *ud
                        unsigned timeout_ms, unsigned *negative);
 void diag_link_drop(struct diag_link *);       /* Release HSFZ or retire the failed preferred MOST tunnel. */
 int  diag_link_on_most(const struct diag_link *);
-/* 1 after switching to a confirmed DME tunnel; otherwise keep the existing path. */
+/* A background RPM probe consumes a duplicate lease in lock, with fd == -1. */
 int  diag_link_try_most(struct diag_link *);
+enum { DIAG_LEASE_POLL_MS = 20 };
 int  diag_link_lost(const struct diag_link *); /* MOST link gone: a loop worker should exit 1 */
 /* Session mode on HSFZ: 1 when the lease should go to a waiting worker; the link has then released it
    and backs off. 0 on MOST. */

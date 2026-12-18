@@ -9,6 +9,7 @@
  * still lock them safely. Reply bytes are only read byte-wise. */
 #define _POSIX_C_SOURCE 200809L
 #include <errno.h>
+#include <poll.h>
 #include <pthread.h>
 #include <signal.h>
 #include <string.h>
@@ -59,6 +60,7 @@ static pthread_mutex_t g_mu;
 static pthread_cond_t g_cv;
 static clockid_t g_clk = CLOCK_REALTIME;
 static int g_sync_inited;
+static int g_probe_lease = -1;
 static const volatile sig_atomic_t *g_running;   /* waits end early once it reads 0 */
 
 static void sync_init_once(void)
@@ -91,7 +93,12 @@ static int ts_after(const struct timespec *a, const struct timespec *b)
     return a->tv_sec != b->tv_sec ? a->tv_sec > b->tv_sec : a->tv_nsec > b->tv_nsec;
 }
 
-static int stopping(void) { return g_running && !*g_running; }
+static int stopping(void)
+{
+    struct pollfd waiter = {g_probe_lease, POLLIN, 0};
+    /* Leave the notification queued for the collector's control poll. */
+    return (g_running && !*g_running) || (g_probe_lease >= 0 && poll(&waiter, 1, 0) > 0);
+}
 
 /* pthread_cond_timedwait on g_cv up to dl, in slices that notice the running flag. ETIMEDOUT at dl or
    once stopping; 0 otherwise, so the caller rechecks its condition. Caller holds g_mu. */
@@ -263,7 +270,11 @@ static int most_teardown(struct most_ctx *m)
     return 0;
 }
 
-void most_set_running(const volatile sig_atomic_t *running) { g_running = running; }
+void most_set_running(const volatile sig_atomic_t *running, int probe_lease)
+{
+    g_running = running;
+    g_probe_lease = probe_lease;
+}
 
 enum most_open_rc most_open(int timeout_ms)
 {
