@@ -10,7 +10,9 @@ For the portable installer, extract the entire ZIP and double-click **Open Supra
 
 **Upgrading to swipe navigation** — Use the matching setup or portable installer before selecting the new dashboard. Older installers copy only five files and omit the gesture widget. The updated installer can recover the widget from a saved release ZIP. If that ZIP is missing, download the release again.
 
-While the laptop has internet access, choose **Refresh releases**, select a version, then **Download for offline use**. Public releases download without a GitHub account or token. This saves the selected dashboard ZIP (or the original Windows installer ZIP for an older release), verifies its GitHub SHA-256 digest, and prepares its dashboard files. Expand **Saved release file** for the path.
+While online, choose **Get newest release** to download and select the most recently published dashboard, including betas. To pick a version yourself, choose **Refresh releases**, select a version, then **Download for offline use**. Public releases download without a GitHub account or token. This saves the selected dashboard ZIP (or the original Windows installer ZIP for an older release) in your Downloads folder, verifies its GitHub SHA-256 digest, and prepares its dashboard files. Expand **Saved release file** for the path. If Downloads is unavailable, the ZIP stays in the installer cache.
+
+For testing, choose **Add local build…** to import a trusted dashboard ZIP from this PC. The installer checks that the collector and plugin belong together. This check cannot verify who made the ZIP.
 
 Download [Bavarian SSH Client for Windows](https://ssh.bavarian-aa.uk/) separately to the same laptop. You need it to enable temporary SSH for installation and updates. Have your authorized head-unit service password or SSH key ready.
 

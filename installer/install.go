@@ -108,7 +108,10 @@ func sshHandshake(c net.Conn, in vehicleInput, openAgent func() (agentConnection
 		},
 		HostKeyAlgorithms: append(append([]string{}, ssh.SupportedAlgorithms().HostKeys...), "ssh-rsa", "ssh-dss"),
 	}
-	deadline := time.Now().Add(8 * time.Second)
+	// Some head units pause about 15 seconds before they answer the first
+	// authentication request, probably while sshd looks up the client's name
+	// without a DNS server on the ENET link.
+	deadline := time.Now().Add(30 * time.Second)
 	var localAgent agentConnection
 	defer func() {
 		if localAgent != nil {

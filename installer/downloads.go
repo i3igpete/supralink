@@ -49,21 +49,35 @@ type releaseOption struct {
 	ID, Tag, Digest string
 	Beta            bool
 	Archive         string `json:",omitempty"`
+	Local           bool   `json:",omitempty"` // Added from a ZIP on this PC (local.go)
 }
 type preparedRelease struct {
-	Release releaseOption
-	Files   map[string]string
+	Release     releaseOption
+	Files       map[string]string
+	ArchivePath string `json:",omitempty"` // The release ZIP in the Downloads folder; empty if it is kept with the files
 }
+
+// archivePath is where the release ZIP of a saved release in dir was put.
+func (m preparedRelease) archivePath(dir string) string {
+	if m.ArchivePath != "" {
+		return m.ArchivePath
+	}
+	return filepath.Join(dir, m.Release.archiveName())
+}
+
 type offlineStore struct {
 	cache     sync.Mutex // Serializes cache repair, publication and verified snapshots.
 	chart     sync.Mutex
 	root, api string
+	folder    string // The user's Downloads folder for release ZIPs; empty keeps them in the cache
 	client    *http.Client
 	releases  []releaseOption
+	newest    string // ID of the most recently published release
 }
 type savedRelease struct {
 	releaseOption
 	ArchivePath string `json:",omitempty"`
+	added       time.Time
 }
 
 type offlineView struct {
@@ -72,6 +86,8 @@ type offlineView struct {
 	Chart, ChartDigest, Message string
 	ChartResult, ChartError     string
 	PreferredID                 string
+	NewestID                    string `json:",omitempty"` // Set after "Get newest release" saved it
+	AddedID                     string `json:",omitempty"` // Set after "Add local build" saved it
 }
 
 func (s *offlineStore) get(ctx context.Context, endpoint, accept string, limit int64) ([]byte, error) {
@@ -104,13 +120,16 @@ func limitedRead(r io.Reader, limit int64) ([]byte, error) {
 
 func (s *offlineStore) refreshReleases(ctx context.Context) error {
 	var options []releaseOption
+	var newest string
+	var latest time.Time
 	for page := 1; ; page++ {
 		data, err := s.get(ctx, fmt.Sprintf("/releases?per_page=100&page=%d", page), "application/vnd.github+json", 8<<20)
 		if err != nil {
 			return err
 		}
 		var releases []struct {
-			Tag               string `json:"tag_name"`
+			Tag               string    `json:"tag_name"`
+			Published         time.Time `json:"published_at"`
 			Draft, Prerelease bool
 			Assets            []struct {
 				ID           int64
@@ -141,6 +160,10 @@ func (s *offlineStore) refreshReleases(ctx context.Context) error {
 			}
 			if selected.ID != "" {
 				options = append(options, selected)
+				// Keep the first eligible result on ties or when all dates are absent.
+				if newest == "" || r.Published.After(latest) {
+					newest, latest = selected.ID, r.Published
+				}
 			}
 		}
 		if len(releases) < 100 {
@@ -150,9 +173,24 @@ func (s *offlineStore) refreshReleases(ctx context.Context) error {
 	// Keep GitHub's release order within the stable and prerelease groups.
 	sort.SliceStable(options, func(i, j int) bool { return !options[i].Beta && options[j].Beta })
 	s.cache.Lock()
-	s.releases = options
+	s.releases, s.newest = options, newest
 	s.cache.Unlock()
 	return nil
+}
+
+// newestRelease refreshes the list and returns the most recently published
+// release, beta or not, that offers a SupraLink archive.
+func (s *offlineStore) newestRelease(ctx context.Context) (releaseOption, error) {
+	if err := s.refreshReleases(ctx); err != nil {
+		return releaseOption{}, err
+	}
+	s.cache.Lock()
+	defer s.cache.Unlock()
+	index := slices.IndexFunc(s.releases, func(r releaseOption) bool { return r.ID == s.newest })
+	if index < 0 {
+		return releaseOption{}, errors.New("No published installer packages are available.")
+	}
+	return s.releases[index], nil
 }
 
 func (o releaseOption) archiveName() string {
@@ -197,6 +235,16 @@ func (s *offlineStore) registry() (firmwareRegistry, string, string) {
 }
 
 func (s *offlineStore) saved(id string) (preparedRelease, string, error) {
+	if localID.MatchString(id) {
+		dir := filepath.Join(s.localRoot(), id)
+		data, err := readLocalFile(filepath.Join(dir, "release.json"), 64<<10)
+		var meta preparedRelease
+		if err != nil || json.Unmarshal(data, &meta) != nil || meta.Release.ID != id || !meta.Release.Local ||
+			!sha256Text.MatchString(meta.Release.Digest) {
+			return preparedRelease{}, "", errors.New("add this local build again")
+		}
+		return meta, dir, nil
+	}
 	n, err := strconv.ParseInt(id, 10, 64)
 	if err != nil || n <= 0 || strconv.FormatInt(n, 10) != id {
 		return preparedRelease{}, "", errors.New("invalid download selection")
@@ -247,11 +295,11 @@ func (s *offlineStore) view(message string) offlineView {
 		}
 		// A verified payload installs on its own. Keep the original archive
 		// path optional when the archive has been moved or removed.
-		archive := filepath.Join(dir, meta.Release.archiveName())
+		archive := meta.archivePath(dir)
 		if info, err := os.Stat(archive); err != nil || !info.Mode().IsRegular() || info.Size() == 0 {
 			archive = ""
 		}
-		v.Saved = append(v.Saved, savedRelease{meta.Release, archive})
+		v.Saved = append(v.Saved, savedRelease{releaseOption: meta.Release, ArchivePath: archive})
 		if info, err := os.Stat(filepath.Join(dir, "release.json")); err == nil && info.ModTime().After(recent) {
 			recent, v.PreferredID = info.ModTime(), meta.Release.ID
 		}
@@ -259,7 +307,40 @@ func (s *offlineStore) view(message string) offlineView {
 	if len(damaged) != 0 {
 		v.Message = strings.TrimSpace(v.Message + "\nDownload the offline files again for " + strings.Join(damaged, ", ") + ".")
 	}
+	var damagedLocal []string
+	locals, _ := os.ReadDir(s.localRoot())
+	for _, entry := range locals {
+		if !entry.IsDir() || !localID.MatchString(entry.Name()) {
+			continue
+		}
+		meta, dir, err := s.saved(entry.Name())
+		if err == nil {
+			_, err = readyPayload(dir, meta)
+		}
+		if err != nil {
+			damagedLocal = append(damagedLocal, entry.Name())
+			continue
+		}
+		var added time.Time
+		if info, err := os.Stat(filepath.Join(dir, "release.json")); err == nil {
+			added = info.ModTime()
+		}
+		v.Saved = append(v.Saved, savedRelease{releaseOption: meta.Release, added: added})
+		if added.After(recent) {
+			recent, v.PreferredID = added, meta.Release.ID
+		}
+	}
+	if len(damagedLocal) != 0 {
+		v.Message = strings.TrimSpace(v.Message + "\nAdd these local builds again: " + strings.Join(damagedLocal, ", ") + ".")
+	}
+	// Local builds first, the most recently added at the top, then releases from newest.
 	sort.Slice(v.Saved, func(i, j int) bool {
+		if v.Saved[i].Local != v.Saved[j].Local {
+			return v.Saved[i].Local
+		}
+		if v.Saved[i].Local {
+			return v.Saved[i].added.After(v.Saved[j].added)
+		}
 		a, _ := strconv.ParseInt(v.Saved[i].ID, 10, 64)
 		b, _ := strconv.ParseInt(v.Saved[j].ID, 10, 64)
 		return a > b
@@ -281,6 +362,9 @@ func (s *offlineStore) build(id string) (dashboardBuild, error) {
 	}
 	source, err := readyPayload(dir, meta)
 	if err != nil {
+		if meta.Release.Local {
+			return b, fmt.Errorf("add this local build again: %w", err)
+		}
 		return b, fmt.Errorf("the saved dashboard is damaged; download it again: %w", err)
 	}
 	b.release, b.source = meta.Release.Tag, source
@@ -305,11 +389,29 @@ func readyPayload(dir string, meta preparedRelease) (fstest.MapFS, error) {
 		}
 		files[path] = &fstest.MapFile{Data: data}
 	}
+	if meta.Release.Local {
+		// Older versions could cache malformed layouts or mismatched binaries.
+		// Local builds have no published archive to repair them from.
+		if len(missing) != 0 {
+			return nil, errors.New("missing or damaged local files")
+		}
+		local := make(map[string][]byte, len(required))
+		for _, name := range required {
+			local[name] = files[dashboardPayload+name].Data
+		}
+		if err := checkLocalPayload(local); err != nil {
+			return nil, err
+		}
+		if _, ok := local[widgetDB]; !ok {
+			delete(files, dashboardPayload+widgetDB)
+		}
+		return files, nil
+	}
 	if len(missing) == 0 && checkCachedWidgetDB(files) == nil {
 		return files, nil
 	}
 
-	archive, err := readLocalFile(filepath.Join(dir, meta.Release.archiveName()), 128<<20)
+	archive, err := readLocalFile(meta.archivePath(dir), 128<<20)
 	if err != nil {
 		return nil, err
 	}
@@ -469,12 +571,82 @@ func (s *offlineStore) reuseDownload(release releaseOption) bool {
 	if _, err = readyPayload(dir, meta); err != nil {
 		return false
 	}
-	archive, err := readLocalFile(filepath.Join(dir, meta.Release.archiveName()), 128<<20)
+	archive, err := readLocalFile(meta.archivePath(dir), 128<<20)
 	if err != nil || digest(archive) != release.Digest {
 		return false
 	}
+	// Releases saved by earlier installers kept the ZIP in the cache. Move it
+	// to the Downloads folder.
+	if meta.ArchivePath == "" {
+		if path, err := s.saveToDownloads(release, archive); err == nil {
+			meta.ArchivePath = path
+			if encoded, err := json.Marshal(meta); err == nil && writeCacheFile(filepath.Join(dir, "release.json"), encoded) == nil {
+				_ = os.Remove(filepath.Join(dir, meta.Release.archiveName()))
+			}
+		}
+	}
 	now := time.Now()
 	return os.Chtimes(filepath.Join(dir, "release.json"), now, now) == nil
+}
+
+// downloadName is the release ZIP's file name in the Downloads folder. It
+// names the release, also when the published file name does not.
+func (o releaseOption) downloadName() string {
+	name := o.archiveName()
+	if strings.HasPrefix(name, "SupraLink-"+o.Tag+"-") {
+		return name
+	}
+	rest := strings.TrimPrefix(name, "SupraLink-")
+	if releaseArchives(o.Tag)[0] != dashboardArchive { // The tag is safe in a file name.
+		return "SupraLink-" + o.Tag + "-" + rest
+	}
+	return "SupraLink-release-" + o.ID + "-" + rest
+}
+
+// saveToDownloads saves a verified release ZIP in the Downloads folder, as a
+// browser would, and returns its path. A file of the same name is reused if it
+// is the same ZIP, and kept if it is not.
+func (s *offlineStore) saveToDownloads(release releaseOption, archive []byte) (string, error) {
+	if s.folder == "" {
+		return "", errors.New("no Downloads folder")
+	}
+	if err := os.MkdirAll(s.folder, 0755); err != nil {
+		return "", err
+	}
+	name := release.downloadName()
+	ext := filepath.Ext(name)
+	base := strings.TrimSuffix(name, ext)
+	var staged string
+	for n := 0; n < 100; n++ {
+		path := filepath.Join(s.folder, name)
+		if n > 0 {
+			path = filepath.Join(s.folder, fmt.Sprintf("%s (%d)%s", base, n, ext))
+		}
+		if _, err := os.Lstat(path); errors.Is(err, fs.ErrNotExist) {
+			if staged == "" {
+				part, err := os.CreateTemp(s.folder, "."+base+"-*.part")
+				if err != nil {
+					return "", err
+				}
+				staged = part.Name()
+				defer os.Remove(staged)
+				_, err = part.Write(archive)
+				if err = errors.Join(err, part.Close()); err != nil {
+					return "", err
+				}
+			}
+			// Another saver can claim the name after Lstat. Never replace its file.
+			if err := publishDownload(staged, path); err == nil {
+				return path, nil
+			} else if !errors.Is(err, fs.ErrExist) {
+				return "", err
+			}
+		}
+		if existing, err := readLocalFile(path, 128<<20); err == nil && digest(existing) == release.Digest {
+			return path, nil
+		}
+	}
+	return "", errors.New("the Downloads folder has too many files with this release's name")
 }
 
 func (s *offlineStore) download(ctx context.Context, id string) error {
@@ -522,8 +694,11 @@ func (s *offlineStore) download(ctx context.Context, id string) error {
 		}
 		meta.Files[name] = digest(data)
 	}
-	if err = os.WriteFile(filepath.Join(dir, meta.Release.archiveName()), archive, 0600); err != nil {
-		return err
+	if meta.ArchivePath, err = s.saveToDownloads(release, archive); err != nil {
+		// Keep the ZIP with the prepared files if the Downloads folder cannot take it.
+		if err = os.WriteFile(filepath.Join(dir, meta.Release.archiveName()), archive, 0600); err != nil {
+			return err
+		}
 	}
 	encoded, err := json.Marshal(meta)
 	if err != nil {

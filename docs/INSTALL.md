@@ -53,8 +53,10 @@ Use one way for a car and stay with it. The Windows installer refuses to change 
 
 1. Open [Releases](https://github.com/kchan438/supralink/releases) and download **SupraLink-*version*-Setup-Windows.exe** for the version you want.
 2. Run it once. It adds **SupraLink Installer** to the Start menu. For a portable install, extract the entire **SupraLink-*version*-T24081I-Installer-Windows.zip** instead and run **Open SupraLink Installer.cmd** inside its versioned folder. If the app asks for WebView2, install the [Microsoft Edge WebView2 Evergreen Runtime](https://developer.microsoft.com/microsoft-edge/webview2/) and open the app again.
-3. Open **SupraLink Installer** and choose **Refresh releases**. Select a version and choose **Download for offline use**. Public releases download without a GitHub account. The installer checks the file against the SHA-256 digest GitHub publishes and refreshes its firmware compatibility chart at the same time. **Saved release file** shows where the download went.
+3. Open **SupraLink Installer** and choose **Get newest release** to download, verify and select the most recently published eligible release, including betas. To choose a specific version, select **Refresh releases**, pick a version and choose **Download for offline use**. The installer verifies the ZIP against GitHub’s SHA-256 digest and refreshes its firmware compatibility chart. **Saved release file** shows the path in Downloads or, if that folder is unavailable, the installer cache. Public downloads require no GitHub account.
 4. Download [Bavarian SSH Client for Windows](https://ssh.bavarian-aa.uk/) to the same laptop.
+
+To test your own dashboard, run `tools/build-native.sh` and then `python3 tools/package-dashboard.py`. Choose **Add local build…** and select the resulting ZIP. Local builds appear above online releases. The installer checks the layout and manifest and compares both native files with the SHA-256 hashes recorded by the build. These checks catch mixed files but do not authenticate the ZIP. Only import builds you trust. Older local ZIPs without hashes need rebuilding unless both binaries match the installer’s bundled build or the original supported pair.
 
 At the car, the installer works from the files on the laptop and needs no internet.
 

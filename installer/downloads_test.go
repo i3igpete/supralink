@@ -7,6 +7,7 @@ import (
 	"debug/pe"
 	"encoding/binary"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io/fs"
 	"net/http"
@@ -216,6 +217,176 @@ func exerciseOfflineRelease(t *testing.T, assetName, archiveRoot string) {
 	}
 }
 
+func TestConcurrentDownloadsKeepEveryArchive(t *testing.T) {
+	store := offlineStore{folder: t.TempDir()}
+	const writers = 12
+	start := make(chan struct{})
+	done := make(chan struct{}, writers)
+	for i := range writers {
+		go func() {
+			defer func() { done <- struct{}{} }()
+			archive := bytes.Repeat([]byte{byte(i)}, 256<<10)
+			release := releaseOption{ID: "1", Tag: "v1", Digest: digest(archive)}
+			<-start
+			if _, err := store.saveToDownloads(release, archive); err != nil {
+				t.Error(err)
+			}
+		}()
+	}
+	close(start)
+	for range writers {
+		<-done
+	}
+	entries, err := os.ReadDir(store.folder)
+	if err != nil || len(entries) != writers {
+		t.Fatalf("expected %d distinct files, got %d: %v", writers, len(entries), err)
+	}
+	seen := map[byte]bool{}
+	for _, entry := range entries {
+		data, err := os.ReadFile(filepath.Join(store.folder, entry.Name()))
+		if err != nil || len(data) != 256<<10 || seen[data[0]] || !bytes.Equal(data, bytes.Repeat(data[:1], len(data))) {
+			t.Fatalf("duplicate or incomplete download %s: %v", entry.Name(), err)
+		}
+		seen[data[0]] = true
+	}
+}
+
+func TestDownloadedReleasesAreSavedInTheDownloadsFolder(t *testing.T) {
+	const asset = "SupraLink-v1-T24081I-Dashboard.zip"
+	var buf bytes.Buffer
+	z := zip.NewWriter(&buf)
+	for _, name := range dashboardFiles {
+		w, err := z.Create(strings.TrimSuffix(asset, ".zip") + "/" + dashboardPayload + name)
+		if err != nil {
+			t.Fatal(err)
+		}
+		fmt.Fprint(w, offlineFixtureContent(name, "released "))
+	}
+	if err := z.Close(); err != nil {
+		t.Fatal(err)
+	}
+	archive := buf.Bytes()
+	requests := 0
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/releases/assets/1" {
+			http.NotFound(w, r)
+			return
+		}
+		requests++
+		w.Write(archive)
+	}))
+	defer srv.Close()
+	release := releaseOption{ID: "1", Tag: "v1", Digest: digest(archive), Archive: asset}
+	folder := filepath.Join(t.TempDir(), "Downloads")
+	store := offlineStore{root: t.TempDir(), folder: folder, api: srv.URL, client: srv.Client(), releases: []releaseOption{release}}
+	ctx := context.Background()
+	// A different file with the release's name stays untouched, as in a browser.
+	if err := os.MkdirAll(folder, 0755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(folder, asset), []byte("another file"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := store.download(ctx, "1"); err != nil {
+		t.Fatal(err)
+	}
+	saved := filepath.Join(folder, "SupraLink-v1-T24081I-Dashboard (1).zip")
+	if v := store.view(""); len(v.Saved) != 1 || v.Saved[0].ArchivePath != saved {
+		t.Fatalf("%+v", v)
+	}
+	if data, err := os.ReadFile(saved); err != nil || !bytes.Equal(data, archive) {
+		t.Fatal("release ZIP not in the Downloads folder", err)
+	}
+	if data, _ := os.ReadFile(filepath.Join(folder, asset)); string(data) != "another file" {
+		t.Fatal("overwrote a file in the Downloads folder")
+	}
+	if _, err := os.Stat(filepath.Join(store.root, "releases", "1", asset)); !errors.Is(err, fs.ErrNotExist) {
+		t.Fatal("the cache keeps a second copy of the ZIP", err)
+	}
+	// Downloading again reuses the saved ZIP and leaves no partial files.
+	if err := store.download(ctx, "1"); err != nil || requests != 1 {
+		t.Fatal(requests, err)
+	}
+	if entries, _ := os.ReadDir(folder); len(entries) != 2 {
+		t.Fatal(entries)
+	}
+	// The saved ZIP repairs damaged prepared files.
+	if err := os.Remove(filepath.Join(store.root, "releases", "1", "payload", "SupraLink", "libSupraLink.so")); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := store.build("1"); err != nil {
+		t.Fatal("could not repair from the ZIP in the Downloads folder", err)
+	}
+	// Without the ZIP the verified release still installs, and downloading
+	// it again puts the ZIP back.
+	if err := os.Remove(saved); err != nil {
+		t.Fatal(err)
+	}
+	if v := store.view(""); len(v.Saved) != 1 || v.Saved[0].ArchivePath != "" {
+		t.Fatalf("%+v", v)
+	}
+	if _, err := store.build("1"); err != nil {
+		t.Fatal(err)
+	}
+	if err := store.download(ctx, "1"); err != nil || requests != 2 {
+		t.Fatal(requests, err)
+	}
+	if _, err := os.Stat(saved); err != nil {
+		t.Fatal(err)
+	}
+
+	// Earlier installers kept the ZIP in the cache. Downloading such a release
+	// again moves its ZIP to the Downloads folder without a new request.
+	earlier := offlineStore{root: t.TempDir(), api: srv.URL, client: srv.Client(), releases: []releaseOption{release}}
+	if err := earlier.download(ctx, "1"); err != nil || requests != 3 {
+		t.Fatal(requests, err)
+	}
+	cached := filepath.Join(earlier.root, "releases", "1", asset)
+	if v := earlier.view(""); len(v.Saved) != 1 || v.Saved[0].ArchivePath != cached {
+		t.Fatalf("%+v", v)
+	}
+	earlier.folder = filepath.Join(t.TempDir(), "Downloads")
+	if err := earlier.download(ctx, "1"); err != nil || requests != 3 {
+		t.Fatal(requests, err)
+	}
+	moved := filepath.Join(earlier.folder, asset)
+	if v := earlier.view(""); len(v.Saved) != 1 || v.Saved[0].ArchivePath != moved {
+		t.Fatalf("%+v", v)
+	}
+	if _, err := os.Stat(cached); !errors.Is(err, fs.ErrNotExist) {
+		t.Fatal("the cache keeps the moved ZIP", err)
+	}
+
+	// A Downloads folder that cannot be used keeps the ZIP in the cache.
+	blocked := filepath.Join(t.TempDir(), "file")
+	if err := os.WriteFile(blocked, nil, 0600); err != nil {
+		t.Fatal(err)
+	}
+	fallback := offlineStore{root: t.TempDir(), folder: blocked, api: srv.URL, client: srv.Client(), releases: []releaseOption{release}}
+	if err := fallback.download(ctx, "1"); err != nil {
+		t.Fatal(err)
+	}
+	if v := fallback.view(""); len(v.Saved) != 1 || v.Saved[0].ArchivePath != filepath.Join(fallback.root, "releases", "1", asset) {
+		t.Fatalf("%+v", v)
+	}
+}
+
+func TestDownloadNamesNameTheRelease(t *testing.T) {
+	for _, c := range []struct {
+		release releaseOption
+		want    string
+	}{
+		{releaseOption{ID: "1", Tag: "v1", Archive: "SupraLink-v1-T24081I-Dashboard.zip"}, "SupraLink-v1-T24081I-Dashboard.zip"},
+		{releaseOption{ID: "5", Tag: "v0.1.0-beta.5", Archive: dashboardArchive}, "SupraLink-v0.1.0-beta.5-Dashboard.zip"},
+		{releaseOption{ID: "4", Tag: "v0.1.0-beta.4"}, "SupraLink-v0.1.0-beta.4-Installer-T24081I-Fullscreen-Windows.zip"},
+		{releaseOption{ID: "9", Tag: "../odd tag", Archive: dashboardArchive}, "SupraLink-release-9-Dashboard.zip"},
+	} {
+		if got := c.release.downloadName(); got != c.want {
+			t.Errorf("%+v: %s", c.release, got)
+		}
+	}
+}
+
 func TestDownloadRequiresDeclaredWidgetDB(t *testing.T) {
 	for _, path := range []string{"{pluginDir}/SupraLink_ALL_Widgets.zip", "{pluginDir}/unexpected.zip"} {
 		t.Run(filepath.Base(path), func(t *testing.T) {
@@ -302,6 +473,39 @@ func TestLegacyDownloadExtractsVerifiedDashboard(t *testing.T) {
 	view, err := json.Marshal(store.view(""))
 	if err != nil || bytes.Contains(view, []byte("Bearer")) {
 		t.Fatal("invalid offline library")
+	}
+}
+
+func TestNewestReleaseByPublicationTime(t *testing.T) {
+	store := func(releases string) *offlineStore {
+		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if r.URL.Path != "/releases" {
+				http.NotFound(w, r)
+				return
+			}
+			fmt.Fprint(w, releases)
+		}))
+		t.Cleanup(srv.Close)
+		return &offlineStore{root: t.TempDir(), api: srv.URL, client: srv.Client()}
+	}
+	sum := "sha256:" + strings.Repeat("a", 64)
+	// API order can differ from publication order. Drafts and
+	// releases without a SupraLink archive do not count, and a beta published
+	// after a stable release is newer, although the list shows stable releases first.
+	s := store(fmt.Sprintf(`[{"tag_name":"v4","draft":true,"assets":[{"id":40,"name":"SupraLink-v4-T24081I-Dashboard.zip","digest":%q}]},`+
+		`{"tag_name":"v3","assets":[{"id":30,"name":"notes.txt","digest":%q}]},`+
+		`{"tag_name":"v1","published_at":"2026-12-01T00:00:00Z","assets":[{"id":10,"name":%q,"digest":%q}]},`+
+		`{"tag_name":"v2-beta","published_at":"2026-12-05T00:00:00Z","prerelease":true,"assets":[{"id":20,"name":"SupraLink-v2-beta-T24081I-Dashboard.zip","digest":%q}]},`+
+		`{"tag_name":"v1.1","published_at":"2026-12-03T00:00:00Z","assets":[{"id":11,"name":%q,"digest":%q}]}]`, sum, sum, dashboardArchive, sum, sum, dashboardArchive, sum))
+	newest, err := s.newestRelease(context.Background())
+	if err != nil || newest.ID != "20" || newest.Tag != "v2-beta" || newest.Archive != "SupraLink-v2-beta-T24081I-Dashboard.zip" {
+		t.Fatal(newest, err)
+	}
+	if len(s.releases) != 3 || s.releases[0].Tag != "v1" || s.releases[1].Tag != "v1.1" {
+		t.Fatal("the release list order changed", s.releases)
+	}
+	if _, err := store(`[]`).newestRelease(context.Background()); err == nil || !strings.Contains(err.Error(), "No published") {
+		t.Fatal("an empty release list must not select a release", err)
 	}
 }
 

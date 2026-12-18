@@ -1,6 +1,6 @@
 <!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>SupraLink Installer</title><style>
-body{margin:0;background:#101318}main{--bg:#101318;--panel:#181d24;--field:#202731;--line:#394451;--text:#eef3f8;--muted:#b6c2ce;--blue:#91caff;color-scheme:dark;background:var(--bg);color:var(--text);font:15px/1.48 "Segoe UI",system-ui,sans-serif;padding:clamp(14px,3vw,30px);}
+body{margin:0;background:#101318}main{--bg:#101318;--panel:#181d24;--field:#202731;--line:#394451;--text:#eef3f8;--muted:#b6c2ce;--blue:#91caff;color-scheme:dark;background:var(--bg);color:var(--text);font:15px/1.48 "Segoe UI",system-ui,sans-serif;padding:22px clamp(14px,3vw,26px) 16px;}
 main *{box-sizing:border-box}
 main [hidden]{display:none!important}
 main .inner{max-width:1100px;margin:auto}
@@ -14,13 +14,19 @@ main h3{font-size:17px;color:var(--text);margin:0}
 main p,main ol{margin:0}
 main .minor,main small{color:var(--muted);font-size:13px}
 main .stack{display:grid;gap:9px}
-main .prep{min-width:0;align-content:start;gap:14px;background:var(--panel);border:1px solid var(--line);border-radius:9px;padding:18px}
+main .prep{min-width:0;align-content:start;gap:12px;background:var(--panel);border:1px solid var(--line);border-radius:9px;padding:18px}
 main label{display:grid;gap:5px}
 main .line{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap}
 main .actions{display:flex;gap:8px;flex-wrap:wrap}
 main button,main select{font:inherit;color:var(--text);background:var(--field);padding:7px 11px;border:1px solid var(--line);border-radius:5px}
 main button{font-weight:600;cursor:pointer}
 main select{width:100%}
+main .release select{height:40px;text-overflow:ellipsis}
+main .release select[title]{font-size:13px}
+main .release>.actions,main .vehicle>.actions{display:grid;grid-template-columns:repeat(2,minmax(0,1fr))}
+main .release>.actions button,main .vehicle>.actions button{min-height:40px}
+main .vehicle>.minor,main .release>.minor{font-size:14px}
+main .vehicle ol{display:grid;gap:4px}
 main button.primary{background:var(--blue);color:#102134;border-color:var(--blue)}
 main button:disabled{opacity:.45;cursor:default}
 main button:focus-visible,main select:focus-visible,main summary:focus-visible{outline:2px solid var(--blue);outline-offset:2px}
@@ -41,9 +47,12 @@ main .chart-result{font-size:13px;font-weight:600}
 main ol{padding-left:24px}
 main li{padding-left:3px;margin:3px 0}
 main li::marker{color:var(--blue);font-weight:600}
-main table{width:100%;border-collapse:collapse;text-align:left;font-size:14px;color:var(--text)}
-main th,main td{padding:6px 4px;border-bottom:1px solid var(--line);overflow-wrap:anywhere}
-main thead th{font-size:12px;font-weight:500;color:var(--muted)}
+main table{table-layout:fixed;width:100%;border-collapse:collapse;text-align:left;font-size:14px;color:var(--text)}
+main th,main td{padding:9px 4px;border-bottom:1px solid var(--line);overflow-wrap:anywhere}
+main th{font-weight:600}
+main th:first-child{width:24%}
+main thead th:last-child{width:27%}
+main thead th{font-size:13px;color:var(--muted)}
 main .result{border-left:3px solid var(--blue);padding-left:12px}
 main .free-notice{display:grid;gap:6px;margin-top:14px;padding:12px 16px;background:#2a2414;border:1px solid #6b5a2a;border-left:4px solid #f2c46d;border-radius:9px}
 main .free-notice strong{color:#f2c46d}
@@ -52,10 +61,11 @@ main .hash-result{display:flex;align-items:baseline;gap:.55em;font-weight:600;co
 main [data-state="pass"]{color:#86e2a7}
 main [data-state="fail"]{color:#ff9999}
 main .hash-icon{font-size:1.1em;font-weight:700}
+main .status{overflow-wrap:anywhere}
 main .status:empty{display:none}
 main .ready{display:flex;align-items:baseline;gap:.55em;font-weight:600}
 main .hash{font:12px/1.45 monospace;overflow-wrap:anywhere;color:var(--muted)}
-main .repo-link{display:flex;justify-content:flex-end;margin-top:15px}
+main .repo-link{display:flex;justify-content:flex-end;margin-top:10px}
 main .repo-link a{color:var(--blue);text-underline-offset:3px}
 main dialog{box-sizing:border-box;width:min(420px,calc(100% - 32px));padding:22px;margin:auto;color:var(--text);background:var(--panel);border:1px solid var(--line);border-radius:10px;box-shadow:0 18px 55px #0006}
 main dialog::backdrop{background:rgb(5 8 12 / 72%)}
@@ -68,6 +78,9 @@ main .progress-label{display:flex;align-items:baseline;justify-content:space-bet
 main .progress-label #percent{font-variant-numeric:tabular-nums}
 @media(max-width:739px){
   main .workspace,main .steps{grid-template-columns:minmax(0,1fr)}
+}
+@media(max-width:490px){
+  main .release>.actions,main .vehicle>.actions{grid-template-columns:minmax(0,1fr)}
 }
 @media(pointer:coarse){main [data-copy]{min-height:44px}}
 main .prep details:not([open])::details-content{content-visibility:visible;visibility:hidden}
@@ -84,16 +97,22 @@ dialog:not([open]){display:none}
 <div class="inner">
 <header><h2>SupraLink Installer</h2></header>
 <aside class="free-notice" aria-labelledby="freeNoticeTitle">
-<p><strong id="freeNoticeTitle">SupraLink is free.</strong> Nobody needs to pay for it. If someone sold you SupraLink or an installer package for it, you may have been scammed. Please email <a href="mailto:supralinkgithub@gmail.com?subject=SupraLink%20was%20sold%20to%20me">supralinkgithub@gmail.com</a> and say where you bought it. Ask the seller for a refund and report the listing. Get SupraLink only from <a href="https://github.com/kchan438/supralink" target="_blank" rel="noopener noreferrer">its GitHub page</a>.</p>
+<p><strong id="freeNoticeTitle">SupraLink is free for the Supra community.</strong> This entire app is free to install and use. Please don't pay for it. If you already paid, please ask for a refund and email <a href="mailto:supralinkgithub@gmail.com?subject=SupraLink%20was%20sold%20to%20me">supralinkgithub@gmail.com</a> to tell us which organization charged you. You'll find everything you need to get SupraLink running in your car at <a href="https://github.com/kchan438/supralink" target="_blank" rel="noopener noreferrer">SupraLink on GitHub</a>.</p>
 </aside>
 <div class="workspace">
 <div class="steps">
 <section class="prep stack release">
 <h3 class="step-heading"><span class="step-number">1</span> Dashboard release</h3>
 <select id="release" aria-label="Dashboard release"><option value="">Bundled dashboard</option></select>
-<div class="actions"><button id="download" class="primary" type="button">Download for offline use</button><button id="refresh" type="button">Refresh releases</button></div>
-<p class="minor">Internet access is required to browse releases, download the selected build, and update the compatibility chart.</p>
-<p>Before going to the car, download <a href="https://ssh.bavarian-aa.uk/" target="_blank" rel="noopener noreferrer">Bavarian SSH Client for Windows</a> separately. Have your head-unit password or SSH key ready.</p>
+<div class="actions">
+  <button id="newest" class="primary" type="button">Get newest release</button>
+  <button id="addLocal" type="button">Add local build…</button>
+  <button id="download" type="button">Download for offline use</button>
+  <button id="refresh" type="button">Refresh releases</button>
+</div>
+<input id="localFile" type="file" accept=".zip,application/zip" hidden>
+<p class="minor">Releases save to <strong>Downloads</strong> for offline use. <span id="localHint">Choose <strong>Add local build…</strong> to import a dashboard ZIP from this PC.</span></p>
+<p>Download <a href="https://ssh.bavarian-aa.uk/" target="_blank" rel="noopener noreferrer">Bavarian SSH Client for Windows</a> before going to the car. Have your head-unit password or SSH key ready.</p>
 <details id="savedFile" open hidden><summary>Saved release file</summary>
 <div class="value-line"><code class="saved-path" id="filename"></code><button type="button" data-copy="filename" aria-label="Copy installer file path">Copy</button></div></details>
 <p class="ready" data-state="pass" id="ready" role="status" hidden><span aria-hidden="true">✓</span> Ready for offline use</p>
@@ -112,7 +131,7 @@ dialog:not([open]){display:none}
   <li>In <strong>Bavarian SSH Client</strong>, leave <strong>SSH IP</strong> blank, select <strong>Enable SSH</strong> and wait for confirmation.</li>
   <li>Return here and select <strong>Check compatibility</strong>.</li>
 </ol>
-<p class="minor">If iDrive restarts, enable SSH again before checking or updating.</p>
+<p class="minor">SSH authentication can take up to 30 seconds. If iDrive restarts, enable SSH again before checking or updating.</p>
 <table aria-label="Dashboard target and vehicle readings"><thead><tr><th>Head unit</th><th>Dashboard target</th><th>Your Supra</th></tr></thead>
 <tbody><tr><th scope="row">Firmware</th><td>Any iDrive 6 software, tested on NBTevo_T24081I</td><td id="firmware">Awaiting check</td></tr><tr><th scope="row">Display size</th><td>1280 × 480</td><td id="display">Awaiting check</td></tr></tbody></table>
 <details id="connection">
@@ -169,15 +188,18 @@ function displayStatus(id, text, state='') {
 function controls() {
   const selected = release.value;
   const file = saved.get(selected);
+  // Long local filenames include the build digest at the end.
+  if(file?.Local) release.title = file.Tag;
+  else release.removeAttribute('title');
   const archivePath = file?.ArchivePath || '';
   $('filename').textContent = archivePath;
   $('savedFile').hidden = !archivePath;
   $('ready').hidden = !file;
   $('download').disabled = !!preparing || !online.some(r=>r.ID===selected);
-  $('download').textContent = file ? 'Download again' : 'Download for offline use';
+  $('download').textContent = file && !file.Local ? 'Download again' : 'Download for offline use';
   $('check').disabled = !libraryLoaded || busy || (!!selected && !file);
   $('install').disabled = busy || !checked;
-  for(const id of ['refresh','update']) $(id).disabled = !!preparing;
+  for(const id of ['newest','refresh','update','addLocal']) $(id).disabled = !!preparing;
   release.disabled = busy || !libraryLoaded;
   $('connection').inert = busy;
 }
@@ -204,35 +226,36 @@ function chartFeedback(text, error) {
   $('chartIcon').textContent = text ? (error?'✕':'✓') : '';
   $('chartMessage').textContent = text;
 }
-async function prepare(action) {
+async function prepare(action, extra={}) {
   if(preparing)return;
   const before=release.value;
   preparing=action;
   controls();
-  displayStatus('downloadStatus',({releases:'Checking GitHub Releases…',download:'Downloading and checking the selected release…'})[action]||'');
+  displayStatus('downloadStatus',({releases:'Checking GitHub Releases…',download:'Downloading and checking the selected release…',newest:'Finding, downloading and checking the newest release…',local:'Checking the local build…'})[action]||'');
   if(action==='chart') {
     chartFeedback('',false);
     $('chartMessage').textContent='Updating…';
   }
   try {
-    const response=await post(action,{ID:before});
+    const response=await post(action,{ID:before,...extra});
     const data=await response.json();
     if(!data.Chart) throw new Error(data.Message||'Could not read the download library.');
     const selected=release.value;
     const previousDigest=saved.get(selected)?.Digest;
     saved=new Map((data.Saved||[]).map(r=>[r.ID,r]));
     online=data.Releases||[];
-    const versions=[...online,...[...saved.values()].filter(r=>!online.some(o=>o.ID===r.ID))];
-    release.replaceChildren(new Option('Bundled dashboard',''),...versions.map(r=>new Option(r.Tag+(r.Beta?' · Beta':'')+(saved.has(r.ID)?' · Saved':''),r.ID)));
-    release.value=action==='offline' ? (data.PreferredID || '') : selected;
+    const offline=[...saved.values()].filter(r=>!online.some(o=>o.ID===r.ID));
+    const versions=[...offline.filter(r=>r.Local),...online,...offline.filter(r=>!r.Local)];
+    release.replaceChildren(new Option('Bundled dashboard',''),...versions.map(r=>new Option(r.Tag+(r.Beta?' · Beta':'')+(saved.has(r.ID)&&!r.Local?' · Saved':''),r.ID)));
+    release.value=action==='offline' ? (data.PreferredID || '') : (action==='newest' && data.NewestID) || (action==='local' && data.AddedID) || selected;
     if(release.selectedIndex<0) release.value='';
     if(libraryLoaded && (release.value!==selected || saved.get(selected)?.Digest!==previousDigest ||
        data.ChartDigest!==chartDigest)) clearCheck(changedInputs);
     chartDigest=data.ChartDigest;
     $('chart').textContent=data.Chart;
     if(data.ChartError || data.ChartResult)chartFeedback(data.ChartError||data.ChartResult,!!data.ChartError);
-    if(action==='download' && selected===before && saved.has(before))$('savedFile').open=true;
-    displayStatus('downloadStatus',data.Message==='Release saved for offline use.'?'':data.Message||'');
+    if((action==='download' && selected===before && saved.has(before)) || (action==='newest' && data.NewestID))$('savedFile').open=true;
+    displayStatus('downloadStatus',data.Message||'',action==='local'&&!data.AddedID?'fail':'');
   } catch(e) {
     if(action==='chart')chartFeedback(e.message,true);
     else displayStatus('downloadStatus',e.message,'fail');
@@ -241,6 +264,22 @@ async function prepare(action) {
 $('download').onclick=()=>prepare('download');
 $('update').onclick=()=>prepare('chart');
 $('refresh').onclick=()=>prepare('releases');
+$('newest').onclick=()=>prepare('newest');
+$('addLocal').onclick=()=>{if(!preparing)$('localFile').click()};
+$('localFile').onchange=async()=>{
+  const file=$('localFile').files[0];
+  $('localFile').value='';
+  if(!file)return;
+  if(file.size>64*1024*1024){displayStatus('downloadStatus','The ZIP file is larger than 64 MB.','fail');return}
+  let data;
+  try {
+    const bytes=new Uint8Array(await file.arrayBuffer());
+    let text='';
+    for(let i=0;i<bytes.length;i+=0x8000)text+=String.fromCharCode(...bytes.subarray(i,i+0x8000));
+    data=btoa(text);
+  } catch(e){displayStatus('downloadStatus','Could not read '+file.name+'.','fail');return}
+  prepare('local',{Name:file.name,Data:data});
+};
 release.onchange=()=>{displayStatus('downloadStatus','');clearCheck()};
 $('connection').oninput=()=>clearCheck();
 $('local-keys').onclick=async()=>{
@@ -387,7 +426,8 @@ $('install').onclick=()=>{
   if(!checked || busy)return;
   const request={...checked,CheckOnly:false};
   busy=true;controls();
-  showPrompt('Confirm installation','Back up the current dashboard and install '+release.selectedOptions[0].textContent+'?','Confirm installation',()=>{
+  const local=saved.get(release.value)?.Local?' This is a local build, not a published release.':'';
+  showPrompt('Confirm installation','Back up the current dashboard and install '+release.selectedOptions[0].textContent+'?'+local,'Confirm installation',()=>{
     showPrompt('Head unit password','Enter the service password, or leave it blank to use an authorized key on this laptop.','Install',()=>run({...request,ServicePassword:$('password').value}),true);
   });
 };
