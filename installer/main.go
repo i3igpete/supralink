@@ -84,7 +84,7 @@ func main() {
 		}
 		action := strings.TrimPrefix(r.URL.Path, prefix)
 		switch action {
-		case "offline", "releases", "download", "newest", "chart", "local", "developer":
+		case "offline", "releases", "download", "newest", "chart", "local":
 			if !library.TryLock() {
 				reply(offlineView{Message: "Another download library operation is running."})
 				return
@@ -93,7 +93,6 @@ func main() {
 			var in struct {
 				ID, Name string
 				Data     []byte // A local dashboard ZIP, sent as base64
-				On       bool   // Turns developer mode on or off (newest.go)
 			}
 			limit := int64(8192)
 			if action == "local" {
@@ -114,8 +113,12 @@ func main() {
 			switch action {
 			case "releases":
 				err = downloads.refreshReleases(ctx)
-				if err == nil && len(downloads.releases) == 0 {
-					message = "No published installer packages are available."
+				if err == nil {
+					if len(downloads.releases) == 0 {
+						message = "No published installer packages are available."
+					} else {
+						message = "Release list refreshed."
+					}
 				}
 			case "local":
 				var added releaseOption
@@ -123,12 +126,6 @@ func main() {
 				if err == nil {
 					message = "Local build selected. This ZIP was imported from your PC."
 					addedID = added.ID
-				}
-			case "developer":
-				developer.Store(in.On)
-				message = "Developer mode is off. Only the newest release can be installed."
-				if in.On {
-					message = "Developer mode is on until the installer closes. Older releases and local builds can be installed."
 				}
 			case "chart":
 				err = downloads.refreshChart(ctx)
@@ -138,7 +135,6 @@ func main() {
 					chartError = err.Error()
 				}
 			case "download", "newest":
-				// The page offers "download" in developer mode only (newest.go).
 				var newest releaseOption
 				if action == "newest" {
 					newest, err = downloads.newestRelease(ctx)
@@ -150,6 +146,9 @@ func main() {
 				if err == nil {
 					if action == "newest" {
 						newestID = newest.ID
+						message = newest.Tag + " is the newest release. It is selected and saved for offline use."
+					} else {
+						message = "Release verified and saved for offline use."
 					}
 					if chartErr := downloads.refreshChart(ctx); chartErr != nil {
 						chartError = chartErr.Error()

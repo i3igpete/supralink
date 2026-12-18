@@ -302,142 +302,163 @@ def test_offline_start_explains_how_to_get_the_newest_release():
         browser.close()
 
 
-def test_outdated_bundled_dashboard_is_not_offered():
+def test_release_actions_and_selection():
     html = (Path(__file__).resolve().parents[2] / "installer/index.html").read_text(encoding="utf-8")
     url = "http://127.0.0.1:63147/app/"
-    library = {"Chart": "Bundled chart", "ChartDigest": "chart-a", "Saved": [], "Releases": [],
-               "Newest": "v0.1.0-beta.8", "BundledOutdated": True,
-               "Message": "v0.1.0-beta.8 is the newest release. Choose Get newest release to install it."}
-    beta8 = {"ID": "8", "Tag": "v0.1.0-beta.8", "Beta": True}
+    latest = {"ID": "8", "Tag": "v0.1.0-beta.8"}
+    older = {"ID": "7", "Tag": "v0.1.0-beta.7"}
+    local = {"ID": "local-abc", "Local": True, "Tag": "Local custom (abc)"}
+    library = {"Chart": "Bundled chart", "ChartDigest": "a", "Saved": [latest], "Releases": [latest]}
     with sync_playwright() as playwright:
         browser = playwright.chromium.launch(executable_path=os.getenv("SUPRALINK_TEST_CHROMIUM"))
         page = browser.new_page()
         page.route(url, lambda route: route.fulfill(body=html, content_type="text/html"))
         page.route("**/app/offline", lambda route: route.fulfill(json=library))
-        lookups = []
-        page.route("**/app/newest", lambda route: lookups.append(route))
-        page.goto(url)
-        release = page.locator("#release")
-        # The bundled dashboard is older than the newest release and nothing is
-        # saved, so without internet nothing can be installed.
-        expect(page.locator("#newest")).to_be_disabled()
-        warning = "Download the offline files again for v0.1.0-beta.8."
-        lookups.pop().fulfill(json={**library, **NO_GITHUB, "Message": NO_GITHUB["Message"] + "\n" + warning})
-        expect(page.locator("#downloadStatus")).to_have_text(NO_INTERNET + " " + warning)
-        expect(release.locator("option")).to_have_count(0)
-        expect(page.locator("#check")).to_be_disabled()
-        expect(page.locator("#download")).to_be_hidden()
-        expect(page.locator("#refresh")).to_be_hidden()
-        expect(page.locator("#developerHint")).to_be_hidden()
-        page.locator("#newest").click()
-        saved = "v0.1.0-beta.8 is the newest release. It is selected and saved for offline use."
-        lookups.pop().fulfill(json={**library, "Releases": [beta8], "Saved": [beta8], "NewestID": "8", "Message": saved})
-        expect(release).to_have_value("8")
-        expect(release.locator("option")).to_have_count(1)
-        expect(page.locator("#ready")).to_be_visible()
-        expect(page.locator("#check")).to_be_enabled()
-        browser.close()
-
-
-def test_developer_mode_shortcut():
-    html = (Path(__file__).resolve().parents[2] / "installer/index.html").read_text(encoding="utf-8")
-    url = "http://127.0.0.1:63147/app/"
-    beta7 = {"ID": "7", "Tag": "v0.1.0-beta.7", "Beta": True}
-    beta8 = {"ID": "8", "Tag": "v0.1.0-beta.8", "Beta": True}
-    library = {"Chart": "Bundled chart", "ChartDigest": "chart-a", "Saved": [], "Releases": [beta8], "Newest": "v0.1.0-beta.8"}
-    switches = []
-
-    def developer(route):
-        on = route.request.post_data_json["On"]
-        switches.append(on)
-        route.fulfill(json={**library, "Releases": [beta8, beta7] if on else [beta8], "Developer": on})
-
-    with sync_playwright() as playwright:
-        browser = playwright.chromium.launch(executable_path=os.getenv("SUPRALINK_TEST_CHROMIUM"))
-        page = browser.new_page()
-        page.route(url, lambda route: route.fulfill(body=html, content_type="text/html"))
-        page.route("**/app/offline", lambda route: route.fulfill(json=library))
-        page.route("**/app/releases", lambda route: route.fulfill(json=library))
-        page.route("**/app/developer", developer)
-        page.route("**/app/download", lambda route: route.fulfill(json={**library, "Releases": [beta8, beta7], "Developer": True, "Saved": [beta7], "Message": "Release saved for offline use."}))
-        page.route("**/app/newest", lambda route: route.fulfill(json=library))
-        page.goto(url)
-        release = page.locator("#release")
-        expect(page.locator("#refresh")).to_be_hidden()
-        expect(page.locator("#addLocal")).to_be_hidden()
-        expect(page.locator("#developerHint")).to_be_hidden()
-        expect(release.locator("option")).to_have_count(2)
-
-        # Ctrl+Shift+D asks first. Cancel leaves developer mode off.
-        page.keyboard.press("Control+Shift+D")
-        expect(page.locator("#promptTitle")).to_have_text("Developer mode")
-        page.locator("#cancel").click()
-        expect(page.locator("#operation")).to_be_hidden()
-        assert switches == []
-
-        page.keyboard.press("Control+Shift+D")
-        page.locator("#next").click()
-        expect(page.locator("#developerHint")).to_be_visible()
-        expect(page.locator("#newestHint")).to_be_hidden()
-        expect(page.locator("#refresh")).to_be_visible()
-        expect(page.locator("#addLocal")).to_be_visible()
-        assert switches == [True]
-        release.select_option("")
-        expect(page.locator("#download")).to_be_disabled()
-        release.select_option("7")
-        expect(page.locator("#download")).to_be_enabled()
-        expect(page.locator("#check")).to_be_disabled()
-        page.locator("#download").click()
-        expect(page.locator("#ready")).to_be_visible()
-        expect(page.locator("#check")).to_be_enabled()
-        expect(page.locator("#downloadStatus")).to_have_text("")
-
-        # Pressed again, the shortcut turns developer mode off without asking.
-        page.keyboard.press("Control+Shift+D")
-        expect(page.locator("#developerHint")).to_be_hidden()
-        expect(page.locator("#download")).to_be_hidden()
-        expect(page.locator("#addLocal")).to_be_hidden()
-        expect(release).not_to_have_value("7")
-        assert switches == [True, False]
-        browser.close()
-
-
-def test_removing_last_option_clears_vehicle_approval():
-    html = (Path(__file__).resolve().parents[2] / "installer/index.html").read_text(encoding="utf-8")
-    url = "http://127.0.0.1:63147/app/"
-    library = {"Chart": "Bundled chart", "ChartDigest": "a", "BundledOutdated": True}
-    with sync_playwright() as playwright:
-        browser = playwright.chromium.launch(executable_path=os.getenv("SUPRALINK_TEST_CHROMIUM"))
-        page = browser.new_page()
-        page.add_init_script("Object.defineProperty(navigator, 'onLine', {get: () => false})")
-        page.route(url, lambda route: route.fulfill(body=html, content_type="text/html"))
-        page.route("**/app/offline", lambda route: route.fulfill(json=library))
-        switches = []
-        page.route("**/app/developer", lambda route: switches.append(route))
+        page.route("**/app/newest", lambda route: route.fulfill(json={**library, "NewestID": "8"}))
         page.route("**/app/install", lambda route: route.fulfill(json={"State": "checked", "Message": "Passed"}))
+        page.route("**/app/releases", lambda route: route.fulfill(json=library))
+        downloads, imports = [], []
+        page.route("**/app/download", lambda route: downloads.append(route))
+        page.route("**/app/local", lambda route: imports.append(route))
+        page.goto(url)
+        release = page.locator("#release")
+        expect(release).to_have_value("8")
+        for name in ("newest", "addLocal", "download", "refresh"):
+            expect(page.locator("#" + name)).to_be_visible()
+        page.keyboard.press("Control+Shift+D")
+        expect(page.locator("#operation")).to_be_hidden()
+        library["Releases"].append(older)
+        page.locator("#refresh").click()
+        expect(release.locator("option")).to_have_count(3)
+        release.select_option("7")
+        expect(page.locator("#download")).to_have_text("Download for offline use")
+        expect(page.locator("#check")).to_be_disabled()
+        with page.expect_request("**/app/download"):
+            page.locator("#download").click()
+        request = downloads.pop()
+        assert request.request.post_data_json["ID"] == "7"
+        library["Saved"].append(older)
+        request.fulfill(json=library)
+        expect(page.locator("#download")).to_have_text("Download again")
+        page.locator("#check").click()
+        expect(page.locator("#install")).to_be_enabled()
+
+        def import_zip():
+            with page.expect_file_chooser() as chooser:
+                page.locator("#addLocal").click()
+            with page.expect_request("**/app/local"):
+                chooser.value.set_files({"name": "custom.zip", "mimeType": "application/zip", "buffer": b"zip"})
+            expect(page.locator("#downloadStatus")).to_contain_text("Checking the local build")
+            return imports.pop()
+
+        request = import_zip()
+        assert request.request.post_data_json == {"ID": "7", "Name": "custom.zip", "Data": "emlw"}
+        request.fulfill(json={**library, "Message": "Invalid ZIP"})
+        expect(page.locator("#downloadStatus")).to_have_text("Invalid ZIP")
+        expect(release).to_have_value("7")
+        request = import_zip()
+        library["Saved"].append(local)
+        request.fulfill(json={**library, "AddedID": local["ID"]})
+        expect(release).to_have_value(local["ID"])
+        expect(page.locator("#download")).to_be_disabled()
+        expect(page.locator("#install")).to_be_disabled()
+        page.locator("#check").click()
+        page.locator("#install").click()
+        expect(page.locator("#promptDetail")).to_contain_text(local["Tag"])
+        page.locator("#cancel").click()
+        page.locator("#newest").click()
+        expect(release).to_have_value("8")
+        expect(page.locator("#install")).to_be_disabled()
+        browser.close()
+
+
+def test_bundled_test_build_survives_startup():
+    html = (Path(__file__).resolve().parents[2] / "installer/index.html").read_text(encoding="utf-8")
+    url = "http://127.0.0.1:63147/app/"
+    published = {"ID": "8", "Tag": "v0.1.0-beta.8"}
+    library = {"Chart": "Bundled chart", "BundledRelease": "local-abc123", "Saved": [published], "PreferredID": "8"}
+    with sync_playwright() as playwright:
+        browser = playwright.chromium.launch(executable_path=os.getenv("SUPRALINK_TEST_CHROMIUM"))
+        page = browser.new_page()
+        page.route(url, lambda route: route.fulfill(body=html, content_type="text/html"))
+        page.route("**/app/offline", lambda route: route.fulfill(json=library))
+        page.route("**/app/releases", lambda route: route.fulfill(json={**library, "Releases": [published]}))
+        page.route("**/app/newest", lambda route: route.fulfill(json={**library, "NewestID": "8"}))
         page.goto(url)
         expect(page.locator("#newest")).to_be_enabled()
-        check, install = page.locator("#check"), page.locator("#install")
+        expect(page.locator("#release option:checked")).to_contain_text("local-abc123")
+        page.locator("#newest").click()
+        expect(page.locator("#release")).to_have_value("8")
+        browser.close()
 
-        def reveal_bundle():
-            page.keyboard.press("Control+Shift+D")
-            page.locator("#next").click()
-            expect(page.locator("#newest")).to_be_disabled()
-            switches.pop().fulfill(json={**library, "Developer": True, "BundledOutdated": False})
-            expect(check).to_be_enabled()
 
-        reveal_bundle()
-        check.click()
-        expect(install).to_be_enabled()
-        page.keyboard.press("Control+Shift+D")
-        expect(page.locator("#newest")).to_be_disabled()
-        expect(install).to_be_disabled()
-        switches.pop().fulfill(json=library)
-        expect(page.locator("#release option")).to_have_count(0)
-        expect(check).to_be_disabled()
-        expect(install).to_be_disabled()
-        reveal_bundle()
-        expect(install).to_be_disabled()
+def test_failed_library_load_does_not_replace_a_test_build():
+    html = (Path(__file__).resolve().parents[2] / "installer/index.html").read_text(encoding="utf-8")
+    url = "http://127.0.0.1:63147/app/"
+    library = {"Chart": "Bundled chart", "BundledRelease": "local-123"}
+    with sync_playwright() as playwright:
+        browser = playwright.chromium.launch(executable_path=os.getenv("SUPRALINK_TEST_CHROMIUM"))
+        page = browser.new_page()
+        page.route(url, lambda route: route.fulfill(body=html, content_type="text/html"))
+        page.route("**/app/offline", lambda route: route.fulfill(json={"Message": "Library busy"}))
+        automatic = []
+        page.route("**/app/newest", lambda route: automatic.append(route))
+        page.route("**/app/releases", lambda route: route.fulfill(json=library))
+        page.goto(url)
+        expect(page.locator("#downloadStatus")).to_have_text("Library busy", timeout=1500)
+        expect(page.locator("#check")).to_be_disabled()
+        assert not automatic
+        page.locator("#refresh").click()
+        expect(page.locator("#check")).to_be_enabled()
+        expect(page.locator("#release option:checked")).to_contain_text("local-123")
+        browser.close()
+
+
+def test_pending_file_read_blocks_vehicle_and_library_actions():
+    html = (Path(__file__).resolve().parents[2] / "installer/index.html").read_text(encoding="utf-8")
+    url = "http://127.0.0.1:63147/app/"
+    with sync_playwright() as playwright:
+        browser = playwright.chromium.launch(executable_path=os.getenv("SUPRALINK_TEST_CHROMIUM"))
+        page = browser.new_page()
+        page.route(url, lambda route: route.fulfill(body=html, content_type="text/html"))
+        page.route("**/app/offline", lambda route: route.fulfill(json={"Chart": "Bundled chart"}))
+        page.route("**/app/newest", lambda route: route.fulfill(json={"Chart": "Bundled chart"}))
+        page.route("**/app/install", lambda route: route.fulfill(json={"State": "checked"}))
+        page.goto(url)
+        page.locator("#check").click()
+        expect(page.locator("#install")).to_be_enabled()
+        page.evaluate("() => { File.prototype.arrayBuffer = () => new Promise((_, fail) => { window.failRead = fail }) }")
+        page.locator("#localFile").set_input_files({"name": "slow.zip", "mimeType": "application/zip", "buffer": b"zip"})
+        page.wait_for_function("typeof window.failRead === 'function'")
+        for name in ("newest", "addLocal", "refresh", "update", "release", "check", "install"):
+            expect(page.locator("#" + name)).to_be_disabled(timeout=1000)
+        page.evaluate("window.failRead()")
+        expect(page.locator("#downloadStatus")).to_contain_text("Could not read slow.zip")
+        expect(page.locator("#refresh")).to_be_enabled()
+        expect(page.locator("#install")).to_be_enabled()
+        browser.close()
+
+
+def test_failed_check_is_cleared_for_new_dashboard():
+    html = (Path(__file__).resolve().parents[2] / "installer/index.html").read_text(encoding="utf-8")
+    url = "http://127.0.0.1:63147/app/"
+    library = {"Chart": "Bundled chart"}
+    with sync_playwright() as playwright:
+        browser = playwright.chromium.launch(executable_path=os.getenv("SUPRALINK_TEST_CHROMIUM"))
+        page = browser.new_page()
+        page.route(url, lambda route: route.fulfill(body=html, content_type="text/html"))
+        page.route("**/app/offline", lambda route: route.fulfill(json=library))
+        page.route("**/app/newest", lambda route: route.fulfill(json=library))
+        page.route("**/app/install", lambda route: route.fulfill(json={
+            "Firmware": "unknown", "Message": "Incompatible", "CompatibilityReport": "Previous dashboard"}))
+        page.goto(url)
+        page.locator("#check").click()
+        expect(page.locator("#report")).to_be_visible()
+        library.update(Saved=[{"ID": "8", "Tag": "v0.1.0-beta.8"}], NewestID="8")
+        page.locator("#newest").click()
+        expect(page.locator("#release")).to_have_value("8")
+        expect(page.locator("#report")).to_be_hidden(timeout=1000)
+        expect(page.locator("#firmware")).to_have_text("Awaiting check")
         browser.close()
 
 
@@ -461,7 +482,6 @@ def test_fixed_installer_layout():
             pending = []
             page.route("**/app/newest", lambda route: pending.append(route))
             page.route("**/app/install", lambda route: route.fulfill(json=report))
-            page.route("**/app/developer", lambda route: route.fulfill(json={**ready, "Developer": True}))
             page.route("**/app/chart", lambda route: route.fulfill(json={**ready, "ChartError": "Network error. " * 150}))
             page.goto(url)
             expect(page.locator("#downloadStatus")).to_contain_text("Finding")
@@ -480,6 +500,7 @@ def test_fixed_installer_layout():
                     .every(el => el.scrollHeight <= el.clientHeight && el.scrollWidth <= el.clientWidth)""")
 
             pending.pop().fulfill(json=ready)
+            expect(page.locator("#vehicleStatus")).to_have_text("Waiting for a compatibility check.", timeout=1500)
             page.locator("#check").click()
             expect(page.locator("#install")).to_be_enabled()
             stable()
@@ -497,23 +518,23 @@ def test_fixed_installer_layout():
             page.locator("#nextPage").click()
             expect(page.locator("#pageNumber")).to_contain_text("2 /")
             page.keyboard.press("Escape")
-            page.keyboard.press("Control+Shift+D")
-            page.locator("#next").click()
             expect(page.locator("#addLocal")).to_be_in_viewport(ratio=1)
             stable()
             if width == 736:
                 # At high scaling the steps share one pane. Neither step can
                 # cover its status area or put the actions below the window.
-                page.set_viewport_size({"width": 550, "height": 390})
+                page.set_viewport_size({"width": 700, "height": 510})
                 page.locator("#readNotice").click()
                 expect(page.locator("#noticePage")).to_contain_text("supralinkgithub@gmail.com")
                 page.keyboard.press("Escape")
-                for step, section in [("firstStep", ".picker"), ("secondStep", ".readings")]:
-                    page.locator("#" + step).click()
-                    assert page.locator(section).evaluate("""el =>
-                        el.lastElementChild.getBoundingClientRect().bottom <=
-                        el.nextElementSibling.getBoundingClientRect().top""")
-                    expect(page.locator("#update" if step == "firstStep" else "#install")).to_be_in_viewport(ratio=1)
+                for w, h in [(700, 510), (550, 390)]:
+                    page.set_viewport_size({"width": w, "height": h})
+                    for step, section in [("firstStep", ".picker"), ("secondStep", ".readings")]:
+                        page.locator("#" + step).click()
+                        assert page.locator(section).evaluate("""el =>
+                            el.lastElementChild.getBoundingClientRect().bottom <=
+                            el.nextElementSibling.getBoundingClientRect().top""")
+                        expect(page.locator("#update" if step == "firstStep" else "#install")).to_be_in_viewport(ratio=1)
             page.close()
         browser.close()
 
@@ -524,7 +545,7 @@ def test_local_build_precedes_online_and_offline_releases():
     label = "Local SupraLink-0.0.0-test.1234567-T24081I-Dashboard (abcdef012345)"
     local = {"ID": "local-a", "Tag": label, "Local": True}
     online = {"ID": "2", "Tag": "v2"}
-    library = {"Developer": True, "Chart": "Bundled", "Saved": [local, online, {"ID": "1", "Tag": "v1"}], "PreferredID": "local-a"}
+    library = {"Chart": "Bundled", "Saved": [local, online, {"ID": "1", "Tag": "v1"}], "PreferredID": "local-a"}
     with sync_playwright() as playwright:
         browser = playwright.chromium.launch(executable_path=os.getenv("SUPRALINK_TEST_CHROMIUM"))
         page = browser.new_page()
@@ -554,7 +575,7 @@ def test_release_actions_stay_in_place_after_download():
     url = "http://127.0.0.1:63147/app/"
     release = {"ID": "8", "Tag": "v0.1.0-beta.8", "Beta": True}
     archive = r"C:\Users\Driver\Downloads\SupraLink-v0.1.0-beta.8-T24081I-Dashboard.zip"
-    library = {"Developer": True, "Chart": "Bundled chart", "Releases": [release], "Saved": []}
+    library = {"Chart": "Bundled chart", "Releases": [release], "Saved": []}
     with sync_playwright() as playwright:
         browser = playwright.chromium.launch(executable_path=os.getenv("SUPRALINK_TEST_CHROMIUM"))
         page = browser.new_page(viewport={"width": 1120, "height": 820})
@@ -564,8 +585,9 @@ def test_release_actions_stay_in_place_after_download():
         page.route("**/app/newest", lambda route: route.fulfill(json={
             **library, "NewestID": "8", "Saved": [{**release, "ArchivePath": archive}],
             "ChartResult": "Chart updated"}))
+        page.add_init_script("Object.defineProperty(navigator, 'onLine', {get: () => false})")
         page.goto(url)
-        buttons = [page.locator("#" + name) for name in ("newest", "download", "refresh", "addLocal")]
+        buttons = [page.locator("#" + name) for name in ("newest", "addLocal", "download", "refresh")]
         expect(buttons[0]).to_be_enabled()
         before = [b.bounding_box() for b in buttons]
         buttons[0].click()
@@ -587,8 +609,10 @@ if __name__ == "__main__":
     test_cached_payload_without_archive()
     test_newest_release_button()
     test_offline_start_explains_how_to_get_the_newest_release()
-    test_outdated_bundled_dashboard_is_not_offered()
-    test_developer_mode_shortcut()
-    test_removing_last_option_clears_vehicle_approval()
+    test_release_actions_and_selection()
+    test_bundled_test_build_survives_startup()
+    test_failed_library_load_does_not_replace_a_test_build()
+    test_pending_file_read_blocks_vehicle_and_library_actions()
+    test_failed_check_is_cleared_for_new_dashboard()
     test_fixed_installer_layout()
     test_local_build_precedes_online_and_offline_releases()

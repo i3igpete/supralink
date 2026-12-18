@@ -232,7 +232,7 @@ SupraLink was laid out for the Supra and reads the Supra's engine computer. The 
 
 [Polling rates by dashboard page](docs/DASHBOARD_POLLING.md) lists the fixed targets, measured MOST reply gaps and freshness rules.
 
-**Older releases and local builds in the installer.** The installer installs only the newest release. To test an older release or your own build, press Ctrl+Shift+D in the installer and confirm. Until the installer closes, developer mode lists every release and installs older ones too. **Add local build…** then takes the dashboard ZIP that tools/package-dashboard.py wrote. The installer checks that its files form one SupraLink build and labels it as a local build.
+**Testing dashboard builds.** In the installer built from this branch, choose **Refresh releases**, select a published version and choose **Download for offline use**. To test a trusted dashboard ZIP from `tools/package-dashboard.py`, choose **Add local build…**. Check the selected build before installing. See the [Windows installation guide](docs/INSTALL.md#1-prepare-at-home) for startup and offline behavior.
 
 **Build the vehicle binaries.** The local native build uses Ubuntu with Clang/LLD, Python with Pillow, a host C++ compiler and zlib development files. It runs the full-screen renderer and footer focus tests against the freshly generated atlas.
 

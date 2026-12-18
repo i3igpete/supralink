@@ -37,9 +37,6 @@ func (s *offlineStore) localRoot() string { return filepath.Join(s.root, "local"
 // importLocal checks a dashboard ZIP and saves its five files like a downloaded
 // release. Adding the same ZIP again selects the copy already saved.
 func (s *offlineStore) importLocal(name string, archive []byte) (releaseOption, error) {
-	if !developerMode() {
-		return releaseOption{}, errors.New("Local builds can be added in developer mode only.")
-	}
 	if len(archive) == 0 {
 		return releaseOption{}, errors.New("Choose a dashboard ZIP file.")
 	}

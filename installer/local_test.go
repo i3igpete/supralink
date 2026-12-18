@@ -79,7 +79,6 @@ func zipFixture(t *testing.T, folder string, files map[string][]byte) []byte {
 
 func TestLocalBuildInstallsLikeARelease(t *testing.T) {
 	store := offlineStore{root: t.TempDir()}
-	developerModeOn(t)
 	files := localFixture(t, "first")
 	archive := zipFixture(t, "SupraLink/payload/SupraLink/", files)
 	added, err := store.importLocal(`C:\Builds\SupraLink-Dashboard.zip`, archive)
@@ -160,7 +159,6 @@ func TestLocalBuildFindsTheFilesInCommonLayouts(t *testing.T) {
 }
 
 func TestLocalBuildRejectsWhatWouldNotRunInTheCar(t *testing.T) {
-	developerModeOn(t)
 	change := func(name string, data []byte) map[string][]byte {
 		files := localFixture(t, "bad")
 		files[name] = data
@@ -228,7 +226,6 @@ func TestLocalBuildRequiresOneXMLRoot(t *testing.T) {
 }
 
 func TestLocalBuildRequiresMatchingNativePair(t *testing.T) {
-	developerModeOn(t)
 	for _, name := range []string{"libSupraLink.so", "supralink-collector-qnx", "SupraLink.manifest"} {
 		files := localFixture(t, "same ABI")
 		if name == "SupraLink.manifest" {
@@ -265,7 +262,6 @@ func TestLocalCacheRechecksEarlierImports(t *testing.T) {
 
 func TestLocalBuildsKeepTheMostRecent(t *testing.T) {
 	store := offlineStore{root: t.TempDir()}
-	developerModeOn(t)
 	start := time.Now().Add(-time.Hour)
 	var ids []string
 	for i := 0; i <= localBuildsKept; i++ {
@@ -297,7 +293,6 @@ func TestLocalBuildsKeepTheMostRecent(t *testing.T) {
 // The release build in the repository must pass the same checks, so a ZIP made
 // with tools/package-dashboard.py from a vehicle build is accepted.
 func TestBundledPayloadPassesLocalChecks(t *testing.T) {
-	developerModeOn(t)
 	files := map[string][]byte{}
 	for _, name := range append(slices.Clone(dashboardFiles), widgetDB) {
 		data, err := fs.ReadFile(bundled, dashboardPayload+name)
@@ -338,7 +333,6 @@ func TestLocalLabel(t *testing.T) {
 // Current builds name a widget database for swipe gestures in their manifest.
 func TestLocalBuildKeepsTheWidgetDatabase(t *testing.T) {
 	store := offlineStore{root: t.TempDir()}
-	developerModeOn(t)
 	files := localFixture(t, "widgets")
 	files["SupraLink.manifest"] = []byte("<plugin><name>SupraLink</name><config><dependencies><pluginAppConnector><id>130</id>" +
 		"</pluginAppConnector></dependencies><parameters><WidgetDBFile>{pluginDir}/" + widgetDB +

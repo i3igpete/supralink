@@ -56,13 +56,8 @@ select{cursor:pointer}
 #release{height:3rem;font-weight:600}
 .minor,small,.hint,label,.status,ol,table,.hash-result,.chart-result{font-size:max(12px,.9rem)}
 .minor,small,.hint,label,ol,.chart-result{color:var(--muted)}
-.picker,.readings{min-height:0;display:flex;flex-direction:column;gap:.65rem;padding-top:.2rem}
+.picker,.readings{min-height:0;overflow:auto;display:flex;flex-direction:column;gap:.65rem;padding-top:.2rem}
 .release-actions,.vehicle-actions{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:.6rem}
-#newest{grid-column:1;grid-row:1}
-#download{grid-column:2;grid-row:1}
-#refresh{grid-column:1;grid-row:2}
-#addLocal{grid-column:2;grid-row:2}
-#developerHint{color:#ffd28d}
 .hint{max-width:49ch}
 table{border-spacing:0;width:100%;text-align:left;table-layout:fixed}
 th,td{padding:.37rem .6rem;border-bottom:1px solid var(--line);overflow-wrap:anywhere}
@@ -147,10 +142,11 @@ li::marker{color:var(--accent);font-weight:600}
   button{padding:0 .45rem}
   .prep{grid-template-rows:2.4rem minmax(0,1fr) 8.3rem 5.5rem;gap:.45rem}
   .picker,.readings{gap:.5rem}
+  .picker .hint{max-width:none}
   .feedback{padding:.45rem .7rem}
   .panel-foot{padding-top:.7rem}
 }
-@media(max-width:699px){
+@media(max-width:735px){
   :root{font-size:clamp(12px,min(3.1vw,2.1vh),15px)}
   .steps{display:block}
   .prep{height:100%}
@@ -166,7 +162,7 @@ li::marker{color:var(--accent);font-weight:600}
   .hint{font-size:12px}
   th,td{padding-block:.3rem}
 }
-@media(max-height:455px),(max-width:699px) and (max-height:490px){
+@media(max-height:455px),(max-width:735px) and (max-height:490px){
   :root{--pad:8px;font-size:12px}
   .inner{gap:5px}
   .prep{grid-template-rows:2rem minmax(0,1fr) 6.6rem 4.5rem;gap:4px;padding:7px}
@@ -181,17 +177,16 @@ li::marker{color:var(--accent);font-weight:600}
   #details{height:95dvh;padding:1rem;gap:.6rem}
   #pages>section>*+*{margin-top:.65rem}
 }
-@media(max-width:699px) and (max-height:490px){
+@media(max-width:735px) and (max-height:490px){
   .inner{display:grid;grid-template-columns:auto 1fr;grid-template-rows:auto minmax(0,1fr)}
   .steps{grid-column:1/-1}
   header{gap:5px}
   header a{display:none}
   h1{font-size:1.25rem}
 }
-@media(max-height:570px),(max-width:699px){
+@media(max-height:570px),(max-width:735px){
   .picker,.readings{line-height:1.25}
   .readings li{padding-left:0}
-  .picker .hint{max-width:none}
   .readings th,.readings td{padding-block:.2rem}
 }
 @media(max-width:480px){
@@ -223,13 +218,12 @@ li::marker{color:var(--accent);font-weight:600}
     <select id="release" aria-label="Dashboard release"><option value="">Bundled dashboard</option></select>
     <div class="release-actions">
       <button id="newest" class="primary">Get newest release</button>
-      <button id="download" hidden>Download for offline use</button>
-      <button id="refresh" hidden>Refresh releases</button>
-      <button id="addLocal" hidden>Add local build…</button>
+      <button id="addLocal">Add local build…</button>
+      <button id="download">Download for offline use</button>
+      <button id="refresh">Refresh releases</button>
     </div>
     <input id="localFile" type="file" accept=".zip,application/zip" hidden>
-    <p class="hint" id="newestHint">The newest release saves to Downloads automatically when you’re online. You can install it offline at the car.</p>
-    <p class="hint" id="developerHint" hidden>Developer mode · Ctrl+Shift+D to exit<br><span id="localHint" hidden>Use a dashboard ZIP for local builds.</span></p>
+    <p class="hint"><span id="newestHint">The newest release saves to <strong>Downloads</strong> automatically.</span> Choose <strong>Add local build…</strong> to import a dashboard ZIP from this PC.</p>
     <p class="hint ssh">Download <a href="https://ssh.bavarian-aa.uk/" target="_blank" rel="noopener noreferrer">Bavarian SSH Client for Windows</a> before going to the car. Have your head-unit password or SSH key ready.</p>
   </div>
   <div class="feedback">
@@ -379,7 +373,7 @@ const $ = id => document.getElementById(id);
 const release = $('release'), dialog = $('operation');
 let saved = new Map(), online = [], busy = false, checked = null;
 let promptAction = null, preparing = '', chartDigest = '', checkVersion = 0;
-let libraryLoaded = false, developer = false;
+let libraryLoaded = false, localBundle = false;
 const details = $('details'), pages = $('pages');
 let pageIndex = 0, installError = null;
 
@@ -501,14 +495,15 @@ function controls() {
   $('releaseState').hidden = !!file;
   $('vehicleState').hidden = !$('hashResult').hidden;
   $('settings').disabled = busy;
-  $('download').disabled = !!preparing || !online.some(r=>r.ID===selected);
+  $('download').disabled = busy || !!preparing || !online.some(r=>r.ID===selected);
   $('download').textContent = file && !file.Local ? 'Download again' : 'Download for offline use';
-  const changingReleases = preparing==='newest' || preparing==='releases' || preparing==='developer';
+  const changingReleases = !!preparing && preparing!=='chart';
   const unavailable = !libraryLoaded || busy || changingReleases || release.selectedIndex<0 || (!!selected && !file);
   $('check').disabled = unavailable;
   $('install').disabled = unavailable || !checked;
-  for(const id of ['newest','refresh','update','addLocal']) $(id).disabled = !!preparing;
-  release.disabled = busy || !libraryLoaded;
+  for(const id of ['newest','refresh','addLocal']) $(id).disabled = busy || !!preparing;
+  $('update').disabled = !!preparing;
+  release.disabled = busy || !libraryLoaded || changingReleases;
   $('connection').inert = busy;
 }
 const changedInputs = 'Dashboard or compatibility chart changed. Check compatibility again.';
@@ -516,7 +511,10 @@ function clearCheck(reason='') {
   ++checkVersion;
   // A background refresh invalidates pending approvals. Keep completed
   // operation results, especially the install receipt and its backup path.
-  if(reason && !checked && !promptAction)return;
+  if(reason && !checked && !promptAction){
+    if(!$('restart').hidden || installError)return;
+    reason='Waiting for a compatibility check.';
+  }
   if(details.open && !$('compatibility').hidden)details.close();
   if(promptAction) { dismiss(); busy=false; }
   checked = null;
@@ -538,7 +536,7 @@ function chartFeedback(text, error) {
   updateSummaries();
 }
 // auto: the lookup at startup. It explains a missing connection.
-async function prepare(action, extra={}, auto=false) {
+async function prepare(action, {file,auto=false}={}) {
   if(preparing)return;
   const before=release.value;
   preparing=action;
@@ -549,7 +547,12 @@ async function prepare(action, extra={}, auto=false) {
     $('chartIcon').textContent='';
   }
   try {
-    const response=await post(action,{ID:before,...extra});
+    const input={ID:before};
+    if(file){
+      input.Name=file.name;
+      input.Data=await encodeLocal(file);
+    }
+    const response=await post(action,input);
     const data=await response.json();
     if(!data.Chart) throw new Error(data.Message||'Could not read the download library.');
     const selected=release.value;
@@ -558,62 +561,50 @@ async function prepare(action, extra={}, auto=false) {
     online=data.Releases||[];
     const offline=[...saved.values()].filter(r=>!online.some(o=>o.ID===r.ID));
     const versions=[...offline.filter(r=>r.Local),...online,...offline.filter(r=>!r.Local)];
-    // The server lists only the newest release and, unless it is outdated, the bundled dashboard.
-    // In developer mode the list shows older releases and local builds too, a selected
-    // release can be downloaded and local builds can be added.
-    developer=!!data.Developer;
-    for(const id of ['download','refresh','addLocal','developerHint','localHint'])$(id).hidden=!data.Developer;
-    $('newestHint').hidden=!!data.Developer;
-    release.replaceChildren(...(data.BundledOutdated?[]:[new Option('Bundled dashboard','')]),...versions.map(r=>new Option(r.Tag+(r.Beta&&!/beta/i.test(r.Tag)?' · Beta':'')+(saved.has(r.ID)&&!r.Local?' · Saved':''),r.ID)));
-    const newestID=action==='newest' ? data.NewestID : '';
-    release.value=action==='offline' ? (data.PreferredID || '') : newestID || (action==='local' && data.AddedID) || selected;
-    if(release.selectedIndex<0) release.value=data.PreferredID||'';
-    if(release.selectedIndex<0) release.selectedIndex=0;
-    // The bundled dashboard and an empty list both have an empty value.
-    if(libraryLoaded && (release.selectedIndex<0 || release.value!==selected || saved.get(selected)?.Digest!==previousDigest ||
+    const bundle=data.BundledRelease||'';
+    localBundle=bundle.startsWith('local-');
+    const bundleLabel=localBundle ? bundle.slice(0,18) : bundle;
+    const bundled=new Option('Bundled dashboard'+(bundleLabel?' · '+bundleLabel:''),'');
+    release.replaceChildren(bundled,...versions.map(r=>new Option(r.Tag+(r.Beta&&!/beta/i.test(r.Tag)?' · Beta':'')+(saved.has(r.ID)&&!r.Local?' · Saved':''),r.ID)));
+    // Opening a test installer must not select a cached published dashboard.
+    const preferred=localBundle ? '' : data.PreferredID||'';
+    release.value=(action==='newest' && data.NewestID) || (action==='local' && data.AddedID) ||
+      (libraryLoaded ? selected : preferred);
+    if(release.selectedIndex<0) release.value='';
+    if(libraryLoaded && (release.value!==selected || saved.get(selected)?.Digest!==previousDigest ||
        data.ChartDigest!==chartDigest)) clearCheck(changedInputs);
     chartDigest=data.ChartDigest;
     $('chart').textContent=data.Chart;
     if(data.ChartError || data.ChartResult)chartFeedback(data.ChartError||data.ChartResult,!!data.ChartError);
-    let status=data.Message==='Release saved for offline use.'?'':data.Message||'';
+    let status=data.Message||'';
     // Only replace the connection error. Later lines explain how to repair the cache.
     if(auto && data.NoConnection) status=[noInternet(), ...status.split('\n').slice(1)].join(' ');
     displayStatus('downloadStatus',status,action==='local'&&!data.AddedID?'fail':'');
+    libraryLoaded=true;
   } catch(e) {
     if(action==='chart')chartFeedback(e.message,true);
     else displayStatus('downloadStatus',e.message,'fail');
-  } finally {preparing='';libraryLoaded=true;controls()}
+  } finally {preparing='';controls()}
 }
-// Ctrl+Shift+D turns developer mode on or off, for testing SupraLink. Until the
-// installer closes, it lists, downloads and installs older releases too, and adds
-// and installs local builds.
-document.addEventListener('keydown',e=>{
-  if(!e.ctrlKey||!e.shiftKey||e.altKey||e.code!=='KeyD'||e.repeat)return;
-  e.preventDefault();
-  if(busy||preparing||dialog.open||details.open)return;
-  if(developer){prepare('developer',{On:false});return}
-  showPrompt('Developer mode','Older releases can be listed, downloaded and installed, and local builds added, until the installer closes. Use this only to test SupraLink.',
-    'Turn on',()=>{dismiss();prepare('developer',{On:true})});
-});
 $('download').onclick=()=>prepare('download');
 $('update').onclick=()=>prepare('chart');
 $('refresh').onclick=()=>prepare('releases');
 $('newest').onclick=()=>prepare('newest');
 $('addLocal').onclick=()=>{if(!preparing)$('localFile').click()};
-$('localFile').onchange=async()=>{
+$('localFile').onchange=()=>{
   const file=$('localFile').files[0];
   $('localFile').value='';
-  if(!file)return;
-  if(file.size>64*1024*1024){displayStatus('downloadStatus','The ZIP file is larger than 64 MB.','fail');return}
-  let data;
+  if(file)prepare('local',{file});
+};
+async function encodeLocal(file){
+  if(file.size>64*1024*1024)throw new Error('The ZIP file is larger than 64 MB.');
   try {
     const bytes=new Uint8Array(await file.arrayBuffer());
     let text='';
     for(let i=0;i<bytes.length;i+=0x8000)text+=String.fromCharCode(...bytes.subarray(i,i+0x8000));
-    data=btoa(text);
-  } catch(e){displayStatus('downloadStatus','Could not read '+file.name+'.','fail');return}
-  prepare('local',{Name:file.name,Data:data});
-};
+    return btoa(text);
+  } catch {throw new Error('Could not read '+file.name+'.')}
+}
 release.onchange=()=>{displayStatus('downloadStatus','');clearCheck()};
 $('connection').oninput=()=>clearCheck();
 $('local-keys').onclick=async()=>{
@@ -785,17 +776,17 @@ $('install').onclick=()=>{
   if(!checked || busy || release.selectedIndex<0)return;
   const request={...checked,CheckOnly:false};
   busy=true;controls();
-  const local=saved.get(release.value)?.Local?' This is a local build, not a published release.':'';
+  const local=(saved.get(release.value)?.Local || (!release.value && localBundle))?' This is a local build, not a published release.':'';
   showPrompt('Confirm installation','Back up the current dashboard and install '+release.selectedOptions[0].textContent+'?'+local,'Confirm installation',()=>{
     showPrompt('Head unit password','Enter the service password, or leave it blank to use an authorized key on this laptop.','Install',()=>run({...request,ServicePassword:$('password').value}),true);
   });
 };
-// Get the newest release at every start, so a saved older release is not
-// installed after a newer one was published. Without internet, explain how to
-// get it. If the page reloads in developer mode, it only refreshes the list.
+// Keep local test builds selected until the user explicitly chooses a release.
 prepare('offline').then(()=>{
-  if(developer){if(navigator.onLine)prepare('releases')}
-  else if(navigator.onLine)prepare('newest',{},true);
+  if(!libraryLoaded)return;
+  const testing=localBundle || saved.get(release.value)?.Local;
+  if(testing)$('newestHint').textContent='Get newest release switches to the latest published dashboard.';
+  if(navigator.onLine)prepare(testing?'releases':'newest',{auto:true});
   else displayStatus('downloadStatus',[noInternet(),$('downloadStatus').textContent].filter(Boolean).join(' '));
 });
 </script></body></html>
