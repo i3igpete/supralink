@@ -50,8 +50,8 @@ def export(out, font):
     g_reference=Image.new("P",(1,1))
     g_reference.putpalette(palette+[0]*(768-len(palette)))
     opaque=bytes(i if 0<i<len(palette)//3 else black+1 for i in range(256))
-    # G Meter and Head unit stats map straight onto the complete palette.
-    for page in (4,5):
+    # The notice uses the same palette as G Meter and Head unit stats.
+    for page in (4,5,9):
         indices=Image.open(ART/f"page-{page}.png").convert("RGB").quantize(
             palette=g_reference,dither=Image.Dither.NONE).tobytes()
         code+=array(f"background{page}",zlib.compress(indices.translate(opaque),9))
@@ -65,6 +65,7 @@ def export(out, font):
     code+="enum {{ METER_BAND_OUTER={}, METER_BAND_MIDDLE={}, METER_BAND_INNER={} }};\n".format(*bands)
     code+='static const Backplate art[]={{0,0},'+','.join(
         f'{{background{i},sizeof background{i}}}' for i in range(1,6))+'};\n'
+    code+='static const Backplate noticeBackplate={background9,sizeof background9};\n'
     face=ImageFont.truetype(font,64)
     mask=bytearray(); widths=[]
     for char in SYMBOLS:

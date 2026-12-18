@@ -4,6 +4,7 @@
 #include <stdio.h>
 #include <string.h>
 #include "dashboard.h"
+#include "factory_tires.h"
 #include "readout.h"
 extern "C" int uncompress(unsigned char*,unsigned long*,const unsigned char*,unsigned long);
 static unsigned pageInflations;
@@ -111,6 +112,41 @@ static void check_rotary_frames() {
         }
     }
 }
+// Measure the circle labels in the settled frame shared by standard and
+// fullscreen. The native build consumes topic_atlas.inc, not the source PNG.
+static int meter_label_width(int x0,int x1) {
+    int first=x1, last=x0-1;
+    for(int y=topics::meter::CenterY-12;y<=topics::meter::CenterY+12;++y) {
+        const unsigned char* row=screen.raw+y*(topics::WIDTH+1)+1;
+        for(int x=x0;x<x1;++x) if(row[x]!=row[x0]) {
+            if(x<first) first=x;
+            if(x>last) last=x;
+        }
+    }
+    assert(first<=last);
+    return last-first+1;
+}
+static void check_meter_scale(const topics::Screen& display,int row,const char* low,const char* middle,const char* high) {
+    using namespace topics::meter;
+    const int bottom=row+8+BarH, width=topics::WIDTH;
+    // Five quarter marks below the track, separate from the moving markers.
+    for(int i=0;i<=4;++i) {
+        const int x=BarX+((BarW-1)*i+2)/4;
+        const int height=i==2?6:3;
+        for(int j=0;j<height;++j)
+            assert(display.next[(bottom+3+j)*width+x]==display.ink(0,11));
+        assert(display.next[(bottom+3+height)*width+x]!=display.ink(0,11));
+    }
+    // Only the endpoints and midpoint have labels. Leave both quarter ticks blank.
+    static topics::Screen expected;
+    const int y=bottom+8;
+    memcpy(expected.next+y*width,display.back+y*width,16*width);
+    expected.label(BarX,y,13,0,low,width,12);
+    expected.label(BarX+BarW/2-display.measure(middle,13)/2,y,13,0,middle,width,12);
+    expected.label(BarX+BarW-display.measure(high,13),y,13,0,high,width,12);
+    for(int j=1;j<16;++j)
+        assert(!memcmp(display.next+(y+j)*width+BarX,expected.next+(y+j)*width+BarX,BarW));
+}
 static void check_meter() {
     using namespace topics::meter;
     snapshot s={}; gm::View v={};
@@ -127,6 +163,14 @@ static void check_meter() {
     assert(screen.page==G_METER_PAGE);
     screen.draw(s,true,6000,&v);
     capture("host-g-meter.png",screen.draw(s,true,6350,&v));
+    // RIGHT is wider than LEFT. The turn is opposite the outward force.
+    const int leftWidth=meter_label_width(18,CenterX-Radius-4);
+    const int rightWidth=meter_label_width(CenterX+Radius+4,446);
+    assert(leftWidth>rightWidth);
+    check_meter_scale(screen,OilTop,"0","45","90 PSI");
+    check_meter_scale(screen,RowTop,"1.5","0","1.5");
+    check_meter_scale(screen,RowTop+RowPitch,"1.5","0","1.5");
+    check_meter_scale(screen,RowTop+2*RowPitch,"0","0.75","1.5 g");
     assert(!screen.draw(s,true,6360,&v));
     const int w=topics::WIDTH;
     const double c30=cos(30*M_PI/180), s30=sin(30*M_PI/180), c280=cos(280*M_PI/180), s280=sin(280*M_PI/180);
@@ -151,6 +195,7 @@ static void check_meter() {
     // Without live values the dot goes; the area stays.
     v.lateral.valid=v.longitudinal.valid=v.pressure.valid=v.rpm.valid=false;
     capture("host-g-meter-loss.png",screen.draw(s,true,6410,&v));
+    check_meter_scale(screen,OilTop,"0","45","90 PSI");
     assert(screen.next[live.y*w+live.x]==screen.ink(1,4));
     assert(screen.next[in.y*w+in.x]==screen.ink(1,4));
     // An empty area leaves the backplate's disc.
@@ -187,6 +232,27 @@ static void check_common_timing_ramp() {
         topics::Values simultaneous(s,comparable_cylinders(&s,now));
         assert(screen.color(simultaneous,topics::IGN_FIRE_ANGLE_CYL_6)==(pass==0?1:4));
     }
+}
+// A grouped MOST reply: six angles with one timestamp and the hold the
+// collector gives it until its next group is due.
+static void check_grouped_comparison_hold() {
+    snapshot s={};
+    ignition_sweep sweep={};
+    for(unsigned i=0;i<6;++i) put(&s,CYL1+i,i==2?1.0:10.2+.2*i);
+    int compared=0;
+    for(unsigned i=0;i<6;++i) compared=record_cylinder(&sweep,&s,CYL1+i,5000);
+    assert(compared && s.ignition.time==5000 && s.ignition.hold==0);
+    // Without a confirming reply the outlier is not comparable yet.
+    assert(s.ignition.comparable==(63u&~4u) && sweep.candidates==4u);
+    s.ignition.hold=2000;
+    assert(comparable_cylinders(&s,6900)==(63u&~4u) && !comparable_cylinders(&s,7001));
+    // The next reply repeats it while the first is still current, however far
+    // apart: a 250 ms window would have expired.
+    for(unsigned i=0;i<6;++i) compared=record_cylinder(&sweep,&s,CYL1+i,6000);
+    assert(compared && s.ignition.comparable==63u && s.ignition.hold==0);
+    assert(s.ignition.deviation[2]<-9.5 && s.ignition.deviation[2]>-9.7);
+    // A serial or HSFZ comparison keeps the 250 ms window.
+    assert(comparable_cylinders(&s,6250) && !comparable_cylinders(&s,6251));
 }
 static void check_metric_pressure() {
     static topics::Screen display;
@@ -273,6 +339,7 @@ static void check_stale_pressure() {
         display.bar=true;
         assert(display.render(s,true,3002,&view));
         capture("host-g-meter-metric-stale.png",display.encode(),display);
+        check_meter_scale(display,OilTop,"0","3","6 bar");
         view.pressure.set(29.0076); view.lastPressure=view.pressure;   // 2.00 bar
         assert(display.render(s,true,3003,&view));
         // At 2 bar the pressure fills a third of the 0-6 bar track; the last
@@ -518,6 +585,10 @@ static void check_peaks_and_markers() {
     display.select(IGNITION_PAGE,2100,topics::Immediate);
     assert(display.render(empty,false,2100));
     const unsigned before=count_band(display,0,0,w,topics::HEIGHT-10,4);
+    sweep.ignition_load=IGN_LOAD_PAIRED;
+    watch.observe(sweep);
+    assert(!watch.hasRetard(1));
+    sweep.time=sweep.ignition.time=2120;
     watch.observe(sweep);
     assert(display.render(empty,false,2200));
     assert(count_band(display,0,0,w,topics::HEIGHT-10,4)>before+20);
@@ -531,6 +602,88 @@ static void check_peaks_and_markers() {
     assert(count_band(display,0,0,w,topics::HEIGHT-10,4)==before);
     assert(!count_band(display,worst->x,worst->y+34,120,22,0));
 }
+// The same opaque notice covers all pages, including the optional sixth tab.
+static void check_free_notice() {
+    static topics::DashboardScreen display;
+    static unsigned char plate[topics::PIXELS];
+    unsigned long size=topics::PIXELS;
+    assert(uncompress(plate,&size,topics::noticeBackplate.data,topics::noticeBackplate.size)==0 && size==topics::PIXELS);
+    assert(!memchr(plate,0,topics::PIXELS)); // Overview must not show through.
+    display.markers[1]=4;
+    const unsigned marker=topics::WIDTH*(topics::HEIGHT-3)+display.footerLeft()+topics::Screen::BUTTON_PITCH+8+24;
+    snapshot data={};
+    display.notice.visible=true;
+    assert(display.render(data,false,1000) && !memcmp(display.next,plate,topics::PIXELS));
+    capture("host-free-notice.png",display.encode(),display);
+    assert(!display.render(data,false,1001));
+    display.notice.visible=false;
+    assert(display.render(data,false,1100) && display.next[marker]==display.ink(4) && !display.next[topics::WIDTH*200+600]);
+    display.tabs=hustats::MAX_TABS;
+    for(int page=1;page<display.tabs;++page) {
+        display.select(page,1200);
+        display.notice.visible=true;
+        assert(display.render(data,false,1200) && !memcmp(display.next,plate,topics::PIXELS));
+        assert(!display.render(reading(1250,::RPM,3000),true,1250));
+        display.notice.visible=false;
+        assert(display.render(data,false,1300) && memcmp(display.next,plate,topics::PIXELS));
+    }
+}
+
+static void check_notice_starts() {
+    const char path[]="free-notice-test", temporary[]="free-notice-test.tmp";
+    remove(path);
+    freenotice::Notice preview;
+    preview.appear(path,temporary,false,100);
+    assert(preview.visible && freenotice::load(path)==0);
+    assert(!preview.tapOK(6,1,2000) && preview.visible); // a late preview echo cannot dismiss it
+    preview.appear(path,temporary,false,3000);
+    assert(preview.visible && freenotice::load(path)==0);
+    for(unsigned start=1;start<=3;++start) {
+        freenotice::Notice notice;
+        notice.appear(path,temporary,start==2,100);
+        assert(notice.visible && freenotice::load(path)==(start==2?start:start-1));
+        notice.opened(path,temporary,1000);
+        assert(!notice.tapOK(6,1,1799) && notice.visible);
+        // Body, gauge and footer taps, both swipe directions and a short drag.
+        for(unsigned action=0;action<=17;++action)
+            if(action!=6) assert(!notice.tapOK(action,1,1800) && notice.visible);
+        for(int gesture=0;gesture<=3;++gesture)
+            if(gesture!=1) assert(!notice.tapOK(6,gesture,1800) && notice.visible);
+        assert(notice.tapOK(6,1,1800) && !notice.visible);
+        assert(!notice.tapOK(6,1,1801));
+        notice.appear(path,temporary,true,2000);
+        assert(!notice.visible && freenotice::load(path)==start);
+    }
+    freenotice::Notice later;
+    later.appear(path,temporary,true,3000);
+    assert(!later.visible && freenotice::load(path)==3);
+    FILE* f=fopen(path,"wb");
+    assert(f && fputs("x",f)>=0 && !fclose(f));
+    assert(freenotice::load(path)==0);
+    assert(!freenotice::save(path,temporary,4));
+    remove(path);
+}
+
+// A short excursion that recovers behind the notice still needs to be seen.
+static void check_covered_warning() {
+    static topics::DashboardScreen display;
+    drive::Watch watch;
+    display.select(OIL_PAGE,1000);
+    display.notice.visible=true;
+    watch.observe(reading(1100,COOLANT,121));
+    display.warningMarkers(watch,1100);
+    watch.observe(reading(1200,COOLANT,98));
+    display.warningMarkers(watch,1200);
+    assert(watch.redAlert(1200));
+    display.notice.visible=false;
+    display.select(OVERVIEW_PAGE,1300);
+    display.warningMarkers(watch,1300);
+    assert(display.markers[OIL_PAGE]==4);
+    display.select(OIL_PAGE,1400);
+    display.warningMarkers(watch,1400);
+    assert(!watch.redAlert(1400));
+}
+
 // Head unit stats, the optional sixth tab: the page paints the View the
 // plugin builds from a sample and repaints only when that View changes. The
 // six-tab footer and its markers follow the tab count.
@@ -730,6 +883,78 @@ static void check_ignition_table() {
     display.force=true;
     assert(display.render(s,false,3020));
     capture("host-ignition-table.png",display.encode(),display);
+    drive::Watch recording;
+    display.watch=&recording;
+    snapshot load={};
+    load.time=3020; load.page=IGNITION_PAGE;
+    recording.observe(load);
+    display.force=true;
+    assert(display.render(s,false,3020));
+    assert(display.next[(bar2->y+7)*w+bar2->x+display.zoneX(*bar2,-5)]!=display.ink(4));
+    // A deviation confirmed at idle stays visible but subdued on tip-in.
+    snapshot tip=s;
+    tip.updated=63ull<<CYL1;
+    tip.ignition_load=IGN_LOAD_OFF;
+    recording.observe(tip);
+    tip.ignition_load=IGN_LOAD_PAIRED;
+    tip.time=tip.ignition.time=3020;
+    recording.observe(tip);
+    display.render(tip,false,3020);
+    assert(display.trackingLoad && !recording.hasRetard(1));
+    assert(display.next[(bar2->y+7)*w+bar2->x+display.zoneX(*bar2,-5)]!=display.ink(4));
+    tip.time=tip.ignition.time=3021;
+    recording.observe(tip);
+    assert(display.render(tip,false,3021) && recording.hasRetard(1));
+    assert(display.next[(bar2->y+7)*w+bar2->x+display.zoneX(*bar2,-5)]==display.ink(4));
+    load.recent_tires=SNAPSHOT_DME_MOST;
+    load.time=3021;
+    recording.observe(load);
+    display.force=true;
+    display.render(s,false,3021); // Both transports start in LIVE ONLY.
+    assert(display.filteringLoad && !display.trackingLoad);
+    assert(display.painted.ignition.comparable==63);
+    assert(display.next[(bar2->y+7)*w+bar2->x+display.zoneX(*bar2,-5)]!=display.ink(4));
+    capture("host-ignition-live.png",display.encode(),display);
+    load.time=3022; load.ignition_load=IGN_LOAD_START;
+    recording.observe(load);
+    display.render(s,false,3022);
+    assert(!recording.tracking(3022));
+    snapshot live=s;
+    live.updated=63ull<<CYL1;
+    live.recent_tires=SNAPSHOT_DME_MOST;
+    live.time=live.ignition.time=3023;
+    recording.observe(live);
+    load.time=3024; recording.observe(load);
+    assert(display.render(s,false,3024));
+    assert(display.next[(bar2->y+7)*w+bar2->x+display.zoneX(*bar2,-5)]==display.ink(4));
+    capture("host-ignition-load.png",display.encode(),display);
+    const Slot* check=display.slot(topics::DELTA,topics::IGN_FIRE_ANGLE_CYL_2);
+    assert(check);
+    // The plugin selects the tire source after Drive Watch sees the packet.
+    // That step can strip the transport flag before rendering.
+    snapshot primary=s, shown={};
+    primary.page=IGNITION_PAGE;
+    primary.recent_tires=SNAPSHOT_DME_MOST;
+    factory_tires tires={};
+    select_tire_source(&shown,&primary,&tires,3251);
+    // After a late summary the values are still held but the comparison expired.
+    assert(display.render(shown,false,3251));
+    assert(count_band(display,check->x,check->y,check->width,check->size+6,3)>30);
+    capture("host-ignition-late.png",display.encode(),display);
+    snapshot missing=shown;
+    missing.valid&=~(63ull<<CYL1);
+    assert(display.render(missing,false,5600));
+    assert(count_band(display,check->x,check->y,check->width,check->size+6,0)>30);
+    capture("host-ignition-no-data.png",display.encode(),display);
+    display.watch=0;
+    display.force=true;
+    assert(display.render(s,false,3024));
+
+    // Hard expiry can remove a cylinder without leaving a STALE flag.
+    snapshot expired=s;
+    expired.valid&=~BIT(CYL4);
+    assert(display.render(expired,false,3025));
+    assert(!display.painted.ignition.comparable);
 
     // Without a confirmed cylinder 2 there is no spread.
     s.ignition.comparable=63&~2u;
@@ -876,10 +1101,14 @@ int main() {
     check_intake_fuel();
     check_peaks_and_markers();
     check_stats_page();
+    check_free_notice();
+    check_notice_starts();
+    check_covered_warning();
     check_peak_markers();
     check_peaks_clear_of_stale();
     check_ignition_table();
     check_common_timing_ramp();
+    check_grouped_comparison_hold();
     snapshot s={};
     put(&s,PRESSURE,70); put(&s,::RPM,5977); put(&s,OIL,105);
     put(&s,COOLANT,(201.-32)/1.8); put(&s,RADIATOR,(186.-32)/1.8);

@@ -29,6 +29,13 @@ class RhmiArtworkTest(unittest.TestCase):
             self.assertFalse(ids.intersection(range(51000, 51092)))
             self.assertFalse(ids.intersection(range(55000, 55271)))
 
+    def test_notice_reuses_only_the_tire_gauge_action(self):
+        xml = Path(__file__).resolve().parents[2] / "installer/payload/SupraLink/SupraLink.xml"
+        state = ET.parse(xml).find(".//hmiState[@id='100']")
+        targets = state.findall("components/*[@action='46']")
+        self.assertEqual([(t.get("id"), t.get("widgetName")) for t in targets],
+                         [("326", "SupraLinkBodySwipe")])
+
     def test_standard_and_fallback_art_layers_accept_pngs(self):
         xml = Path(__file__).resolve().parents[2] / "installer/payload/SupraLink/SupraLink.xml"
         app = ET.parse(xml).find("pluginApp")

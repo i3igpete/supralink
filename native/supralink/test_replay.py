@@ -16,7 +16,8 @@ from fixture import Gateway, Handler, payload, DME
 
 # Keep these offsets in declaration order with struct snapshot in dashboard.h.
 SCALARS = struct.Struct("<QQ8x43d")
-IGNITION = struct.Struct("<QQ7d")
+# time, comparable cylinders, hold in ms (0 = 250), median, six deviations
+IGNITION = struct.Struct("<QII7d")
 EXCHANGE = struct.Struct("<QII")
 PUMP_RESULT = struct.Struct("<BBB16s")
 IGNITION_OFFSET = SCALARS.size + 16  # brake_read and speed_read
@@ -66,7 +67,7 @@ def grouped_most_replay(executable):
                 frames = packets(child.stdout, timeout=5)
                 start = None
                 grouped, slow = [], []
-                cylinders = 0
+                summaries = 0
                 # Also check the old 8 s coolant and 3 s fuel-flow throttles.
                 check = {1: 8, 2: 42}.get(page)
                 for packet in frames:
@@ -78,30 +79,25 @@ def grouped_most_replay(executable):
                     if start is None:
                         start = t
                     if page == 3:
-                        # Even when a group would succeed, MOST should stream
-                        # consecutive cylinders and finish each six-way sweep.
                         if updated & mask:
-                            assert updated == 1 << (25 + cylinders % 6), (cylinders, updated)
-                            assert valid & updated
-                            cylinders += 1
-                            if cylinders % 6 == 0:
-                                sweep, comparable, *_ = IGNITION.unpack_from(packet, IGNITION_OFFSET)
-                                assert sweep and comparable == 63
-                            if cylinders == 18:
-                                break
-                        elif cylinders % 6:
-                            raise AssertionError(("interrupted MOST ignition sweep", cylinders, updated))
-                        continue
+                            assert valid & updated == updated == mask
+                            sweep, comparable, *_ = IGNITION.unpack_from(packet, IGNITION_OFFSET)
+                            assert sweep and comparable == 63
+                        if updated & (7 << 31):
+                            assert valid & updated == updated == 7 << 31
+                            assert FRAME.unpack(packet)[33:36] == (15, 13.5, 16.5)
+                            summaries += 1
                     if valid & updated & mask == mask:
                         grouped.append(t)
                     if check and valid & updated & (1 << check):
                         slow.append(t)
-                    if len(grouped) >= 3 and (not check or len(slow) >= 2):
+                    # Ignition starts C,S then cycles C,C,C,S. Read through
+                    # the fifth cylinder group to check both summary slots.
+                    if len(grouped) >= (5 if page == 3 else 3) and (not check or len(slow) >= 2):
                         break
                     assert t-start < 3600, (page, grouped, slow)
                 if page == 3:
-                    assert cylinders == 18
-                    continue
+                    assert summaries == 2, (grouped, summaries)
                 gaps = sorted(b-a for a, b in zip(grouped, grouped[1:]))
                 assert gaps[len(gaps)//2] < (350 if page == 2 else 65), (page, gaps)
                 if check:
@@ -127,7 +123,162 @@ def grouped_most_replay(executable):
         finally:
             child.terminate()
             child.wait(timeout=4)
-    print("PASS: MOST streams individual ignition angles and groups fast readings on the other four pages")
+    print("PASS: MOST starts with grouped ignition angles and retains grouping on the other four pages")
+
+
+CONTROL_FULL_LOAD, CONTROL_PART_LOAD, CONTROL_IGNITION_STATS = 0x80, 0x81, 0x82
+
+
+def most_ignition(executable, groups, delay_ms, plan):
+    """Run the Ignition page over fake MOST. plan(frames, control) reads
+    (t, valid, values, updated, sweep, comparable, hold, deviations) tuples.
+    Returns its result and the number of six-angle group requests."""
+    env = dict(os.environ, ID6_FAKE_MOST="up", ID6_FAKE_MOST_GROUPS=groups,
+               ID6_FAKE_MOST_DELAY_MS=str(delay_ms))
+    with subprocess.Popen([executable, "--transport", "most"], stdin=subprocess.PIPE,
+                          stdout=subprocess.PIPE, stderr=subprocess.PIPE, bufsize=0, env=env) as child:
+        log = []
+        reader = threading.Thread(target=lambda: log.extend(child.stderr), daemon=True)
+        reader.start()
+        try:
+            child.stdin.write(bytes([3]))
+
+            def frames(seconds):
+                end = time.monotonic() + seconds
+                for packet in packets(child.stdout, timeout=seconds + 5):
+                    if time.monotonic() >= end:
+                        return
+                    flags, page = struct.unpack_from("<II", packet, 16)
+                    if page != 3 or not flags & (1 << 8):
+                        continue
+                    t, valid, *values = FRAME.unpack(packet)
+                    updated, *_ = EXCHANGE.unpack_from(packet, EXCHANGE_OFFSET)
+                    sweep, comparable, hold, _, *deviations = IGNITION.unpack_from(packet, IGNITION_OFFSET)
+                    yield t, valid, values, updated, sweep, comparable, hold, deviations
+
+            result = plan(frames, lambda byte: child.stdin.write(bytes([byte])))
+        finally:
+            child.terminate()
+            child.wait(timeout=6)
+            reader.join(timeout=2)
+    counts = [int(line.split(b"=")[1]) for line in log if line.startswith(b"FAKE-MOST ignition groups=")]
+    assert len(counts) == 1, log
+    return result, counts[0]
+
+
+GROUP_ANGLES = [10.2, 10.4, 10.6, 10.8, 11.0, 11.2]
+
+
+def ignition_stream(frames, seconds, angles=GROUP_ANGLES):
+    """Collect single-angle updates and grouped comparisons, checking that the
+    individual reads keep their cylinder order and the comparison stays current."""
+    cylinders = 63 << 25
+    singles, groups = [[] for _ in range(6)], []
+    order = None
+    current_since = None
+    known = None  # a comparison carried over from before this window
+    for t, valid, values, updated, sweep, comparable, hold, deviations in frames(seconds):
+        if known is None:
+            known = {sweep}
+        fresh = updated & cylinders
+        if fresh == cylinders and not valid & fresh:
+            assert not sweep, ("failed group retained comparison", t)
+            current_since = None
+            continue
+        if fresh == cylinders:
+            # One validated reply: six angles and their comparison, one timestamp.
+            assert valid & cylinders == cylinders
+            assert [round(values[25 + i], 1) for i in range(6)] == angles, values[25:31]
+            assert sweep and t >= sweep and hold, (t, sweep, hold)
+            groups.append((t, sweep, comparable, hold, deviations))
+            known.add(sweep)
+            if current_since is None:
+                current_since = t
+        elif fresh:
+            cylinder = fresh.bit_length() - 26
+            assert fresh == 1 << (25 + cylinder), fresh
+            assert order is None or cylinder == (order + 1) % 6, ("cylinder order", order, cylinder)
+            order = cylinder
+            singles[cylinder].append(t)
+        if sweep:
+            # Neither serial sweep nor late group: every comparison is grouped.
+            assert sweep in known, ("comparison without a group", sweep)
+        if current_since is not None:
+            # comparable_cylinders() keeps it on screen until the next group.
+            assert sweep and t - sweep <= hold, ("comparison expired", t, sweep, hold)
+    return singles, groups
+
+
+def median(samples):
+    samples = sorted(samples)
+    return samples[len(samples) // 2]
+
+
+def slow_most_ignition_replay(executable):
+    def grouped(frames, control):
+        singles, groups = ignition_stream(frames, 2)
+        assert not any(singles) and len(groups) >= 5, (singles, groups)
+        return median([b[0] - a[0] for a, b in zip(groups, groups[1:])])
+
+    for delay in (10, 40, 120):
+        interval, sent = most_ignition(executable, "1", delay, grouped)
+        assert sent >= 5 and delay <= interval <= delay + 70, (sent, interval)
+
+    def retard(frames, control):
+        angles = [10.2, 10.4, 1.0, 10.8, 11.0, 11.2]
+        control(CONTROL_FULL_LOAD)
+        singles, groups = ignition_stream(frames, 2, angles)
+        assert not any(singles) and len(groups) >= 5
+        first, second = groups[:2]
+        assert first[2] == 63 & ~4 and second[2] == 63, (first, second)
+        assert 115 <= second[0] - first[0] <= 300, (first, second)
+        assert round(second[4][2], 1) == -9.6
+        control(CONTROL_IGNITION_STATS)
+        _, background = ignition_stream(frames, 3.4, angles)
+        assert len(background) >= 3 and background[-1][2] == 63, background
+        assert 990 <= background[-1][0] - background[-2][0] <= 1300, background
+        control(CONTROL_PART_LOAD)
+        _, resumed = ignition_stream(frames, 1.6, angles)
+        assert len(resumed) >= 5 and resumed[-1][0] - resumed[-2][0] <= 300, resumed
+
+    most_ignition(executable, "retard", 60, retard)
+
+    def fallback(frames, control):
+        singles, groups = ignition_stream(frames, 3)
+        assert all(singles) and not groups
+        control(0)
+        for _ in frames(.5):
+            pass
+        control(3)
+        again, groups = ignition_stream(frames, 2)
+        assert all(again) and not groups
+
+    for fault in ("refuse-ignition", "malformed-ignition"):
+        _, sent = most_ignition(executable, fault, 40, fallback)
+        assert sent == 1, (fault, sent)
+
+    def startup(frames, control):
+        singles, groups = ignition_stream(frames, 2)
+        assert all(len(s) == 1 for s in singles), singles
+        assert len(groups) >= 5 and groups[0][2] == 63, groups
+        assert groups[0][0] > singles[-1][0]
+
+    most_ignition(executable, "boot-busy", 60, startup)
+    print("PASS: MOST startup recovered on the same Ignition visit")
+
+    def temporary(seconds):
+        def plan(frames, control):
+            singles, groups = ignition_stream(frames, seconds)
+            assert all(singles) and not groups
+        return plan
+
+    for fault, seconds in (("ignore-ignition", 9), ("unavailable-ignition", 3)):
+        _, sent = most_ignition(executable, fault, 40, temporary(seconds))
+        if fault == "ignore-ignition":
+            assert sent == 3, (fault, sent)
+        else:
+            assert 4 <= sent <= 5, (fault, sent)
+    print("PASS: MOST ignition groups, outlier confirmation, stats, refusal, timeout and unavailable angles")
 
 
 def intake_fuel_most_replay(executable):
@@ -516,7 +667,7 @@ def main(executable, reference=None):
             actual={(addr,req) for _,addr,req,_ in map(json.loads,server.trace.read_text().splitlines())}
             # A short visit can end just after the first single readings,
             # before the optional grouped request.
-            optional={("0x12",req) for req in (OVERVIEW_GROUP,OIL_GROUP,CYLINDER_GROUP,RAIL_GROUP,"2240e6","225910","225593")}
+            optional={("0x12",req) for req in (OVERVIEW_GROUP,OIL_GROUP,CYLINDER_GROUP,CYLINDER_GROUP+"48075813","22562459fa59fd",RAIL_GROUP,"2240e6","225910","225593")}
             assert actual-optional==allowed,(actual,allowed)
             print("PASS: page-specific requests, AFR, wheel assignments, parked readings and signal loss")
         finally:
@@ -526,6 +677,7 @@ if __name__=="__main__":
     p.add_argument("--supra-tree",type=Path)
     args=p.parse_args()
     grouped_most_replay(args.worker)
+    slow_most_ignition_replay(args.worker)
     intake_fuel_most_replay(args.worker)
     cooling_replay(args.worker)
     cooling_most_replay(args.worker)

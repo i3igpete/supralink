@@ -61,7 +61,7 @@ Compare intake, outside and pre-throttle temperatures and check rail pressure ag
 <td width="50%" valign="top">
 <img src="docs/screenshots/ignition.png" alt="Ignition: the ignition angle of each of the six cylinders, its deviation from the median of all six, and an engine timing card with median, spread and the three DME angles">
 <br><b>Ignition</b><br>
-The ignition angle of each cylinder against the median of all six, so a single cylinder pulling timing stands out. The Engine timing card keeps the worst cylinder of the drive.
+The bars compare each cylinder’s ignition angle with the median of all six at any RPM. On MOST and HSFZ, <b>LIVE ONLY</b> keeps the bars moving and preserves earlier drive records. <b>UNDER LOAD</b> appears after the first accepted comparison with fresh readings from 3,000 through 7,000 RPM and at least 60% relative air filling. Only qualified comparisons update Drive min, Worst this drive and ignition deviation alerts. A late comparison shows <b>STALE</b> in Now when stale labels are enabled. Missing angles show <b>NO DATA</b>. These thresholds are provisional. The differences alone cannot establish knock or show the DME’s timing corrections.
 </td>
 <td width="50%" valign="top">
 <img src="docs/screenshots/g-meter.png" alt="G Meter: the live g-force dot over the area reached this drive, lateral, longitudinal and combined g with their drive peaks, and oil pressure in corners">
@@ -98,7 +98,7 @@ Use the same installer for updates. A copy installed through NBTApps must be man
 
 | | NBTApps, from your phone | Windows installer, from a laptop |
 | --- | --- | --- |
-| **You need** | An Android 13 phone or newer with the [NBTApps](https://nbtapps.com) app, and the NBTApps Agent 1.6.0 or later on the head unit | A Windows PC (x64 or ARM64), an ENET cable and temporary SSH access to the head unit |
+| **You need** | An Android 13 phone or newer with the [NBTApps](https://nbtapps.com) app, and the NBTApps Agent 1.6.0 or later on the head unit | A Windows PC (x64 or ARM64), an ENET cable, [Bavarian SSH Client](https://ssh.bavarian-aa.uk/) and an authorized head-unit password or SSH key |
 | **Connection** | Wireless | ENET cable to the car's OBD port |
 | **Updates** | In the NBTApps app | Install a newer release over the old one. Your settings carry over. |
 | **Removing** | In the NBTApps app | Not in the installer yet. The guide shows how. |
@@ -106,10 +106,10 @@ Use the same installer for updates. A copy installed through NBTApps must be man
 
 **Update the Windows installer before installing a dashboard with swipe navigation.** Older installers omit the gesture widget. Use the matching setup EXE or [portable installer](docs/INSTALL.md#1-prepare-at-home). The app requires Microsoft Edge WebView2 Evergreen.
 
-1. At home, download [SupraLink-v0.1.0-beta.8-Setup-Windows.exe](https://github.com/kchan438/supralink/releases/download/v0.1.0-beta.8/SupraLink-v0.1.0-beta.8-Setup-Windows.exe), run it, open **SupraLink Installer** and choose **Download for offline use**.
-2. At the car, park, wake iDrive, connect the ENET cable and enable temporary SSH.
-3. Choose **Check compatibility**, then **Install SupraLink**. Write down the backup path it shows.
-4. Hold the volume knob until the screen goes dark, about 30 to 45 seconds, then release it. Press the volume knob once, then wait for the animated Supra logo.
+1. At home, download [SupraLink-v0.1.0-beta.8-Setup-Windows.exe](https://github.com/kchan438/supralink/releases/download/v0.1.0-beta.8/SupraLink-v0.1.0-beta.8-Setup-Windows.exe), run it, open **SupraLink Installer** and choose **Download for offline use**. Also download [Bavarian SSH Client for Windows](https://ssh.bavarian-aa.uk/).
+2. Park, wake iDrive and connect the ENET cable. In **Bavarian SSH Client**, leave **SSH IP** blank, choose **Enable SSH** and wait for confirmation. Repeat this step after an iDrive restart before checking or updating again.
+3. Return to **SupraLink Installer** and choose **Check compatibility**. Verify the head-unit fingerprint and enter the head-unit password if prompted. Once the check passes, choose **Install SupraLink** and save the backup path.
+4. Restart iDrive: hold the volume knob until the screen goes dark, about 30 to 45 seconds, then release it. Press the volume knob once, then wait for the animated Supra logo.
 5. Open **My Vehicle → SupraLink**.
 
 **With NBTApps**, once SupraLink is listed: pair your phone with the head unit, install SupraLink from the community packages and wait for iDrive to restart.
@@ -172,7 +172,7 @@ Release notes for each version are on the [Releases](https://github.com/kchan438
 <summary><b>Does SupraLink replace BoostDeck?</b></summary>
 <br>
 
-No. Since v0.1.0-beta.7, SupraLink has its own folder and connector and installs beside BoostDeck. Releases up to v0.1.0-beta.6 used BoostDeck's folder. If you still have one of those, the Windows installer moves it into its backup and keeps your settings. Reinstall BoostDeck with the [iDriveDeck installer](https://github.com/inotbarnacle/iDriveDeck) if you want it back.
+No. Since v0.1.0-beta.7, SupraLink has its own folder and connector and installs beside BoostDeck. Releases up to v0.1.0-beta.6 used BoostDeck's folder. If you still have one of those, the Windows installer moves it into its backup and keeps your settings. Reinstall BoostDeck with the iDriveDeck installer if you want it back.
 </details>
 
 <details>
@@ -214,7 +214,7 @@ Yes. The Windows installer copies units, colors, peak markers, warning limits, t
 <summary><b>Does it work in my BMW?</b></summary>
 <br>
 
-SupraLink was laid out for the Supra and reads the Supra's engine computer. The installers accept other NBT Evo iDrive 6 head units with a 1280 × 480 display. Check model and firmware compatibility before installing. The [iDriveDeck](https://github.com/inotbarnacle/iDriveDeck) apps support more cars.
+SupraLink was laid out for the Supra and reads the Supra's engine computer. The installers accept other NBT Evo iDrive 6 head units with a 1280 × 480 display. Check model and firmware compatibility before installing. The iDriveDeck apps support more cars.
 </details>
 
 ## For developers
@@ -239,6 +239,8 @@ SupraLink was laid out for the Supra and reads the Supra's engine computer. The 
 - To compile fresh vehicle binaries with Clang/LLD, set `STAGED_ROOT` to the staged T24081I runtime, and set `IDRIVE_QNX_CLANG` and `IDRIVE_QNX_LD` to the ARM-capable Clang and LLD executables. The recipe reads `local-inputs/libc-imports.S` and the five QNX startup objects in `local-inputs/crt/`. Run `bash tools/build-native.sh`, then `python3 tools/package-windows.py --payload build/native/SupraLink` for a local Windows ZIP. Framework libraries and QNX runtime inputs are local prerequisites and are not part of this repository.
 - The QNX SDP 6.5 build is also available in `native/supralink/build.sh`. Stage `SupraLink.xml`, `SupraLink_ALL_Images.zip` and `SupraLink_ALL_Widgets.zip` under the output directory's `SupraLink/` folder and set `SUPRALINK_VEHICLE_GATEWAY=installer` for a vehicle worker. The compiler takes generated headers from the output directory first and uses the checked-in headers under `assets/generated/` for the remaining artwork and profiles.
 
+After a native change, refresh the bundled payload from the same successful build. Copy `build/native/SupraLink/libSupraLink.so` and `build/native/SupraLink/supralink-collector-qnx` into `installer/payload/SupraLink/` and `build/native/native.sha256` into `installer/`. Packaging from either the default local build or the bundled dashboard checks the source, compiled artwork inputs and native binary fingerprints before creating the archive.
+
 ### Packaging a numbered release
 
 For a dashboard-only release, run the first command and attach its ZIP to the matching GitHub release. To ship the desktop installer as well, use Go 1.27.3 or later in the 1.27 series and NSIS 3.11 or newer, cache the pinned Go modules with `go -C installer mod download`, and run both commands with the same tag and payload directory.
@@ -258,6 +260,6 @@ Please do not commit head unit firmware or files copied from a car. Tests use sy
 
 ## Credits and license
 
-SupraLink builds on ID6 Apps and [iDriveDeck](https://github.com/inotbarnacle/iDriveDeck). Some native components in this repository came from the [iDriveDeck v0.7.18 Windows release](https://github.com/inotbarnacle/iDriveDeck/releases/tag/installer-v0.7.18). [NBTApps](https://github.com/tom-pryor/nbtapps) supports wireless installation of signed packages. See the [project license](LICENSE), the [upstream licenses](licenses/) and the [Windows third-party notices](windows/Licenses/).
+SupraLink builds on ID6 Apps and iDriveDeck. Some native components in this repository came from the iDriveDeck v0.7.18 Windows release. [NBTApps](https://github.com/tom-pryor/nbtapps) supports wireless installation of signed packages. See the [project license](LICENSE), the [upstream licenses](licenses/) and the [Windows third-party notices](windows/Licenses/).
 
 SupraLink is an independent project. It is not affiliated with, endorsed by or supported by Toyota or BMW. Toyota, GR Supra, BMW and iDrive are trademarks of their owners and are named here only to say what SupraLink works with.

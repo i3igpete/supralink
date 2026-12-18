@@ -1,6 +1,7 @@
 #ifndef SUPRALINK_DRIVE_WATCH_H
 #define SUPRALINK_DRIVE_WATCH_H
 #include "ignition_sweep.h"
+#include "factory_tires.h"
 #include "value_limits.h"
 
 // Drive peaks and the warning markers of the footer tabs. Every completed
@@ -32,7 +33,130 @@ class Watch {
         }
         unsigned worst(uint64_t viewed=0) const { return (red & ~viewed)?4:amber?3:0; }
     };
-    Warnings sweepWarnings;
+    Warnings sweepWarnings, pendingWarnings;
+    double pendingMin[6];
+    unsigned pendingSet, loadLink, loadVisit;
+    uint64_t loadAt, previousSweep;
+    unsigned loadWindow, pendingColor;
+    bool paired, onMost, recording;
+
+    void clearLoad() {
+        pendingColor=0;
+        loadAt=previousSweep=0;
+        pendingSet=0;
+        pendingWarnings=Warnings();
+        loadWindow=IGN_LOAD_MS;
+        paired=recording=false;
+    }
+    void commitIgnition(uint64_t now) {
+        recording=pendingSet!=0;
+        sweepWarnings=pendingWarnings;
+        sweepAt=now;
+        for(unsigned i=0;i<6;++i) if(pendingSet & (1u<<i)) {
+            if(!(retardSet & (1u<<i)) || pendingMin[i]<retardValue[i]) {
+                retardValue[i]=pendingMin[i];
+                retardSet|=1u<<i;
+                ++revisionCount;
+            }
+        }
+        pendingSet=0;
+        pendingWarnings=Warnings();
+    }
+    void hsfzIgnition(const snapshot& s) {
+        const ignition_comparison& g=s.ignition;
+        if(s.link_generation!=loadLink || s.page_generation!=loadVisit ||
+           (s.ignition_load & IGN_LOAD_RESET)) {
+            loadAt=0;
+            pendingColor=0;
+            if(s.link_generation!=loadLink) sweepWarnings=Warnings();
+        }
+        loadLink=s.link_generation;
+        loadVisit=s.page_generation;
+        const uint64_t cylinders=63ull<<CYL1;
+        const bool freshGroup=(s.ignition_load & ~IGN_LOAD_RESET)==IGN_LOAD_PAIRED && (s.updated & cylinders)==cylinders &&
+                              (s.valid & cylinders)==cylinders && g.time && s.time>=g.time &&
+                              s.time-g.time<=IGNITION_MAX_AGE_MS;
+        const bool previousLoaded=loadAt && g.time>loadAt && g.time-loadAt<=IGNITION_MAX_AGE_MS;
+        if(s.updated & cylinders) {
+            loadAt=freshGroup ? g.time : 0;
+            if(!loadAt) sweepWarnings=Warnings();
+        }
+        if(freshGroup && g.time!=sweepAt && g.comparable) {
+            pendingColor=0;
+            sweepWarnings=Warnings();
+            sweepAt=g.time;
+            for(unsigned i=0;i<6;++i) {
+                if(!(g.comparable & (1u<<i))) continue;
+                const double d=g.deviation[i];
+                // A candidate from idle cannot confirm a loaded outlier.
+                if(!previousLoaded && (d>=3 || d<=-3)) {
+                    pendingColor|=1u<<i;
+                    continue;
+                }
+                if(!(retardSet & (1u<<i)) || d<retardValue[i]) {
+                    retardValue[i]=d; retardSet|=1u<<i; ++revisionCount;
+                }
+                sweepWarnings.add(CYL1+i,limits::ignition(d));
+            }
+        }
+    }
+    void mostIgnition(const snapshot& s) {
+        const ignition_comparison& g=s.ignition;
+        const unsigned event=s.ignition_load & ~IGN_LOAD_RESET;
+        const bool together=event==IGN_LOAD_PAIRED;
+        const bool disconnected=loadLink!=s.link_generation;
+        if(disconnected || loadVisit!=s.page_generation ||
+           (s.ignition_load & IGN_LOAD_RESET) || event==IGN_LOAD_OFF) clearLoad();
+        // A new page cancels pending work, not a confirmed warning.
+        if(disconnected || event==IGN_LOAD_OFF) sweepWarnings=Warnings();
+        loadLink=s.link_generation;
+        loadVisit=s.page_generation;
+        if(event==IGN_LOAD_START) {
+            // Only the preceding cadence can qualify this interval. Allow
+            // one extra confirmation turn in the next four-turn rotation.
+            const uint64_t gap=!paired && loadAt && s.time>=loadAt ? s.time-loadAt : 0;
+            if(gap && gap<=loadWindow) commitIgnition(s.time);
+            else clearLoad();
+            // At most 600 ms from any sweep to the nearer load sample.
+            if(gap && gap<=IGN_LOAD_WINDOW_MAX) {
+                loadWindow=(unsigned)(gap+gap/4);
+                if(loadWindow<IGN_LOAD_MS) loadWindow=IGN_LOAD_MS;
+                if(loadWindow>IGN_LOAD_WINDOW_MAX) loadWindow=IGN_LOAD_WINDOW_MAX;
+            }
+            loadAt=s.time;
+            return;
+        }
+        const uint64_t cylinders=63ull<<CYL1;
+        if(!(s.updated & cylinders)) return;
+        if(!g.time || s.time<g.time || s.time-g.time>IGNITION_MAX_AGE_MS ||
+           (s.valid & cylinders)!=cylinders) {
+            clearLoad();
+            return;
+        }
+        if(g.time==previousSweep) return;
+        if(together) {
+            if(!paired || !previousSweep || g.time<previousSweep ||
+               g.time-previousSweep>comparison_lifetime(&g)) clearLoad();
+            paired=true;
+            loadAt=g.time;
+        } else if(paired || !loadAt || g.time<loadAt || s.time<loadAt ||
+                  s.time-loadAt>IGN_LOAD_WINDOW_MAX) {
+            clearLoad();
+            return;
+        }
+        for(unsigned i=0;i<6;++i) {
+            const unsigned bit=1u<<i;
+            if(!(g.comparable & bit)) continue;
+            const double d=g.deviation[i];
+            // The display's confirmation may have started before tip-in.
+            if(!previousSweep && (d>=3 || d<=-3)) continue;
+            if(!(pendingSet & bit) || d<pendingMin[i]) pendingMin[i]=d;
+            pendingSet|=bit;
+            pendingWarnings.add(CYL1+i,limits::ignition(d));
+        }
+        previousSweep=g.time;
+        if(together) commitIgnition(s.time);
+    }
     uint64_t viewedRed[TABS];
     unsigned peakSet, retardSet, latched[TABS];
     unsigned revisionCount;
@@ -84,6 +208,9 @@ public:
         __builtin_memset(value,0,sizeof value);
         __builtin_memset(latched,0,sizeof latched);
         sweepAt=marginAt=0;
+        onMost=false;
+        loadLink=loadVisit=0;
+        clearLoad();
         peakSet=retardSet=0;
         sweepWarnings=Warnings();
         __builtin_memset(viewedRed,0,sizeof viewedRed);
@@ -93,6 +220,11 @@ public:
     // Changes whenever a peak shown on a page changes.
     unsigned revision() const { return revisionCount; }
 
+    unsigned unconfirmedColors() const { return pendingColor; }
+    bool tracking(uint64_t now) const {
+        if(!onMost) return loadAt && now>=loadAt && now-loadAt<=IGNITION_MAX_AGE_MS;
+        return recording && loadAt && now>=loadAt && now-loadAt<=loadWindow;
+    }
     void observe(const snapshot& s) {
         const uint64_t fresh=s.valid & s.updated;
         if(!s.time) return;
@@ -120,22 +252,15 @@ public:
                 if(keep(MARGIN_MIN,margin,true)) marginPressure=value[PRESSURE];
             }
         }
-        // Each confirmed sweep once. Only comparable cylinders count, so a
-        // deviation that one sweep alone reported is never kept.
-        const ignition_comparison& g=s.ignition;
-        if(g.time && g.time!=sweepAt && g.comparable && s.time>=g.time &&
-           s.time-g.time<=IGNITION_MAX_AGE_MS) {
+        const bool most=(s.recent_tires & SNAPSHOT_DME_MOST)!=0;
+        if(onMost!=most) {
+            clearLoad();
             sweepWarnings=Warnings();
-            sweepAt=g.time;
-            for(unsigned i=0;i<6;++i) {
-                if(!(g.comparable & (1u<<i))) continue;
-                const double d=g.deviation[i];
-                if(!(retardSet & (1u<<i)) || d<retardValue[i]) {
-                    retardValue[i]=d; retardSet|=1u<<i; ++revisionCount;
-                }
-                sweepWarnings.add(CYL1+i,limits::ignition(d));
-            }
+            sweepAt=0;
+            onMost=most;
         }
+        if(most) mostIgnition(s);
+        else hsfzIgnition(s);
         for(unsigned tab=0;tab<TABS;++tab) {
             const Warnings active=warnings(tab,s.time);
             viewedRed[tab]&=active.red;

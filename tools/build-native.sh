@@ -70,3 +70,12 @@ readelf -d "$out/SupraLink/libSupraLink.so" | grep NEEDED
   plugin=$(sha256sum libSupraLink.so)
   printf '\n<!-- SupraLink native SHA256 %s %s -->\n' "${worker%% *}" "${plugin%% *}" >> SupraLink.manifest
 )
+# Keep the build fingerprint outside the six-file dashboard payload.
+PYTHONPATH="$base/tools" python3 -B - "$base" "$out" <<'PY'
+from pathlib import Path
+import sys
+from dashboard_payload import native_stamp, _validated_payload
+base, out = map(Path, sys.argv[1:])
+files = _validated_payload(out / "SupraLink")
+(out / "native.sha256").write_text(native_stamp(base, files))
+PY

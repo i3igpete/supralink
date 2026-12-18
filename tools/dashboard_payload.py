@@ -1,6 +1,7 @@
 """Read the T24081I dashboard payload used by both release packagers."""
 from hashlib import sha256
 from io import BytesIO
+from pathlib import Path
 import re
 import struct
 from xml.etree import ElementTree
@@ -119,7 +120,50 @@ def validate_dashboard_menu(layout):
         raise ValueError("Expected the Show head unit stats checkbox and the Head unit stats tab")
 
 
+def native_stamp(root, files):
+    """Fingerprint production sources and the two ARM binaries from one build."""
+    patterns = ("native/supralink/*.h", "native/supralink/*.c", "native/supralink/plugin.cpp",
+                "native/supralink/build.sh", "native/supralink/bench-include/**/*",
+                "native/supralink/fullscreen_art.py", "native/supralink/footer_icons.py",
+                "native/supralink/footer_layout.py", "native/supralink/swipe_widget.py",
+                "native/supralink/notice_art.py", "native/supralink/artwork/footer-*.png",
+                "native/plugin/SupraLink.manifest", "installer/payload/SupraLink/SupraLink.xml",
+                "installer/payload/SupraLink/SupraLink_ALL_Images.zip",
+                "installer/payload/SupraLink/SupraLink_ALL_Widgets.zip",
+                "native/src/**/*.c", "native/src/**/*.h",
+                "native/sdk/**/*.h", "assets/generated/*.inc", "tools/clang/**/*.h",
+                "tools/clang/arm-builtins.c", "tools/build-native.sh")
+    sources = sha256()
+    for pattern in patterns:
+        for path in sorted(root.glob(pattern), key=lambda p: p.relative_to(root).as_posix()):
+            if not path.is_file() or path.name.startswith("test_"):
+                continue
+            sources.update(path.relative_to(root).as_posix().encode() + b"\0")
+            data = path.read_bytes()
+            if path.suffix not in {".zip", ".png"}:
+                data = data.replace(b"\r\n", b"\n")
+            sources.update(sha256(data).digest())
+    return (f"{sources.hexdigest()}  sources\n"
+            + "".join(f"{sha256(files[name]).hexdigest()}  {name}\n"
+                      for name in ("libSupraLink.so", "supralink-collector-qnx")))
+
+
 def read_dashboard_payload(directory):
+    files = _validated_payload(directory)
+    root = Path(__file__).resolve().parents[1]
+    for folder, stamp, kind in (
+        ("installer/payload/SupraLink", "installer/native.sha256", "bundled"),
+        ("build/native/SupraLink", "build/native/native.sha256", "local"),
+    ):
+        if directory.resolve() == (root / folder).resolve():
+            stamp_path = root / stamp
+            if not stamp_path.is_file() or stamp_path.read_text() != native_stamp(root, files):
+                raise ValueError(f"Outdated {kind} native payload. Rebuild and sync both binaries and native.sha256.")
+    return files
+
+
+def _validated_payload(directory):
+    """Check the produced files before the native build writes its stamp."""
     if not directory.is_dir() or {path.name for path in directory.iterdir()} != set(DASHBOARD_FILES):
         raise ValueError(f"Expected the native dashboard files in {directory}. Run tools/build-native.sh first.")
     files = {name: (directory / name).read_bytes() for name in DASHBOARD_FILES}

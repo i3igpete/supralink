@@ -19,6 +19,22 @@ def test_release_ui():
         check_result = {"State": "checked", "Message": "Compatibility check passed."}
         page.route("**/app/install", lambda route: route.fulfill(json=check_result))
         page.goto(url)
+        notice = page.get_by_role("complementary", name="SupraLink is free for the Supra community.")
+        expect(notice).to_be_visible()
+        expect(notice).to_contain_text("free to install and use")
+        expect(notice).to_contain_text("refund")
+        expect(notice).to_contain_text("organization")
+        expect(notice.get_by_role("link", name="SupraLink on GitHub")).to_have_attribute(
+            "href", "https://github.com/kchan438/supralink")
+        expect(notice.get_by_role("link", name="supralinkgithub@gmail.com")).to_have_attribute(
+            "href", "mailto:supralinkgithub@gmail.com?subject=SupraLink%20was%20sold%20to%20me")
+        client = page.get_by_role("link", name="Bavarian SSH Client for Windows")
+        expect(client).to_be_visible()
+        expect(client).to_have_attribute("href", "https://ssh.bavarian-aa.uk/")
+        expect(page.locator(".vehicle ol li")).to_contain_text(
+            ["wired ENET", "Bavarian SSH Client", "Check compatibility"])
+        expect(page.locator(".vehicle ol li").nth(1)).to_contain_text("Enable SSH")
+        expect(page.locator(".vehicle .minor")).to_contain_text("30 seconds")
         check = page.locator("#check")
         install = page.locator("#install")
         expect(page.locator("#downloadStatus")).to_have_text("Finding, downloading and checking the newest release…")
@@ -438,7 +454,7 @@ def test_fixed_installer_layout():
               "Message": "Compatibility check passed. Gateway 169.254.21.3 is reachable. You can install SupraLink."}
     with sync_playwright() as playwright:
         browser = playwright.chromium.launch(executable_path=os.getenv("SUPRALINK_TEST_CHROMIUM"))
-        for width, height in [(1104, 781), (884, 612), (736, 510), (1000, 550)]:
+        for width, height in [(1104, 781), (1280, 720), (884, 612), (736, 510), (1000, 550)]:
             page = browser.new_page(viewport={"width": width, "height": height})
             page.route(url, lambda route: route.fulfill(body=html, content_type="text/html"))
             page.route("**/app/offline", lambda route: route.fulfill(json=library))
@@ -457,6 +473,9 @@ def test_fixed_installer_layout():
 
             def stable():
                 assert positions() == initial, (width, height, initial, positions())
+                assert page.locator(".picker, .readings").evaluate_all("""items => items.every(el =>
+                    el.lastElementChild.getBoundingClientRect().bottom <=
+                    el.nextElementSibling.getBoundingClientRect().top)""")
                 assert page.evaluate("""() => [document.documentElement, ...document.querySelectorAll('dialog[open]')]
                     .every(el => el.scrollHeight <= el.clientHeight && el.scrollWidth <= el.clientWidth)""")
 
@@ -486,6 +505,9 @@ def test_fixed_installer_layout():
                 # At high scaling the steps share one pane. Neither step can
                 # cover its status area or put the actions below the window.
                 page.set_viewport_size({"width": 550, "height": 390})
+                page.locator("#readNotice").click()
+                expect(page.locator("#noticePage")).to_contain_text("supralinkgithub@gmail.com")
+                page.keyboard.press("Escape")
                 for step, section in [("firstStep", ".picker"), ("secondStep", ".readings")]:
                     page.locator("#" + step).click()
                     assert page.locator(section).evaluate("""el =>
@@ -499,7 +521,8 @@ def test_fixed_installer_layout():
 def test_local_build_precedes_online_and_offline_releases():
     html = (Path(__file__).resolve().parents[2] / "installer/index.html").read_text(encoding="utf-8")
     url = "http://127.0.0.1:63147/app/"
-    local = {"ID": "local-a", "Tag": "Local build", "Local": True}
+    label = "Local SupraLink-0.0.0-test.1234567-T24081I-Dashboard (abcdef012345)"
+    local = {"ID": "local-a", "Tag": label, "Local": True}
     online = {"ID": "2", "Tag": "v2"}
     library = {"Developer": True, "Chart": "Bundled", "Saved": [local, online, {"ID": "1", "Tag": "v1"}], "PreferredID": "local-a"}
     with sync_playwright() as playwright:
@@ -510,15 +533,56 @@ def test_local_build_precedes_online_and_offline_releases():
         page.route("**/app/releases", lambda route: route.fulfill(json={**library, "Releases": [online]}))
         page.goto(url)
         expect(page.locator("#release")).to_have_value("local-a")
+        page.set_viewport_size({"width": 1120, "height": 820})
+        # The build identifier at the end of the label must fit beside the arrow.
+        assert page.locator("#release").evaluate("""select => {
+            const ctx = document.createElement('canvas').getContext('2d');
+            ctx.font = getComputedStyle(select).font;
+            return ctx.measureText(select.selectedOptions[0].text).width + 44 <= select.clientWidth;
+        }""")
+        expect(page.locator("#release")).to_have_attribute("title", label)
         page.locator("#refresh").click()
         expect(page.locator("#refresh")).to_be_enabled()
         expect(page.locator("#release option")).to_have_text(
-            ["Bundled dashboard", "Local build", "v2 · Saved", "v1 · Saved"])
+            ["Bundled dashboard", label, "v2 · Saved", "v1 · Saved"])
         expect(page.locator("#release")).to_have_value("local-a")
         browser.close()
 
 
+def test_release_actions_stay_in_place_after_download():
+    html = (Path(__file__).resolve().parents[2] / "installer/index.html").read_text(encoding="utf-8")
+    url = "http://127.0.0.1:63147/app/"
+    release = {"ID": "8", "Tag": "v0.1.0-beta.8", "Beta": True}
+    archive = r"C:\Users\Driver\Downloads\SupraLink-v0.1.0-beta.8-T24081I-Dashboard.zip"
+    library = {"Developer": True, "Chart": "Bundled chart", "Releases": [release], "Saved": []}
+    with sync_playwright() as playwright:
+        browser = playwright.chromium.launch(executable_path=os.getenv("SUPRALINK_TEST_CHROMIUM"))
+        page = browser.new_page(viewport={"width": 1120, "height": 820})
+        page.route(url, lambda route: route.fulfill(body=html, content_type="text/html"))
+        page.route("**/app/offline", lambda route: route.fulfill(json=library))
+        page.route("**/app/releases", lambda route: route.fulfill(json=library))
+        page.route("**/app/newest", lambda route: route.fulfill(json={
+            **library, "NewestID": "8", "Saved": [{**release, "ArchivePath": archive}],
+            "ChartResult": "Chart updated"}))
+        page.goto(url)
+        buttons = [page.locator("#" + name) for name in ("newest", "download", "refresh", "addLocal")]
+        expect(buttons[0]).to_be_enabled()
+        before = [b.bounding_box() for b in buttons]
+        buttons[0].click()
+        expect(page.locator("#filename")).to_have_text(archive)
+        expect(page.locator("#download")).to_have_text("Download again")
+        assert before == [b.bounding_box() for b in buttons]
+        assert before[0]["y"] == before[1]["y"] < before[2]["y"] == before[3]["y"]
+        assert before[0]["x"] == before[2]["x"] < before[1]["x"] == before[3]["x"]
+        expect(page.locator("#update")).to_be_in_viewport(ratio=1)
+        expect(page.locator("#install")).to_be_in_viewport(ratio=1)
+        page.set_viewport_size({"width": 375, "height": 760})
+        assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
+        browser.close()
+
+
 if __name__ == "__main__":
+    test_release_actions_stay_in_place_after_download()
     test_release_ui()
     test_cached_payload_without_archive()
     test_newest_release_button()

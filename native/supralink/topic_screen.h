@@ -9,6 +9,7 @@ extern "C" int snprintf(char*,__SIZE_TYPE__,const char*,...);
 #include "value_display.h"
 #include "peak_markers.h"
 #include "head_unit_stats.h"
+#include "free_notice.h"
 namespace topics {
 enum { WIDTH=1172, HEIGHT=400, PIXELS=WIDTH*HEIGHT };
 enum PageMotion { Slide, Immediate };
@@ -23,7 +24,7 @@ struct Backplate { const unsigned char* data; unsigned size; };
 #include "topic_values.h"
 namespace topics {
 // Pressures arrive in PSI. In metric mode they are shown in bar and the
-// pressure bars span 0-6 bar, so 0/2/4/6 bar land exactly on the 0, 1/3, 2/3 and full-scale ticks.
+// pressure bars span 0 to 6 bar.
 inline double barFromPsi(double psi) { return psi/14.5038; }
 static const double BAR_SCALE_TOP_PSI=6*14.5038;
 // The oil pressure margin bar spans -15 to +45 PSI, in metric -1 to +3 bar.
@@ -45,6 +46,8 @@ struct Screen {
     // band to draw above each footer tab now, 0 for none.
     const drive::Watch* watch;
     unsigned paintedRevision;
+    bool filteringLoad, trackingLoad;
+    unsigned pendingColor;
     // Footer tabs: footer_layout.py places the buttons BUTTON_PITCH apart,
     // centred: FOOTER_TABS of them, or one more with Head unit stats shown.
     enum { FOOTER_TABS=G_METER_PAGE+1, FOOTER_LEFT=(WIDTH-(FOOTER_TABS*64+(FOOTER_TABS-1)*32))/2, BUTTON_PITCH=96 };
@@ -53,9 +56,11 @@ struct Screen {
     // Head unit stats (set by the plugin): what the page shows.
     const hustats::View* stats;
     unsigned long statsHash;
+    freenotice::Notice notice;
+    enum { NOTICE_BACKGROUND=-1 };
     int footerLeft() const { return (WIDTH-(tabs*64+(tabs-1)*32))/2; }
     Screen():page(0),direction(0),backgroundPage(0),began(0),painted(),lastHash(0),meterHash(0),hasFrame(false),force(true),
-             bar(false),boostPeakPsi(0),paintedBoostPeakPsi(0),paintedUnits(-1),staleChannels(0),paintedStale(0),watch(0),paintedRevision(0),
+             bar(false),boostPeakPsi(0),paintedBoostPeakPsi(0),paintedUnits(-1),staleChannels(0),paintedStale(0),watch(0),paintedRevision(0),filteringLoad(false),trackingLoad(false),pendingColor(0),
              tabs(FOOTER_TABS),paintedTabs(FOOTER_TABS),stats(0),statsHash(0) {
         memset(next,0,PIXELS); memset(back,0,PIXELS);
         memset(markers,0,sizeof markers); memset(paintedMarkers,0,sizeof paintedMarkers);
@@ -149,11 +154,16 @@ struct Screen {
         const int a=rowX(s,from), b=rowX(s,to);
         pill(s.x+a,s.y,b-a,s.size,ink(band,ZONE_SHADE),a==0,b>=s.width-1);
     }
+    // Quarter marks sit below the track, clear of the live and peak markers.
+    void scaleTicks(const Slot& s) {
+        for(int i=0;i<=4;++i)
+            rect(s.x+rowX(s,i/4.),s.y+s.size+3,1,i==2?6:3,ink(0,11));
+    }
     // The scale ends below a row bar, in the grey of the ignition scale.
-    void scaleEnd(const Slot& s,const char* text,double f,int align) {
+    void scaleEnd(const Slot& s,const char* text,double f,int align,int gap=4) {
         const int w=measure(text,13);
         const int x=s.x+(align<0?0:align>0?s.width-w:rowX(s,f)-w/2);
-        label(x,s.y+s.size+4,13,0,text,WIDTH,12);
+        label(x,s.y+s.size+gap,13,0,text,WIDTH,12);
     }
     // A row bar: the value from zero, a dim zone for high radiator fan request, the
     // calculated minimum, the pump target and the 6,500 RPM shift point as
@@ -254,11 +264,10 @@ struct Screen {
         }
         if(k==RAIL_PRESSURE && target.ok && !target.stale)
             tick(s,intakeFuelPosition(s,target.value),ink(3));
-        for(int i=0;i<=4;++i) {
+        scaleTicks(s);
+        for(int i=0;i<=4;i+=2) {
             const double f=i/4.;
             const int x=s.x+rowX(s,f);
-            rect(x,s.y+s.size+3,1,i==2?6:3,ink(0,11));
-            if(i%2) continue;
             double n=s.low+(s.high-s.low)*f;
             if(k==PEAK_FUEL_FLOW) n=displayedFlow(n);
             if(temp && !fahrenheit) n=(n-32)/1.8;
@@ -328,10 +337,17 @@ struct Screen {
         if(temperature(k)) return 2;
         return 5;
     }
+    bool quietCylinder(int k) const {
+        if(page!=IGNITION_PAGE || !filteringLoad ||
+           k<IGN_FIRE_ANGLE_CYL_1 || k>IGN_FIRE_ANGLE_CYL_6) return false;
+        return !trackingLoad || (pendingColor & (1u<<(k-IGN_FIRE_ANGLE_CYL_1)));
+    }
     void paint(const Slot& s,const Values& v,bool fahrenheit) {
         // warning: the colour from the limits; c: the colour of the number,
         // white with Options > Color coding > Colored values off.
-        const int k=s.key, warning=color(v,k), c=valuedisplay::band(warning);
+        const int k=s.key, warning=color(v,k);
+        const bool quiet=quietCylinder(k);
+        const int c=valuedisplay::band(quiet ? 0 : warning);
         const Reading a=v.r[k];
         double n=a.value;
         char text[40];
@@ -405,6 +421,10 @@ struct Screen {
             label(s.x,s.y,s.size,0,text,s.width); return;
         }
         if(s.kind==DELTA) {
+            if(filteringLoad && !a.ok) {
+                label(s.x,s.y+(s.size-16)/2,16,0,"NO DATA",s.width);
+                return;
+            }
             Reading delta=v.deviation[k-IGN_FIRE_ANGLE_CYL_1];
             if(!delta.ok && a.stale) { label(s.x,s.y+(s.size-19)/2,19,3,"STALE",s.width); return; }
             if(delta.ok) {
@@ -522,7 +542,7 @@ struct Screen {
             const int end=zoneX(s,d.value);
             const bool below=end<centre;
             pill(s.x+(below?end:centre),s.y,(below?centre-end:end-centre)+1,s.size,
-                 ink(limits::ignition(d.value)),below,!below);
+                 quietCylinder(k) ? ink(0,11) : ink(limits::ignition(d.value)),below,!below);
         }
         rect(s.x+centre-1,s.y-3,2,s.size+6,ink(0,12));
         if(k!=IGN_FIRE_ANGLE_CYL_1) return;
@@ -651,17 +671,27 @@ struct Screen {
         return width;
     }
     bool render(const snapshot& data,bool fahrenheit,uint64_t now,const gm::View* meter=0) {
+        if(notice.visible && backgroundPage==NOTICE_BACKGROUND && hasFrame && !force) return false;
         uint64_t relevant=data.valid & page_channels(page);
         bool changed=page && relevant!=(painted.valid & page_channels(page));
         for(unsigned ch=0;page && !changed && ch<CHANNELS;++ch)
             if((relevant & BIT(ch)) && data.value[ch]!=painted.value[ch]) changed=true;
-        uint64_t comparable=page==IGNITION_PAGE && !(staleChannels&(uint64_t(63)<<CYL1)) ? comparable_cylinders(&data,now) : 0;
+        const uint64_t cylinders=uint64_t(63)<<CYL1;
+        uint64_t comparable=page==IGNITION_PAGE && (data.valid & ~staleChannels & cylinders)==cylinders ?
+                            comparable_cylinders(&data,now) : 0;
         if(page==INTAKE_PAGE && (railDifference.ok!=paintedRailDifference.ok ||
            (railDifference.ok && railDifference.value!=paintedRailDifference.value) ||
            tankLitres.ok!=paintedTankLitres.ok ||
            (tankLitres.ok && tankLitres.value!=paintedTankLitres.value) ||
            boostPeakPsi!=paintedBoostPeakPsi)) changed=true;
         if(page==IGNITION_PAGE) {
+            const bool filter=watch!=0;
+            const bool active=filter && comparable && watch->tracking(now);
+            const unsigned pending=active ? watch->unconfirmedColors() : 0;
+            if(filter!=filteringLoad || active!=trackingLoad || pending!=pendingColor) changed=true;
+            pendingColor=pending;
+            filteringLoad=filter;
+            trackingLoad=active;
             if(comparable!=painted.ignition.comparable ||
                (comparable && data.ignition.median!=painted.ignition.median)) changed=true;
             for(unsigned i=0;!changed && i<6;++i)
@@ -674,7 +704,13 @@ struct Screen {
             meterHash=hash;
         }
         const int units=(fahrenheit?1:0)|(bar?2:0);
-        const uint64_t stale=(shownStale() | (staleChannels & BIT(RAIL_TARGET))) & page_channels(page);
+        uint64_t stale=(shownStale() | (staleChannels & BIT(RAIL_TARGET))) & page_channels(page);
+        // A grouped comparison can age out before the individual readings.
+        // Distinguish this from a fresh deviation awaiting confirmation.
+        if(page==IGNITION_PAGE && filteringLoad &&
+           valuedisplay::showStale() && data.ignition.time && now>=data.ignition.time &&
+           now-data.ignition.time>comparison_lifetime(&data.ignition))
+            stale|=cylinders & data.valid;
         if(page && (units!=paintedUnits || stale!=paintedStale)) changed=true;
         const unsigned revision=watch?watch->revision():0;
         if(page>=OIL_PAGE && page<=IGNITION_PAGE && revision!=paintedRevision) changed=true;
@@ -685,14 +721,17 @@ struct Screen {
         }
         for(int i=0;i<hustats::MAX_TABS;++i) if(markers[i]!=paintedMarkers[i]) changed=true;
         if(tabs!=paintedTabs) changed=true;
+        const int background=notice.visible?int(NOTICE_BACKGROUND):page;
+        if(backgroundPage!=background) changed=true;
         if(!force && !direction && !changed) return false;
-        if(backgroundPage!=page) {
+        if(backgroundPage!=background) {
             // Read the latest selected page once even if several detents arrived
             // between presentations.
             unsigned long size=PIXELS;
-            if(!page || uncompress(back,&size,art[page].data,art[page].size)!=0 || size!=PIXELS)
+            const Backplate& plate=notice.visible?noticeBackplate:art[page];
+            if((!notice.visible && !page) || uncompress(back,&size,plate.data,plate.size)!=0 || size!=PIXELS)
                 memset(back,0,PIXELS);
-            backgroundPage=page;
+            backgroundPage=background;
         }
         if(force || changed) {
             memcpy(next,back,PIXELS);
@@ -701,7 +740,9 @@ struct Screen {
             paintedRailDifference=railDifference;
             paintedTankLitres=tankLitres;
             paintedBoostPeakPsi=boostPeakPsi;
-            if(page==G_METER_PAGE) {
+            if(notice.visible) {
+                // The opaque backplate is the whole notice.
+            } else if(page==G_METER_PAGE) {
                 static const gm::View missing={};
                 paintMeter(meter?*meter:missing);
             } else if(page==hustats::STATS_PAGE) {
@@ -718,8 +759,12 @@ struct Screen {
                 for(unsigned i=0;i<sizeof slots/sizeof slots[0];++i)
                     if(slots[i].page==page) paint(slots[i],values,fahrenheit);
                 if(watch) paintPeaks(fahrenheit);
+                if(page==IGNITION_PAGE && filteringLoad) {
+                    const char* state=trackingLoad?"UNDER LOAD":"LIVE ONLY";
+                    label(770-measure(state,17),24,17,trackingLoad?1:0,state,160);
+                }
             }
-            paintMarkers();
+            if(!notice.visible) paintMarkers();
             memcpy(paintedMarkers,markers,sizeof markers);
             paintedTabs=tabs;
             paintedRevision=revision;
@@ -770,6 +815,21 @@ struct Screen {
 
 // Native rotary, touch and swipe callbacks all select a complete dashboard page.
 struct DashboardScreen : Screen {
+    // A marker above a footer tab while one of its values is beyond a limit
+    // (blinking) and afterwards until the tab is opened: steady after amber,
+    // still blinking after red.
+    static bool blinkOn(uint64_t now) { return (now/500)%2==0; }
+    void warningMarkers(drive::Watch& watch,uint64_t now) {
+        const unsigned tab=unsigned(page);
+        // A covered page cannot acknowledge a warning, even if it is selected.
+        if(notice.visible) return;
+        watch.seen(tab,now);
+        for(unsigned i=0;i<unsigned(tabs);++i) {
+            bool blink=false;
+            const unsigned band=i==tab ? 0 : watch.marker(i,now,blink);
+            markers[i]=(unsigned char)(band && (!blink || blinkOn(now)) ? band : 0);
+        }
+    }
     void select(int target,uint64_t now) { Screen::select(target,now,Immediate); }
     // 52010 on: the footers of the six-tab list with Head unit stats.
     unsigned footerImage() const { return (tabs>FOOTER_TABS?52010u:52000u)+page; }

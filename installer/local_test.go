@@ -297,6 +297,7 @@ func TestLocalBuildsKeepTheMostRecent(t *testing.T) {
 // The release build in the repository must pass the same checks, so a ZIP made
 // with tools/package-dashboard.py from a vehicle build is accepted.
 func TestBundledPayloadPassesLocalChecks(t *testing.T) {
+	developerModeOn(t)
 	files := map[string][]byte{}
 	for _, name := range append(slices.Clone(dashboardFiles), widgetDB) {
 		data, err := fs.ReadFile(bundled, dashboardPayload+name)
@@ -307,6 +308,17 @@ func TestBundledPayloadPassesLocalChecks(t *testing.T) {
 	}
 	if err := checkLocalPayload(files); err != nil {
 		t.Fatal(err)
+	}
+	// Existing ZIPs may lack the native pair comment. Only the exact
+	// bundled binaries should be accepted in that case.
+	files["SupraLink.manifest"], _, _ = bytes.Cut(files["SupraLink.manifest"], []byte("<!-- SupraLink native SHA256 "))
+	store := offlineStore{root: t.TempDir()}
+	if _, err := store.importLocal("dashboard.zip", zipFixture(t, dashboardPayload, files)); err != nil {
+		t.Fatal(err)
+	}
+	files["libSupraLink.so"] = append(files["libSupraLink.so"], 0)
+	if _, err := store.importLocal("changed.zip", zipFixture(t, dashboardPayload, files)); err == nil {
+		t.Fatal("accepted a changed plugin without a build fingerprint")
 	}
 }
 
