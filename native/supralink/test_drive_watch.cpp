@@ -82,7 +82,38 @@ static void checkMargin() {
     assert(watch.band(OIL_PAGE,t+5100)==0);
 }
 
+static void checkShutdownPressure() {
+    for(unsigned stopped=0;stopped<2;++stopped) {
+        drive::Watch w;
+        w.observe(read(1000,RPM,1200));
+        w.observe(read(11000,OIL,20));
+        w.observe(read(11000,RPM,1200));
+        w.observe(read(11010,PRESSURE,36));
+        // The pressure channel can reach zero one poll before RPM does.
+        w.observe(read(11100,PRESSURE,0));
+        w.observe(read(11120,RPM,stopped?0:1200));
+        if(stopped) {
+            w.observe(read(13000,RPM,1200));
+            w.observe(read(13010,PRESSURE,36));
+            assert(w.lowestMarginPressure()==36 && !w.redAlert(13010));
+        } else {
+            assert(w.lowestMarginPressure()==0);
+            w.observe(read(12100,PRESSURE,0));
+            assert(w.redAlert(12100));
+        }
+    }
+}
+
 static void checkPressureContinuity() {
+    drive::Watch gap;
+    gap.observe(read(1000,RPM,1200));
+    gap.observe(read(2900,PRESSURE,15));
+    gap.observe(read(4100,RPM,1200));
+    gap.observe(read(4110,PRESSURE,15));
+    assert(!gap.redAlert(4110));
+    gap.observe(read(5110,PRESSURE,15));
+    assert(gap.redAlert(5110));
+
     drive::Watch start;
     start.observe(read(100,RPM,0));
     start.observe(read(200,PRESSURE,0));
@@ -555,6 +586,7 @@ int main() {
     checkPressureBreaks();
     checkPeakResetWhileRunning();
     checkMargin();
+    checkShutdownPressure();
     checkStart();
     checkMarkers();
     checkViewedRedRecovery();

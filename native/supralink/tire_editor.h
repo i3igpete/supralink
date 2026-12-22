@@ -152,9 +152,25 @@ public:
             if(c==original) { cancel(); return true; }
             return turn(settings,field,fFromCelsius(c));
         }
-        // Snap to the 0.05 bar grid first, so every value it shows is a step.
-        const int grid=roundHalf(centibarFromPsi10(from)/5.)*5;
-        return turn(settings,field,psi10FromCentibar(grid+5*detents));
+        if(settings.mode==Off || field<FrontLow || field>RearHigh) return false;
+        const Range& range=settings.ranges[settings.mode-1][axleFor(field)];
+        const int saved=isLow(field)?range.low:range.high;
+        const int cb=centibarFromPsi10(from);
+        int step=roundHalf(cb/5.);
+        if(saved) {
+            // Insert an off-grid saved value between the two adjacent dial
+            // steps. Turning back to it restores the exact stored PSI.
+            const int original=centibarFromPsi10(saved);
+            const int home=(original+4)/5;
+            const bool extra=original%5!=0;
+            if(cb==original) step=home;
+            else if(cb<original) step=cb/5;
+            else step=(cb+4)/5+extra;
+            step+=detents;
+            if(step==home) { cancel(); return true; }
+            if(extra && step>home) --step;
+        } else step+=detents;
+        return turn(settings,field,psi10FromCentibar(step*5));
     }
     Settings preview(const Settings& current) const {
         Settings result = current;

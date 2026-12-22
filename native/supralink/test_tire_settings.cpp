@@ -32,14 +32,25 @@ static void checkMigration(const char *path) {
 }
 
 static void checkClassification(Settings s) {
-    assert(temperatureBand(s, true, 34.999) == 1);
+    // Color the whole degree the driver sees, including native Celsius input.
+    Settings imperial=s;
+    imperial.warmF=97;
+    imperial.hotF=99;
+    assert(temperatureBand(imperial,true,36)==2); // 96.8 F displays as 97 F.
+    assert(temperatureBand(imperial,true,37)==4);
+    assert(temperatureBand(s, true, 34.7) == 1);
+    assert(temperatureBand(s, true, 34.999) == 2);
     assert(temperatureBand(s, true, 35) == 2);
-    assert(temperatureBand(s, true, 59.999) == 2);
+    assert(temperatureBand(s, true, 59.7) == 2);
+    assert(temperatureBand(s, true, 59.999) == 4);
     assert(temperatureBand(s, true, 60) == 4);
     assert(temperatureBand(s, false, 60) == 0);
     assert(temperatureBand(s, true, NAN) == 0);
     assert(pressureBand(s, 0, true, 31) == 5);
     s.mode = Cold;
+    s.ranges[0][0].low=347;
+    s.ranges[0][0].high=348;
+    assert(pressureBand(s,0,true,2.40*14.5037738)==2); // 34.8 PSI on screen.
     s.ranges[0][0].low = 315;
     s.ranges[0][0].high = 335;
     s.ranges[0][1].high = 305;
@@ -51,10 +62,12 @@ static void checkClassification(Settings s) {
     assert(pressureBand(metric,0,true,2.09*14.5037738,true)==1);
     assert(pressureBand(metric,0,true,2.26*14.5037738,true)==4);
     for (unsigned wheel = 0; wheel < 2; ++wheel) {
-        assert(pressureBand(s, wheel, true, 31.4999) == 1);
+        assert(pressureBand(s, wheel, true, 31.44) == 1);
+        assert(pressureBand(s, wheel, true, 31.4999) == 2);
         assert(pressureBand(s, wheel, true, 31.5) == 2);
         assert(pressureBand(s, wheel, true, 33.5) == 2);
-        assert(pressureBand(s, wheel, true, 33.501) == 4);
+        assert(pressureBand(s, wheel, true, 33.501) == 2);
+        assert(pressureBand(s, wheel, true, 33.56) == 4);
     }
     assert(pressureBand(s, 2, true, 32) == 5);
     s.ranges[0][1].low = 290;

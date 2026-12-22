@@ -46,6 +46,10 @@ inline int roundHalf(double v) { return int(v<0?v-.5:v+.5); }
 const double PsiPerBar=14.5037738;
 inline int centibarFromPsi10(int psi10) { return roundHalf(psi10*10/PsiPerBar); }
 inline int centibarFromPsi(double psi) { return roundHalf(psi*100/PsiPerBar); }
+inline int psiTenths(double psi) { return roundHalf(psi*10); }
+inline int displayedTemperature(double celsius,bool metric) {
+    return roundHalf(metric?celsius:celsius*1.8+32);
+}
 inline int celsiusFromF(int f) { return roundHalf((f-32)/1.8); }
 inline int warmStartC(const Settings& s) {
     // Adjacent stored Fahrenheit cutoffs can round to the same degree.
@@ -56,13 +60,9 @@ inline int warmStartC(const Settings& s) {
 
 inline unsigned temperatureBand(const Settings& s, bool fresh, double celsius, bool metric=false) {
     if (!fresh || !(celsius >= -60 && celsius <= 200)) return 0;
-    if (metric) {
-        const int shown=roundHalf(celsius);
-        if (shown < warmStartC(s)) return 1;
-        return shown < celsiusFromF(s.hotF) ? 2 : 4;
-    }
-    if (celsius < (s.warmF - 32) / 1.8) return 1;
-    return celsius < (s.hotF - 32) / 1.8 ? 2 : 4;
+    const int shown=displayedTemperature(celsius,metric);
+    if (shown < (metric ? warmStartC(s) : s.warmF)) return 1;
+    return shown < (metric ? celsiusFromF(s.hotF) : s.hotF) ? 2 : 4;
 }
 
 inline unsigned pressureBand(const Settings& s, unsigned corner, bool fresh, double psi, bool metric=false) {
@@ -75,8 +75,9 @@ inline unsigned pressureBand(const Settings& s, unsigned corner, bool fresh, dou
         if (shown < centibarFromPsi10(range.low)) return 1;
         return shown > centibarFromPsi10(range.high) ? 4 : 2;
     }
-    if (psi < range.low / 10.0) return 1;
-    return psi > range.high / 10.0 ? 4 : 2;
+    const int shown=psiTenths(psi);
+    if (shown < range.low) return 1;
+    return shown > range.high ? 4 : 2;
 }
 
 // This local head-unit record consists only of 32-bit words. Validate the

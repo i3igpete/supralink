@@ -247,7 +247,10 @@ public:
         // An expired warning starts a new event even if its next sample is red again.
         for(unsigned tab=0;tab<TABS;++tab)
             if(viewedRed[tab]) viewedRed[tab]&=warnings(tab,s.time).red;
-        if(s.link_generation!=pressureLink || (s.updated & ~s.valid & (BIT(PRESSURE)|BIT(RPM)))) {
+        // Drop the old pair together on RPM expiry. Otherwise the first
+        // returning RPM can restart a hold from the pre-gap pressure.
+        if((at[RPM] && !current(RPM,s.time)) || s.link_generation!=pressureLink ||
+           (s.updated & ~s.valid & (BIT(PRESSURE)|BIT(RPM)))) {
             at[PRESSURE]=at[RPM]=marginAt=pressureSince=0;
             pressureLink=s.link_generation;
         }
@@ -278,7 +281,11 @@ public:
             if(apart<=PAIR_MS) {
                 margin=value[PRESSURE]-limits::oilPressureFloor(value[RPM],value[OIL]);
                 marginAt=at[PRESSURE];
-                if(keep(MARGIN_MIN,margin,true)) marginPressure=value[PRESSURE];
+                // At shutdown zero pressure can arrive just before zero RPM.
+                // Keep the live band, but wait for a paired running RPM at or
+                // after that zero before keeping it as a drive minimum.
+                if((value[PRESSURE]!=0 || at[RPM]>=at[PRESSURE]) &&
+                   keep(MARGIN_MIN,margin,true)) marginPressure=value[PRESSURE];
             }
         }
         const bool most=(s.recent_tires & SNAPSHOT_DME_MOST)!=0;

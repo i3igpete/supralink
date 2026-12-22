@@ -601,11 +601,17 @@ class SupraLink: public bmw::PluginApp {
             if(valid(ch) && barUnit()) {
                 const int cb=tires::centibarFromPsi(data.value[ch]);
                 snprintf(s,sizeof s,"%d.%02d bar",cb/100,cb%100);
-            } else if(valid(ch)) snprintf(s,sizeof s,"%.1f PSI",data.value[ch]);
-            else snprintf(s,sizeof s,"-- %s",psiUnit());
-            const unsigned heat=tires::temperatureBand(tireSettings,valid(ch+1),data.value[ch+1],!fahrenheit(6));
+            } else if(valid(ch)) {
+                const int psi10=tires::psiTenths(data.value[ch]);
+                snprintf(s,sizeof s,"%d.%d PSI",psi10/10,psi10%10);
+            } else snprintf(s,sizeof s,"-- %s",psiUnit());
+            const bool metricTemp=!fahrenheit(6);
+            const unsigned heat=tires::temperatureBand(tireSettings,valid(ch+1),data.value[ch+1],metricTemp);
             text(8+2*i,s,tires::pressureBand(tireSettings,i,valid(ch),data.value[ch],barUnit()));
-            temp(9+2*i,ch+1,6,heat);
+            const char unit=metricTemp?'C':'F';
+            if(heat) snprintf(s,sizeof s,"%d^%c",tires::displayedTemperature(data.value[ch+1],metricTemp),unit);
+            else snprintf(s,sizeof s,"--^%c",unit);
+            text(9+2*i,s,heat,staleTag(ch+1));
             image(9+i,51900+heat);
         }
         image(8,51800+(peak.value?1+step(peak.value,-14.5038,29.0076,90):0));

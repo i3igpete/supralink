@@ -166,6 +166,26 @@ int main() {
         assert(metric.rotate(m,FrontHigh,2,true));
         pressureSummary(text,sizeof text,metric.preview(m),0,NoField,true);
         assert(!strcmp(text,"Warmed up bar: 2.07 to 2.25"));
+        // Reversing the dial restores the exact original tenths of PSI,
+        // including off-grid limits and different values displaying 2.10 bar.
+        for(int low=300;low<=305;++low) {
+            m.ranges[1][0].low=low;
+            m.ranges[1][0].high=330;
+            for(int step=-3;step<=3;++step) if(step) {
+                metric.cancel();
+                assert(metric.rotate(m,FrontLow,step,true));
+                assert(metric.rotate(m,FrontLow,-step,true));
+                assert(metric.preview(m).ranges[1][0].low==low);
+                assert(metric.confirm(path,m,FrontLow) && m.ranges[1][0].low==low);
+            }
+        }
+        // The opposite endpoint can stop the dial between two grid steps.
+        m.ranges[1][0].low=300;
+        m.ranges[1][0].high=304;
+        assert(metric.rotate(m,FrontLow,1,true) && metric.preview(m).ranges[1][0].low==303);
+        assert(metric.rotate(m,FrontLow,-1,true) && metric.preview(m).ranges[1][0].low==300);
+        assert(metric.rotate(m,FrontHigh,-1,true) && metric.preview(m).ranges[1][0].high==301);
+        assert(metric.rotate(m,FrontHigh,1,true) && metric.preview(m).ranges[1][0].high==304);
         // Every 0.05 bar step maps back to itself.
         for(int cb=5;cb<=685;cb+=5) assert(centibarFromPsi10(psi10FromCentibar(cb))==cb);
     }
