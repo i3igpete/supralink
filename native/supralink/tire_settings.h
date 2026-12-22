@@ -43,6 +43,9 @@ inline bool valid(const Settings& s) {
 }
 
 inline int roundHalf(double v) { return int(v<0?v-.5:v+.5); }
+const double PsiPerBar=14.5037738;
+inline int centibarFromPsi10(int psi10) { return roundHalf(psi10*10/PsiPerBar); }
+inline int centibarFromPsi(double psi) { return roundHalf(psi*100/PsiPerBar); }
 inline int celsiusFromF(int f) { return roundHalf((f-32)/1.8); }
 inline int warmStartC(const Settings& s) {
     // Adjacent stored Fahrenheit cutoffs can round to the same degree.
@@ -54,18 +57,24 @@ inline int warmStartC(const Settings& s) {
 inline unsigned temperatureBand(const Settings& s, bool fresh, double celsius, bool metric=false) {
     if (!fresh || !(celsius >= -60 && celsius <= 200)) return 0;
     if (metric) {
-        if (celsius < warmStartC(s)) return 1;
-        return celsius < celsiusFromF(s.hotF) ? 2 : 4;
+        const int shown=roundHalf(celsius);
+        if (shown < warmStartC(s)) return 1;
+        return shown < celsiusFromF(s.hotF) ? 2 : 4;
     }
     if (celsius < (s.warmF - 32) / 1.8) return 1;
     return celsius < (s.hotF - 32) / 1.8 ? 2 : 4;
 }
 
-inline unsigned pressureBand(const Settings& s, unsigned corner, bool fresh, double psi) {
+inline unsigned pressureBand(const Settings& s, unsigned corner, bool fresh, double psi, bool metric=false) {
     if (!fresh || corner >= 4 || !(psi >= 0 && psi <= 100)) return 0;
     if (s.mode == Off) return 5;
     const Range& range = s.ranges[s.mode - 1][corner / 2];
     if (!range.low || !range.high) return 5;
+    if (metric) {
+        const int shown=centibarFromPsi(psi);
+        if (shown < centibarFromPsi10(range.low)) return 1;
+        return shown > centibarFromPsi10(range.high) ? 4 : 2;
+    }
     if (psi < range.low / 10.0) return 1;
     return psi > range.high / 10.0 ? 4 : 2;
 }

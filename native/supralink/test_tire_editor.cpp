@@ -116,6 +116,10 @@ int main() {
         assert(temperatureBand(narrow,true,36,true)==4);
         temperatureSummary(text,sizeof text,load(path),false);
         assert(!strcmp(text,"Cold <96  Warm 96  Hot 97+ F"));
+        assert(metric.rotate(narrow,HotStart,1,true));
+        assert(metric.rotate(narrow,HotStart,-1,true));
+        assert(metric.preview(narrow).hotF==97);
+        metric.cancel();
         assert(metric.rotate(narrow,WarmStart,-1,true));
         temperatureSummary(text,sizeof text,metric.preview(narrow),true);
         assert(!strcmp(text,"Cold <34  Warm 34-35  Hot 36+ C"));
@@ -124,6 +128,8 @@ int main() {
         temperatureSummary(text,sizeof text,metric.preview(m),true);
         assert(!strcmp(text,"Cold <36  Warm 36-59  Hot 60+ C"));
         assert(temperatureBand(metric.preview(m),true,36,true)==2);
+        // Factory 96 F converts to 35.556 C, displayed as 36 C.
+        assert(temperatureBand(metric.preview(m),true,64/1.8,true)==2);
         assert(temperatureBand(metric.preview(m),true,35,true)==1);
         assert(metric.rotate(m,WarmStart,1,true) && metric.preview(m).warmF==99);
         assert(metric.rotate(m,WarmStart,-2,true) && metric.preview(m).warmF==95);

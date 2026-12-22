@@ -43,6 +43,13 @@ static void checkClassification(Settings s) {
     s.ranges[0][0].low = 315;
     s.ranges[0][0].high = 335;
     s.ranges[0][1].high = 305;
+    Settings metric=s;
+    metric.ranges[0][0].low=305; // 2.10 bar rounded to tenths of a PSI
+    metric.ranges[0][0].high=326; // 2.25 bar
+    assert(pressureBand(metric,0,true,2.10*14.5037738,true)==2);
+    assert(pressureBand(metric,0,true,2.25*14.5037738,true)==2);
+    assert(pressureBand(metric,0,true,2.09*14.5037738,true)==1);
+    assert(pressureBand(metric,0,true,2.26*14.5037738,true)==4);
     for (unsigned wheel = 0; wheel < 2; ++wheel) {
         assert(pressureBand(s, wheel, true, 31.4999) == 1);
         assert(pressureBand(s, wheel, true, 31.5) == 2);

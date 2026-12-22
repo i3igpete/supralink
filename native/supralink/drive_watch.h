@@ -183,7 +183,7 @@ class Watch {
     }
     // The oil pressure band as read, before PRESSURE_HOLD_MS.
     unsigned pressureBand(uint64_t now) const {
-        if(!current(PRESSURE,now) || !running(now)) return 0;
+        if(!current(PRESSURE,now) || !running(now) || at[PRESSURE]<engineSince) return 0;
         const bool modelled=marginAt==at[PRESSURE];
         return limits::oilPressure(value[PRESSURE],modelled,margin,0);
     }

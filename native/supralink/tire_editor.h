@@ -31,8 +31,7 @@ inline int clamp(int value, int low, int high) {
 // The settings keep whole degrees F and tenths of a PSI. With Options > Units
 // set to Metric the menu shows and turns whole degrees C and 0.05 bar steps.
 inline int fFromCelsius(int c) { return roundHalf(c*1.8+32); }
-inline int centibarFromPsi10(int psi10) { return roundHalf(psi10/1.450377); }
-inline int psi10FromCentibar(int centibar) { return roundHalf(centibar*1.450377); }
+inline int psi10FromCentibar(int centibar) { return roundHalf(centibar*PsiPerBar/10); }
 // "2.35 bar" or "34.1 PSI" without the unit.
 inline void pressureText(char *out,unsigned size,int psi10,bool metric) {
     if(metric) {
@@ -146,8 +145,11 @@ public:
             const int warm=warmStartC(shown), hot=celsiusFromF(shown.hotF);
             const int start=field==WarmStart ? warm : hot;
             const int c=field==WarmStart ? clamp(start+detents,celsiusFromF(MinimumF),hot-1)
-                                        : clamp(start+detents,warm+1,celsiusFromF(MaximumF));
+                                        : clamp(start+detents,warmStartC(settings)+1,celsiusFromF(MaximumF));
             if(c==start) return true;
+            // A round trip on the knob must preserve the exact saved Fahrenheit value.
+            const int original=field==WarmStart ? warmStartC(settings) : celsiusFromF(settings.hotF);
+            if(c==original) { cancel(); return true; }
             return turn(settings,field,fFromCelsius(c));
         }
         // Snap to the 0.05 bar grid first, so every value it shows is a step.

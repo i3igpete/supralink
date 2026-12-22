@@ -83,6 +83,15 @@ static void checkMargin() {
 }
 
 static void checkPressureContinuity() {
+    drive::Watch start;
+    start.observe(read(100,RPM,0));
+    start.observe(read(200,PRESSURE,0));
+    start.observe(read(1400,RPM,1200));
+    start.observe(read(1410,PRESSURE,15));
+    assert(!start.redAlert(1410)); // Pre-start zero is not a running sample.
+    start.observe(read(2410,PRESSURE,15));
+    assert(start.redAlert(2410));
+
     drive::Watch w;
     w.observe(read(1000,RPM,1200));
     w.observe(read(1010,PRESSURE,15));
