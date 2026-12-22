@@ -59,6 +59,7 @@ static void checkMargin() {
     assert(watch.peak(drive::MARGIN_MIN)==2 && watch.lowestMarginPressure()==floor+2);
     // Amber marks the tab only once it lasted a second.
     assert(watch.band(OIL_PAGE,t+1100)==0);
+    watch.observe(read(t+2000,RPM,3000));
     watch.observe(read(t+2100,PRESSURE,floor+2));
     assert(watch.band(OIL_PAGE,t+2100)==3);
     // Pressure and engine speed too far apart are no pair.
@@ -73,8 +74,85 @@ static void checkMargin() {
     assert(watch.band(OIL_PAGE,t+3400)==0);
     watch.observe(read(t+3500,PRESSURE,floor-6));
     assert(watch.band(OIL_PAGE,t+3500)==0);
+    watch.observe(read(t+4400,RPM,3000));
     watch.observe(read(t+4500,PRESSURE,floor-6));
     assert(watch.band(OIL_PAGE,t+4500)==4);
+    // A fresh high pressure cannot inherit a low margin from an older pair.
+    watch.observe(read(t+5100,PRESSURE,60));
+    assert(watch.band(OIL_PAGE,t+5100)==0);
+}
+
+static void checkPressureContinuity() {
+    drive::Watch w;
+    w.observe(read(1000,RPM,1200));
+    w.observe(read(1010,PRESSURE,15));
+    w.observe(read(2010,RPM,1200));
+    w.observe(read(2020,COOLANT,80));
+    assert(!w.redAlert(2020)); // Only one pressure sample.
+    w.observe(read(2030,PRESSURE,15));
+    assert(w.redAlert(2030));
+    w.seen(OIL_PAGE,2030);
+    w.observe(read(6000,RPM,1200));
+    w.observe(read(6010,PRESSURE,15));
+    assert(!w.redAlert(6010)); // No confirmation across an expired sample.
+    w.observe(read(6500,RPM,0));
+    w.observe(read(7500,RPM,1200));
+    w.observe(read(7510,PRESSURE,15));
+    assert(!w.redAlert(7510));
+    w.observe(read(8509,PRESSURE,15));
+    assert(!w.redAlert(8509));
+    w.observe(read(8510,PRESSURE,15));
+    assert(w.redAlert(8510));
+}
+
+static void checkPeakResetWhileRunning() {
+    drive::Watch w;
+    w.observe(read(1000,RPM,3000));
+    w.observe(read(11000,RPM,3000));
+    w.reset();
+    w.observe(read(11100,OIL,90));
+    w.observe(read(11100,RPM,3000));
+    w.observe(read(11100,PRESSURE,30));
+    assert(w.has(drive::MARGIN_MIN) && w.peak(drive::MARGIN_MIN)==-9);
+    w.observe(read(12100,RPM,3000));
+    w.observe(read(12100,PRESSURE,30));
+    assert(w.redAlert(12100));
+    w.observe(read(12200,RPM,0));
+    w.reset();
+    w.observe(read(13000,RPM,3000));
+    w.observe(read(13000,OIL,90));
+    w.observe(read(13000,PRESSURE,30));
+    assert(!w.has(drive::MARGIN_MIN));
+}
+
+static void checkPressureBreaks() {
+    for(unsigned fault=0;fault<3;++fault) {
+        drive::Watch w;
+        w.observe(read(1000,RPM,1100));
+        w.observe(read(1020,PRESSURE,15));
+        snapshot interrupted=read(1600,fault==0?PRESSURE:RPM,1100);
+        if(fault==2) interrupted.link_generation=1;
+        else interrupted.valid=0;
+        w.observe(interrupted);
+        snapshot pair=read(2050,PRESSURE,15);
+        pair.link_generation=interrupted.link_generation;
+        pair.updated|=BIT(RPM);
+        put(&pair,RPM,1100);
+        w.observe(pair);
+        assert(!w.redAlert(2050));
+        pair.time=3050;
+        w.observe(pair);
+        assert(w.redAlert(3050));
+    }
+    // RPM just after the start window cannot pull an earlier pressure into peaks.
+    drive::Watch w;
+    w.observe(read(1000,RPM,3000));
+    w.observe(read(10900,OIL,90));
+    w.observe(read(10999,PRESSURE,30));
+    w.observe(read(11000,RPM,3000));
+    assert(!w.has(drive::MARGIN_MIN));
+    w.observe(read(11001,PRESSURE,30));
+    assert(w.has(drive::MARGIN_MIN));
 }
 
 // A cold start: the engine flares to 2000 RPM while the pressure builds.
@@ -464,6 +542,9 @@ int main() {
     carried.updated=0;
     flow.observe(carried);
     assert(!flow.has(drive::FUEL_FLOW_MAX));
+    checkPressureContinuity();
+    checkPressureBreaks();
+    checkPeakResetWhileRunning();
     checkMargin();
     checkStart();
     checkMarkers();

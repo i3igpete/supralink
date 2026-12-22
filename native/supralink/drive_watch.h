@@ -26,6 +26,7 @@ inline unsigned expiry(unsigned ch) { return ch==PRESSURE || ch==RPM ? 3000 : 20
 
 class Watch {
     uint64_t at[CHANNELS], sweepAt, marginAt, engineSince, pressureSince;
+    unsigned pressureLink;
     double value[CHANNELS], peakValue[PEAKS], retardValue[6], margin, marginPressure;
     struct Warnings {
         uint64_t red;
@@ -183,7 +184,7 @@ class Watch {
     // The oil pressure band as read, before PRESSURE_HOLD_MS.
     unsigned pressureBand(uint64_t now) const {
         if(!current(PRESSURE,now) || !running(now)) return 0;
-        const bool modelled=settled(now) && marginAt && now>=marginAt && now-marginAt<=expiry(PRESSURE);
+        const bool modelled=marginAt==at[PRESSURE];
         return limits::oilPressure(value[PRESSURE],modelled,margin,0);
     }
     static unsigned higher(unsigned a,unsigned b) { return a>b ? a : b; }
@@ -197,7 +198,9 @@ class Watch {
             break;
         case OIL_PAGE:
             if(current(OIL,now)) result.add(OIL,limits::fluid(value[OIL],lim.oilHotC));
-            if(pressureSince && now>=pressureSince && now-pressureSince>=PRESSURE_HOLD_MS)
+            // Only a later pressure sample can complete the hold.
+            if(pressureSince && at[PRESSURE]>=pressureSince &&
+               at[PRESSURE]-pressureSince>=PRESSURE_HOLD_MS)
                 result.add(PRESSURE,pressureBand(now));
             if(current(COOLANT,now)) result.add(COOLANT,limits::fluid(value[COOLANT],lim.coolantHotC));
             if(current(RADIATOR,now)) result.add(RADIATOR,limits::radiator(value[RADIATOR]));
@@ -213,7 +216,7 @@ class Watch {
     }
 
 public:
-    Watch():revisionCount(0) { reset(); }
+    Watch():engineSince(0),revisionCount(0) { reset(); }
     void reset() {
         __builtin_memset(at,0,sizeof at);
         __builtin_memset(value,0,sizeof value);
@@ -221,7 +224,9 @@ public:
         onMost=false;
         loadLink=loadVisit=0;
         clearLoad();
-        sweepAt=marginAt=engineSince=pressureSince=0;
+        // Reset peak values does not restart the engine.
+        sweepAt=marginAt=pressureSince=0;
+        pressureLink=0;
         peakSet=retardSet=0;
         sweepWarnings=Warnings();
         __builtin_memset(viewedRed,0,sizeof viewedRed);
@@ -242,6 +247,14 @@ public:
         // An expired warning starts a new event even if its next sample is red again.
         for(unsigned tab=0;tab<TABS;++tab)
             if(viewedRed[tab]) viewedRed[tab]&=warnings(tab,s.time).red;
+        if(s.link_generation!=pressureLink || (s.updated & ~s.valid & (BIT(PRESSURE)|BIT(RPM)))) {
+            at[PRESSURE]=at[RPM]=marginAt=pressureSince=0;
+            pressureLink=s.link_generation;
+        }
+        // Check the previous samples before replacing them. A gap, or an
+        // unpaired reading superseded by the next one, breaks continuity.
+        if(!current(PRESSURE,s.time) || !running(s.time) ||
+           ((fresh & BIT(PRESSURE)) && !pressureBand(s.time))) pressureSince=0;
         for(unsigned ch=0;ch<CHANNELS;++ch)
             if(fresh & BIT(ch)) { at[ch]=s.time; value[ch]=s.value[ch]; }
         raise(OIL_MAX,OIL,fresh); raise(COOLANT_MAX,COOLANT,fresh); raise(TRANS_MAX,TRANS,fresh);
@@ -253,18 +266,18 @@ public:
         raise(FUEL_TEMP_MAX,FUEL_TEMP,fresh);
         raise(FUEL_FLOW_MAX,FUEL_FLOW,fresh);
         if(fresh & BIT(RPM)) {
-            if(value[RPM]<RUNNING_RPM) engineSince=0;
+            if(value[RPM]<RUNNING_RPM) engineSince=at[PRESSURE]=marginAt=pressureSince=0;
             else if(!engineSince) engineSince=s.time;
         }
         // One margin from a pressure and an engine speed read together. The
         // model needs a running engine past its start; at rest the pressure is
         // simply zero.
         if((fresh & (BIT(PRESSURE)|BIT(RPM))) && current(PRESSURE,s.time) && running(s.time) &&
-           settled(s.time) && current(OIL,s.time)) {
+           settled(at[PRESSURE]) && current(OIL,s.time)) {
             const uint64_t apart=at[PRESSURE]>at[RPM] ? at[PRESSURE]-at[RPM] : at[RPM]-at[PRESSURE];
             if(apart<=PAIR_MS) {
                 margin=value[PRESSURE]-limits::oilPressureFloor(value[RPM],value[OIL]);
-                marginAt=s.time;
+                marginAt=at[PRESSURE];
                 if(keep(MARGIN_MIN,margin,true)) marginPressure=value[PRESSURE];
             }
         }
@@ -277,8 +290,11 @@ public:
         }
         if(most) mostIgnition(s);
         else hsfzIgnition(s);
-        if(!pressureBand(s.time)) pressureSince=0;
-        else if(!pressureSince) pressureSince=s.time;
+        if(pressureBand(s.time)) {
+            if(!pressureSince) pressureSince=at[PRESSURE];
+        } else if(marginAt==at[PRESSURE] || !settled(at[PRESSURE])) {
+            pressureSince=0;
+        }
         for(unsigned tab=0;tab<TABS;++tab) {
             const Warnings active=warnings(tab,s.time);
             viewedRed[tab]&=active.red;
