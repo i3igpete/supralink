@@ -106,9 +106,25 @@ int main() {
         temperatureSummary(text,sizeof text,m,true);
         assert(!strcmp(text,"Cold <35  Warm 35-59  Hot 60+ C"));
         Editor metric;
+        Settings narrow=m;
+        narrow.warmF=96;
+        narrow.hotF=97;
+        assert(save(path,narrow));
+        temperatureSummary(text,sizeof text,load(path),true);
+        assert(!strcmp(text,"Cold <35  Warm 35  Hot 36+ C"));
+        assert(temperatureBand(narrow,true,35,true)==2);
+        assert(temperatureBand(narrow,true,36,true)==4);
+        temperatureSummary(text,sizeof text,load(path),false);
+        assert(!strcmp(text,"Cold <96  Warm 96  Hot 97+ F"));
+        assert(metric.rotate(narrow,WarmStart,-1,true));
+        temperatureSummary(text,sizeof text,metric.preview(narrow),true);
+        assert(!strcmp(text,"Cold <34  Warm 34-35  Hot 36+ C"));
+        metric.cancel();
         assert(metric.rotate(m,WarmStart,1,true) && metric.preview(m).warmF==97);
         temperatureSummary(text,sizeof text,metric.preview(m),true);
         assert(!strcmp(text,"Cold <36  Warm 36-59  Hot 60+ C"));
+        assert(temperatureBand(metric.preview(m),true,36,true)==2);
+        assert(temperatureBand(metric.preview(m),true,35,true)==1);
         assert(metric.rotate(m,WarmStart,1,true) && metric.preview(m).warmF==99);
         assert(metric.rotate(m,WarmStart,-2,true) && metric.preview(m).warmF==95);
         metric.cancel();
@@ -125,6 +141,14 @@ int main() {
         assert(!strcmp(text,"Cold <139  Warm 139  Hot 140+ F"));
         // Every whole degree C maps back to itself.
         for(int c=-60;c<=200;++c) assert(celsiusFromF(fFromCelsius(c))==c);
+        // All legal one-degree F ranges still have a warm reading in Celsius.
+        for(int start=MinimumF;start<MaximumF;++start) {
+            narrow.warmF=start;
+            narrow.hotF=start+1;
+            const int hot=celsiusFromF(start+1);
+            assert(temperatureBand(narrow,true,hot-1,true)==2);
+            assert(temperatureBand(narrow,true,hot,true)==4);
+        }
         m.mode=Warmed;
         pressureSummary(text,sizeof text,m,0,NoField,true);
         assert(!strcmp(text,"Warmed up bar: unset (dial 2.07)"));

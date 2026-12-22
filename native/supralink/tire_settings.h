@@ -42,8 +42,21 @@ inline bool valid(const Settings& s) {
     return true;
 }
 
-inline unsigned temperatureBand(const Settings& s, bool fresh, double celsius) {
+inline int roundHalf(double v) { return int(v<0?v-.5:v+.5); }
+inline int celsiusFromF(int f) { return roundHalf((f-32)/1.8); }
+inline int warmStartC(const Settings& s) {
+    // Adjacent stored Fahrenheit cutoffs can round to the same degree.
+    // Keep Hot at the selected limit and give Warm the preceding degree.
+    const int warm=celsiusFromF(s.warmF), hot=celsiusFromF(s.hotF);
+    return warm<hot ? warm : hot-1;
+}
+
+inline unsigned temperatureBand(const Settings& s, bool fresh, double celsius, bool metric=false) {
     if (!fresh || !(celsius >= -60 && celsius <= 200)) return 0;
+    if (metric) {
+        if (celsius < warmStartC(s)) return 1;
+        return celsius < celsiusFromF(s.hotF) ? 2 : 4;
+    }
     if (celsius < (s.warmF - 32) / 1.8) return 1;
     return celsius < (s.hotF - 32) / 1.8 ? 2 : 4;
 }

@@ -30,12 +30,9 @@ inline int clamp(int value, int low, int high) {
 
 // The settings keep whole degrees F and tenths of a PSI. With Options > Units
 // set to Metric the menu shows and turns whole degrees C and 0.05 bar steps.
-inline int roundHalf(double v) { return int(v<0?v-.5:v+.5); }
-inline int celsiusFromF(int f) { return roundHalf((f-32)/1.8); }
 inline int fFromCelsius(int c) { return roundHalf(c*1.8+32); }
 inline int centibarFromPsi10(int psi10) { return roundHalf(psi10/1.450377); }
 inline int psi10FromCentibar(int centibar) { return roundHalf(centibar*1.450377); }
-inline int shownTemperature(int f,bool metric) { return metric?celsiusFromF(f):f; }
 // "2.35 bar" or "34.1 PSI" without the unit.
 inline void pressureText(char *out,unsigned size,int psi10,bool metric) {
     if(metric) {
@@ -49,7 +46,7 @@ inline void pressureText(char *out,unsigned size,int psi10,bool metric) {
 // The three bands share two cutoffs, so they always meet without a gap or an
 // overlap: Cold ends where Warm begins, and Warm ends where Hot begins.
 inline void temperatureSummary(char *out,unsigned size,const Settings& s,bool metric=false) {
-    const int warm=shownTemperature(s.warmF,metric), hot=shownTemperature(s.hotF,metric);
+    const int warm=metric?warmStartC(s):s.warmF, hot=metric?celsiusFromF(s.hotF):s.hotF;
     const char *unit=metric?"C":"F";
     if(hot-1>warm)
         snprintf(out,size,"Cold <%d  Warm %d-%d  Hot %d+ %s",warm,warm,hot-1,hot,unit);
@@ -145,9 +142,12 @@ public:
         if(!metric) return turn(settings,field,from+detents);
         if(field==WarmStart || field==HotStart) {
             // Keep Warm at least one whole degree C wide, as it is in F.
-            int c=celsiusFromF(from)+detents;
-            if(field==WarmStart) { const int top=celsiusFromF(settings.hotF)-1; if(c>top) c=top; }
-            else { const int bottom=celsiusFromF(settings.warmF)+1; if(c<bottom) c=bottom; }
+            const Settings shown=preview(settings);
+            const int warm=warmStartC(shown), hot=celsiusFromF(shown.hotF);
+            const int start=field==WarmStart ? warm : hot;
+            const int c=field==WarmStart ? clamp(start+detents,celsiusFromF(MinimumF),hot-1)
+                                        : clamp(start+detents,warm+1,celsiusFromF(MaximumF));
+            if(c==start) return true;
             return turn(settings,field,fFromCelsius(c));
         }
         // Snap to the 0.05 bar grid first, so every value it shows is a step.

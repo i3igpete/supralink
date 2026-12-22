@@ -599,7 +599,7 @@ class SupraLink: public bmw::PluginApp {
         for(unsigned i=0;i<4;++i) {
             unsigned ch=FL_P+2*i;
             if(valid(ch)) snprintf(s,sizeof s,"%.1f %s",pressure(data.value[ch]),psiUnit()); else snprintf(s,sizeof s,"-- %s",psiUnit());
-            const unsigned heat=tires::temperatureBand(tireSettings,valid(ch+1),data.value[ch+1]);
+            const unsigned heat=tires::temperatureBand(tireSettings,valid(ch+1),data.value[ch+1],!fahrenheit(6));
             text(8+2*i,s,tires::pressureBand(tireSettings,i,valid(ch),data.value[ch]));
             temp(9+2*i,ch+1,6,heat);
             image(9+i,51900+heat);
