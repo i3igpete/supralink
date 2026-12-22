@@ -195,6 +195,41 @@ Framebuffer checks on the styled dashboard verified the turbo artwork, centered 
 
 The host replay compared all 17 populated outputs against the pinned Supra decoders. The upstream stock collector's paced transport test exceeded its ten-second deadline on both the feature checkout and an independent export of its base commit. Vehicle firmware T24081I has not been tested with this package.
 
+## Dashboard artwork
+
+The five driving pages use original fixed-width strokes in `bold_art.py` and
+Arial Bold for labels and units. The optional Stats page retains the original
+font mask. The build uses the checked-in atlases and image database. Only
+artwork regeneration needs a licensed local copy of Arial Bold.
+
+Run from this directory with Python 3.12 and Pillow 10.2.0 on Ubuntu.
+The reference `arialbd.ttf` has SHA-256
+`4d59199834e7439c67ea4949407639961060b21b173833f566eb60ac6fd8f5af`.
+
+```sh
+python3 -B generate_dashboard_art.py --fonts "$WINDOWS_FONTS"
+```
+
+This refreshes the four detail backplates in both sizes, footer captions
+around the existing icon tiles, both generated atlases and the RHMI image
+archive. Use the native build and bundled payload sync in the root README
+after regeneration. The 1280 × 480 compositor draws the changing masks
+at panel resolution. It filters fixed Home, peak and footer sprites at
+build time. RHMI keeps its 1172 × 446 layout and touch targets.
+
+After running `bash tools/test-host.sh` from the repository root, capture
+the in-memory Screen frames with the following commands from the root.
+
+```sh
+mkdir -p build/frames
+(cd build/frames && ../tests/test-fullscreen --frames)
+```
+
+Each file contains 1280 × 480 pixels in BGRA byte order without row padding.
+The 20 fixtures cover imperial and metric units with normal and stress inputs.
+Home uses synthetic readouts and bar states. The detail pages consume
+synthetic snapshots and history. These checks do not measure vehicle latency.
+
 ## Build and test
 
 From this directory on Linux, supply the staged firmware root, the ARM-capable Clang and LLD paths for the plugin, QNX SDP 6.5 for the diagnostic worker, and an output directory. The worker uses the same qcc ARM configuration as the stock native build. The default build uses the emulator's isolated socket stack and guest-forwarded port 46801. An explicitly configured vehicle build accepts the IPv4 address identified by Supra ENET discovery through `SUPRALINK_VEHICLE_GATEWAY` and uses port 6801.
@@ -202,10 +237,8 @@ From this directory on Linux, supply the staged firmware root, the ARM-capable C
 For an installer-managed vehicle build, set `SUPRALINK_VEHICLE_GATEWAY=installer` when invoking `build.sh` and supply the T24081I runtime root. The worker reads the gateway from `gateway-ip.txt` in its own folder, which the Windows installer writes, then from `/var/opt/hmi/data/ID5/gateway-ip.txt`, which iDriveDeck's installer shares between its apps, and otherwise uses the installer's default `169.254.21.3`. The worker uses this gateway on port 6801 for ENET only and for Ethernet fallback in Auto. Package the result in a separate output directory from the emulator build. The resulting ZIP contains the six native files of the SupraLink folder. The stock Windows installer embeds its own apps at build time.
 
 ```sh
-# Use Arial Bold and Arial for the dashboard text metrics. Regenerate the
-# six-tab sprites after changing any of the five original footer images.
-python3 stats_footer.py --fonts "$WINDOWS_FONTS"
-python3 notice_art.py --fonts "$WINDOWS_FONTS"
+# Rebuild optional Stats tiles and the notice only when their artwork changes.
+# Run generate_dashboard_art.py last to refresh the driving page captions.
 python3 resources.py "$OUT/SupraLink" --font "$WINDOWS_FONTS/arialbd.ttf" --regular "$WINDOWS_FONTS/arial.ttf"
 bash build.sh "$STAGED_ROOT" "$OUT"
 python3 package.py "$OUT/SupraLink" "$OUT/SupraLink-emulator.zip"

@@ -30,7 +30,22 @@ static const double BAR_SCALE_TOP_PSI=6*14.5038;
 // The oil pressure margin bar spans -15 to +45 PSI, in metric -1 to +3 bar.
 static const double BAR_MARGIN_LOW_PSI=-1*14.5038, BAR_MARGIN_HIGH_PSI=3*14.5038;
 struct Screen {
-    unsigned char back[PIXELS], next[PIXELS], prior[PIXELS], raw[PIXELS+HEIGHT], png[PIXELS+4096];
+    enum { PanelWidth=1280, PanelHeight=430, Capacity=PanelWidth*PanelHeight };
+    unsigned char back[Capacity], next[Capacity], prior[PIXELS], raw[Capacity+PanelHeight], png[PIXELS+4096];
+    int width,height;
+    int px(int x) const { return width==WIDTH?x:readout::panelX(x); }
+    int py(int y) const { return height==HEIGHT?y:readout::panelY(y); }
+    // Dashboard selections are immediate. Slides and PNG output use RHMI dimensions.
+    void setPanel(bool enabled) {
+        const bool large=enabled && !notice.visible && page>=OIL_PAGE && page<=G_METER_PAGE;
+        if(large==(width==PanelWidth)) return;
+        width=large?int(PanelWidth):int(WIDTH);
+        height=large?int(PanelHeight):int(HEIGHT);
+        direction=0;
+        backgroundPage=-2;
+        force=true;
+        hasFrame=false;
+    }
     int page, direction, backgroundPage;
     uint64_t began;
     snapshot painted;
@@ -59,7 +74,7 @@ struct Screen {
     freenotice::Notice notice;
     enum { NOTICE_BACKGROUND=-1 };
     int footerLeft() const { return (WIDTH-(tabs*64+(tabs-1)*32))/2; }
-    Screen():page(0),direction(0),backgroundPage(0),began(0),painted(),lastHash(0),meterHash(0),hasFrame(false),force(true),
+    Screen():width(WIDTH),height(HEIGHT),page(0),direction(0),backgroundPage(0),began(0),painted(),lastHash(0),meterHash(0),hasFrame(false),force(true),
              bar(false),boostPeakPsi(0),paintedBoostPeakPsi(0),paintedUnits(-1),staleChannels(0),paintedStale(0),watch(0),paintedRevision(0),filteringLoad(false),trackingLoad(false),pendingColor(0),
              tabs(FOOTER_TABS),paintedTabs(FOOTER_TABS),stats(0),statsHash(0) {
         memset(next,0,PIXELS); memset(back,0,PIXELS);
@@ -68,7 +83,7 @@ struct Screen {
     void select(int target,uint64_t now,PageMotion motion=Slide) {
         if(target<0 || target>=int(sizeof art/sizeof art[0]) || target==page) return;
         direction=0;
-        if(motion==Slide) {
+        if(motion==Slide && width==WIDTH) {
             // Continue an interrupted slide from the last visible frame.
             if(hasFrame) {
                 for(unsigned y=0;y<HEIGHT;++y)
@@ -81,7 +96,8 @@ struct Screen {
     static unsigned ink(int band,int shade=16) { return 145+16*band+shade-1; }
     void rect(int x,int y,int w,int h,int color) {
         if(w<=0 || h<=0 || x<0 || y<0 || x+w>WIDTH || y+h>HEIGHT) return;
-        for(int i=0;i<h;++i) memset(next+(y+i)*WIDTH+x,color,w);
+        const int left=px(x), span=px(x+w)-left, bottom=py(y+h);
+        for(int i=py(y);i<bottom;++i) memset(next+i*width+left,color,span);
     }
     // Bars share one shape: the corners are cut by two pixels and one pixel,
     // which rounds the ends of the 11 and 15 px tracks without antialiasing.
@@ -295,6 +311,17 @@ struct Screen {
     // The last row of a digit drawn at size from its top (font rows 12-58 of 64).
     static int baseRow(int size) { return (59*size+63)/64-1; }
     int label(int x,int y,int size,int band,const char* s,int available,int shade=16) {
+        if(page!=hustats::STATS_PAGE) {
+            if(size<=0 || available<=0 || !*s || x<0 || y<0) return 0;
+            const readout::Run run=boldRun(s,size);
+            const int base=py(y+baseRow(size)+1);
+            if(base<run.ascent || base-run.ascent+run.height>height || x>=WIDTH) return 0;
+            int used=width==WIDTH?run.width:(run.width*WIDTH+640)/1280;
+            if(used>available) used=available;
+            if(used>WIDTH-x) used=WIDTH-x;
+            run.paint(next,width,px(x),base,px(x+used)-px(x),band,shade);
+            return used;
+        }
         size=fit(s,size,available);
         if(size<1) return 0;
         int start=x;
@@ -438,22 +465,22 @@ struct Screen {
         // Amber legend ticks: the calculated minimum and the pump target mark their bars.
         if(page==OIL_PAGE && (k==OIL_PRESSURE_MIN || k==TURBO_PUMP_TARGET_RPM)) rect(s.x,s.y-20,3,13,ink(3));
         const char* unit=valueText(text,sizeof text,a,k,fahrenheit);
-        if(s.kind==ROWVALUE) {
-            // A held value names itself in place of the unit. The unit sits on
-            // the baseline of the number, also when the number shrinks to fit.
-            const char* tag=a.stale?"STALE":unit;
-            const int room=s.width-8-measure(tag,18), base=s.y+baseRow(s.size);
-            const int size=fit(text,s.size,room);
-            const int used=label(s.x,base-baseRow(size),size,c,text,room);
-            label(s.x+used+8,base-baseRow(18),18,a.stale?3:0,tag,s.width-used-8);
-            return;
-        }
-        int available=s.width;
-        if(a.stale && !(k>=IGN_FIRE_ANGLE_CYL_1 && k<=IGN_FIRE_ANGLE_CYL_6))
-            available-=staleTag(s.x+s.width,s.y+s.size*43/100);
-        int used=label(s.x,s.y,s.size,c,text,available*76/100);
-        int small=s.size/3; if(small<18) small=18;
-        label(s.x+used+8,s.y+s.size*43/100,small,0,unit,available-used-8);
+        const bool cylinder=k>=IGN_FIRE_ANGLE_CYL_1 && k<=IGN_FIRE_ANGLE_CYL_6;
+        const bool narrow=s.kind==ROWVALUE && page==INTAKE_PAGE;
+        int room=s.width;
+        if(a.stale && !cylinder && s.kind!=ROWVALUE)
+            room-=staleTag(s.x+s.width,s.y+baseRow(s.size)-baseRow(19));
+        value(s.x,s.y,s.size,room,text,c,unit,a.stale && s.kind==ROWVALUE,narrow);
+    }
+    void value(int x,int y,int size,int room,const char* text,int band,const char* unit,bool stale,bool narrow=false) {
+        const char* tag=stale?"STALE":unit;
+        const int small=stale?15:narrow?16:17;
+        const int gap=stale || narrow?5:8;
+        const int base=y+baseRow(size);
+        const int tail=*tag?gap+measure(tag,small):0;
+        const int digits=stale && size>23 && measure(text,size)>room-tail?23:size;
+        const int used=label(x,base-baseRow(digits),digits,band,text,room-tail);
+        if(*tag) label(x+used+gap,base-baseRow(small),small,stale?3:0,tag,room-used-gap);
     }
     // The text of a reading and its unit.
     const char* valueText(char* text,unsigned capacity,const Reading& a,int k,bool fahrenheit) const {
@@ -510,7 +537,7 @@ struct Screen {
         int x=s.x+s.width-tail-measure(text,s.size);
         if(x<s.x) x=s.x;
         x+=label(x,s.y,s.size,band,text,s.width-tail);
-        if(unit[0]) label(x+8,s.y+s.size*43/100,small,unitBand,unit,WIDTH);
+        if(unit[0]) label(x+8,s.y+baseRow(s.size)-baseRow(small),small,unitBand,unit,WIDTH);
     }
     // Ignition deviation bars: the median is the centre line, at least
     // s.high degrees each side and wider when the critical limit needs it.
@@ -665,7 +692,17 @@ struct Screen {
     void paintMeter(const gm::View&);
     void paintStats(const hustats::View&);
     void statsBar(int row,unsigned char filled,unsigned char band);
+    readout::Run boldRun(const char* s,int size) const {
+        // Scale ticks stay in the label face. Values use the custom digits,
+        // including their signs, delta prefix, comma and degree suffix.
+        const bool numeric=size>13 && ((*s>='0' && *s<='9') || *s=='-' || *s=='+' || *s=='~');
+        return readout::Run(s,numeric?(py(size)*705+500)/1000:py(size),numeric);
+    }
     int measure(const char* s,int size) const {
+        if(page!=hustats::STATS_PAGE) {
+            int n=boldRun(s,size).width;
+            return width==WIDTH?n:(n*WIDTH+640)/1280;
+        }
         int width=0;
         for(;*s;++s) width+=(font[glyph(*s)].width*size+32)/64;
         return width;
@@ -727,14 +764,14 @@ struct Screen {
         if(backgroundPage!=background) {
             // Read the latest selected page once even if several detents arrived
             // between presentations.
-            unsigned long size=PIXELS;
-            const Backplate& plate=notice.visible?noticeBackplate:art[page];
-            if((!notice.visible && !page) || uncompress(back,&size,plate.data,plate.size)!=0 || size!=PIXELS)
-                memset(back,0,PIXELS);
+            unsigned long size=width*height;
+            const Backplate& plate=notice.visible?noticeBackplate:width==WIDTH?art[page]:panels[page];
+            if((!notice.visible && !page) || uncompress(back,&size,plate.data,plate.size)!=0 || size!=unsigned(width*height))
+                memset(back,0,width*height);
             backgroundPage=background;
         }
         if(force || changed) {
-            memcpy(next,back,PIXELS);
+            memcpy(next,back,width*height);
             paintedUnits=units;
             paintedStale=stale;
             paintedRailDifference=railDifference;
@@ -779,21 +816,22 @@ struct Screen {
             dx=int(WIDTH*(1-t)*(1-t)+.5);
             if(!dx) direction=0;
         }
-        for(int y=0;y<HEIGHT;++y) {
-            unsigned char* dest=raw+y*(WIDTH+1);
+        for(int y=0;y<height;++y) {
+            unsigned char* dest=raw+y*(width+1);
             *dest++=0;
-            const unsigned char* current=next+y*WIDTH;
+            const unsigned char* current=next+y*width;
+            if(!dx) { memcpy(dest,current,width); continue; }
             const unsigned char* old=prior+y*WIDTH;
-            if(!dx) memcpy(dest,current,WIDTH);
-            else if(direction>0) { memcpy(dest,old,dx); memcpy(dest+dx,current,WIDTH-dx); }
+            if(direction>0) { memcpy(dest,old,dx); memcpy(dest+dx,current,WIDTH-dx); }
             else { memcpy(dest,current+dx,WIDTH-dx); memcpy(dest+WIDTH-dx,old+WIDTH-dx,dx); }
         }
-        unsigned long hash=crc32(0,raw,sizeof raw);
+        unsigned long hash=crc32(0,raw,(width+1)*height);
         if(hasFrame && hash==lastHash) return false;
         hasFrame=true; lastHash=hash;
         return true;
     }
     unsigned encode() {
+        if(width!=WIDTH) return 0;
         unsigned char hdr[13]={0},alpha=0;
         readout::word(hdr,WIDTH); readout::word(hdr+4,HEIGHT); hdr[8]=8; hdr[9]=3;
         const unsigned char sig[]={137,80,78,71,13,10,26,10};
@@ -801,7 +839,7 @@ struct Screen {
         unsigned char *p=readout::chunk(png+8,"IHDR",hdr,13);
         p=readout::chunk(p,"PLTE",palette,sizeof palette); p=readout::chunk(p,"tRNS",&alpha,1);
         unsigned long capacity=sizeof png-(p-png)-24;
-        if(compress2(p+8,&capacity,raw,sizeof raw,1)) {
+        if(compress2(p+8,&capacity,raw,(WIDTH+1)*HEIGHT,1)) {
             hasFrame=false; force=true;
             return 0;
         }

@@ -283,7 +283,12 @@ static void checkFooterTapTargets(bool fullscreen, bool stats) {
     }
 }
 
-int main() {
+#include "test_dashboard_frames.h"
+int main(int argc,char** argv) {
+    if(argc==2 && !strcmp(argv[1],"--frames")) {
+        for(int i=0;i<4;++i) renderFrames(i&1,i&2,true);
+        return 0;
+    }
     checkFullscreenPreference();
     checkFooterTapTargets(false,false);
     checkFooterTapTargets(false,true);
@@ -423,7 +428,7 @@ int main() {
     v.indexed(129,1,1,mask,0,0xfafafa);
     v.present(20);
     // The unlit dial track is visible even before the first boost sample.
-    assert(!std::memcmp(artPixel(197,47),"\x2d\x25\x0d\xff",4));
+    assert(!std::memcmp(artPixel(197,47),"\x33\x28\x17\xff",4));
     assert(posts==1 && inLayer && layerVisible && !std::memcmp(artPixel(64,140),"\x56\x34\x12\xff",4));
     for(unsigned wheel=0;wheel<4;++wheel) {
         unsigned x=wheel%2?1000:714, y=215+103*(wheel/2);
@@ -462,16 +467,20 @@ int main() {
     v.image(77,5101); // Exercise the same live arc over the metric face.
     boost_arc::Renderer arc;
     arc.render(270);
-    v.indexed(70,boost_arc::WIDTH,boost_arc::HEIGHT,arc.raw,boost_arc::palette,0);
+    v.indexed(70,boost_arc::WIDTH,boost_arc::HEIGHT,arc.raw,0,boost_arc::BLUE);
     v.image(151,52004); v.present(70);
     // At maximum boost the top of the dial is blue. An invalid sample
     // clears the overlay and reveals the track again on the same surface.
-    assert(!std::memcmp(artPixel(197,47),"\xfa\xa9\x00\xff",4));
+    assert(!std::memcmp(artPixel(197,47),"\xff\xb6\x00\xff",4));
     arc.render(-1);
-    v.indexed(70,boost_arc::WIDTH,boost_arc::HEIGHT,arc.raw,boost_arc::palette,0);
+    v.indexed(70,boost_arc::WIDTH,boost_arc::HEIGHT,arc.raw,0,boost_arc::BLUE);
     v.present(72);
-    assert(!std::memcmp(artPixel(197,47),"\x2d\x25\x0d\xff",4));
-    assert(!std::memcmp(artPixel(777,423),"\xff\xdf\x78\xff",4));
+    assert(!std::memcmp(artPixel(197,47),"\x33\x28\x17\xff",4));
+    // The filtered footer can move an edge pixel. Check the selected icon inside its tile.
+    unsigned bluePixels=0;
+    for(int y=409;y<437;++y) for(int x=764;x<792;++x)
+        bluePixels+=artPixel(x,y)[0]>220 && artPixel(x,y)[1]>190 && artPixel(x,y)[2]<150;
+    assert(bluePixels>20);
     assert(frame[panelHeight-1][panelWidth*4-1]==255);
 
     const int detents[]={0,1,2,3,4,3,4,3,2,1,0};
@@ -482,7 +491,7 @@ int main() {
             bool blue=false;
             // Read the displayed glyph, excluding the rounded selector.
             for(int y=409;y<437;++y) for(int x=380+96*tab;x<408+96*tab;++x)
-                if(!std::memcmp(artPixel(x,y),"\xff\xdf\x78\xff",4)) blue=true;
+                if(artPixel(x,y)[0]>220 && artPixel(x,y)[1]>190 && artPixel(x,y)[2]<150) blue=true;
             assert(blue==(tab==detents[n]));
         }
     }
@@ -538,4 +547,5 @@ int main() {
     reject=false;
     assert(v.open() && sensitivity==2);
     v.close();
+    for(int i=0;i<4;++i) renderFrames(i&1,i&2,false);
 }

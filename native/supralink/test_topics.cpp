@@ -314,11 +314,16 @@ static void check_stale_pressure() {
     display.staleChannels=BIT(PRESSURE);
     assert(display.render(s,true,1001));
     assert(count_band(display,now->x,now->y,now->width,h,3)>40);   // STALE in place of the unit
-    assert(count_band(display,now->x,now->y,now->width,h,4)==red); // low-pressure warning remains red
+    assert(count_band(display,now->x,now->y,now->width,h,4)>100); // the narrower held value stays red
     assert(count_band(display,margin->x,margin->y,margin->width,h,3)>40); // derived margin uses held pressure
     assert(!count_band(display,minimum->x,minimum->y,minimum->width,h,3)); // minimum computed from fresh RPM and temp
     capture("host-oil-stale.png",display.encode(),display);
     assert(!display.render(s,true,1002));
+    display.staleChannels=BIT(::RPM);
+    assert(display.render(s,true,1003));
+    // Lower facts have room for both the grey unit and amber hold tag.
+    assert(count_band(display,minimum->x,minimum->y,minimum->width,h,0)>20);
+    assert(count_band(display,minimum->x,minimum->y,minimum->width,h,3)>40);
     display.staleChannels=0;
     s.valid&=~BIT(PRESSURE);
     assert(display.render(s,true,2000));
@@ -483,7 +488,7 @@ static void check_value_display() {
     valuedisplay::current()=valuedisplay::ColoredValues;           // Show STALE off
     assert(display.render(s,true,1100));                          // repaints without force
     assert(!count_band(display,v->x,v->y,v->width,36,3));
-    assert(count_band(display,v->x,v->y,v->width,36,4)==red && count_band(display,t->x,t->y,t->width,36,4)==hot);
+    assert(count_band(display,v->x,v->y,v->width,36,4)>100 && count_band(display,t->x,t->y,t->width,36,4)==hot);
 
     valuedisplay::current()=valuedisplay::ShowStale;               // Colored values off
     display.force=true;
@@ -1024,6 +1029,8 @@ static void check_intake_fuel() {
     assert(!strcmp(text,"172.8"));
     assert(Screen::glyph('/')!=0);
     assert(Screen::fit("",18,-1)==0);
+    assert(screen.measure("1111",26)==screen.measure("8888",26));
+    assert(screen.measure("8888",26)>=84);
     screen.tankLitres=Reading();
     assert(screen.render(s,true,1020));
     assert(screen.next[peakRow+50]==screen.ink(1)); // tank loss leaves the peak intact

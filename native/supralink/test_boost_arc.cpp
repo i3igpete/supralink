@@ -6,7 +6,7 @@
 #include "boost_peak.h"
 
 static boost_arc::Renderer arc;
-static unsigned char prior[sizeof arc.raw];
+static unsigned char prior[(boost_arc::WIDTH+1)*boost_arc::HEIGHT];
 static bool painted(int x,int y) {
     return arc.raw[y*(boost_arc::WIDTH+1)+1+x]!=0;
 }
@@ -16,7 +16,7 @@ static unsigned word(const unsigned char *p) {
 static void check_png() {
     const unsigned size=arc.encode();
     assert(size>8 && !memcmp(arc.png,"\x89PNG\r\n\x1a\n",8));
-    unsigned char decoded[sizeof arc.raw];
+    unsigned char decoded[sizeof prior];
     bool gotIDAT=false, gotPalette=false, gotTransparency=false;
     unsigned offset=8;
     while(offset+12<=size) {
@@ -32,10 +32,10 @@ static void check_png() {
             assert(!memcmp(decoded,arc.raw,length));
             gotIDAT=true;
         } else if(!memcmp(type,"PLTE",4)) {
-            assert(n==6 && data[3]==0 && data[4]==169 && data[5]==250);
+            assert(n==768 && data[3]==0 && data[4]==182 && data[5]==255);
             gotPalette=true;
         } else if(!memcmp(type,"tRNS",4)) {
-            assert(n>=1 && data[0]==0 && (n==1 || data[1]==255));
+            assert(n==256 && data[0]==0 && data[128]==128 && data[255]==255);
             gotTransparency=true;
         }
         offset+=n+12;
@@ -79,7 +79,7 @@ int main() {
     assert(peak.value==-0.05);
     peak.reset(false,14.3);
     assert(!peak.value);
-    // Missing data clears the entire overlay, including the zero-pressure dot.
+    // Missing data clears the entire overlay, with no residual ink.
     assert(arc.render(-1));
     assert(!memcmp(arc.raw,prior,sizeof prior));
     check_png();
@@ -88,27 +88,49 @@ int main() {
         assert(!arc.render(degree));
         assert(memcmp(arc.raw,prior,sizeof prior));
         memcpy(prior,arc.raw,sizeof prior);
-        // Every step retains the zero anchor and the rounded cap at the current pressure.
-        const double angle=(degree+90)*3.141592653589793/180;
-        const int x=int(179+153*std::cos(angle)+0.5), y=int(168+153*std::sin(angle)+0.5);
-        assert(painted(x,y) && painted(x+8,y) && painted(x,y+8) && painted(26,168));
+        if(degree==90) {
+            for(unsigned i=0;i<sizeof prior;++i) assert(!arc.raw[i]);
+            continue;
+        }
+        assert(painted(26,degree<90?169:167));
+        assert(!painted(26,degree<90?166:170));
         assert(!painted(179,168) && !painted(179,333));
-        // At radius 153 a four-degree offset is 10.68 pixels, outside a 10 px cap.
-        assert(painted(179,321)==(degree<=3));
-        assert(painted(179,15)==(degree>=177));
+        bool partial=false;
+        for(unsigned i=0;i<sizeof prior;++i) if(arc.raw[i] && arc.raw[i]<255) partial=true;
+        assert(partial);
         // Interior samples must fill continuously from zero toward boost or vacuum.
         for(int sample=0;sample<=270;sample+=5) {
             const double a=(sample+90)*3.141592653589793/180;
             int sx=int(179+153*std::cos(a)+0.5), sy=int(168+153*std::sin(a)+0.5);
             const int start=degree<90?degree:90, end=degree>90?degree:90;
-            if(sample>=start && sample<=end) assert(painted(sx,sy));
-            if(sample<start-5 || sample>end+5) assert(!painted(sx,sy));
+            if(sample>start && sample<end) assert(painted(sx,sy));
+            if(sample<start-1 || sample>end+1) assert(!painted(sx,sy));
         }
         if(degree%45==0) check_png();
     }
     assert(arc.render(90));
-    assert(!painted(179,15) && !painted(33,152) && painted(26,168));
+    assert(!painted(179,15) && !painted(33,152) && !painted(26,168));
     assert(arc.render(-1));
-    for(unsigned i=0;i<sizeof arc.raw;++i) assert(arc.raw[i]==0);
+    for(unsigned i=0;i<sizeof prior;++i) assert(arc.raw[i]==0);
+    check_png();
+    // Switching views must regenerate even when the pressure is unchanged.
+    assert(arc.render(-1,true));
+    assert(arc.width==391 && arc.height==363);
+    for(int degree=0;degree<=270;++degree) {
+        assert(arc.render(degree,true));
+        assert(!arc.render(degree,true));
+        if(degree==90) {
+            for(unsigned i=0;i<sizeof arc.raw;++i) assert(!arc.raw[i]);
+        }
+        for(int sample=0;sample<=270;++sample) {
+            const double a=(sample+90)*3.141592653589793/180;
+            const int x=int((179+153*std::cos(a))*391/358);
+            const int y=int((168+153*std::sin(a))*363/337);
+            if(sample==90 || sample==degree) continue;
+            const bool inside=(sample>90 && sample<degree) || (sample<90 && sample>degree);
+            assert(arc.raw[y*392+1+x]==(inside?255:0));
+        }
+    }
+    assert(arc.render(270,false));
     check_png();
 }

@@ -465,10 +465,10 @@ class SupraLink: public bmw::PluginApp {
             const unsigned size=renderer.draw(i,s,band,stale);
             if(!size) return;
             updateModel(110+i,bmw::Image(renderer.png,size));
-        } else if(!renderer.rasterize(i,s,band,stale)) return;
+        } else if(!renderer.rasterize(i,s,band,stale,fullscreen.nativePanel())) return;
         if(fullscreen.active()) {
-            const readout::Row &r=readout::rows[i];
-            fullscreen.indexed(110+i,r.width,r.height,renderer.pixels,0,readout::colors[band]);
+            fullscreen.indexed(110+i,renderer.width,renderer.height,renderer.pixels,0,readout::colors[band],
+                               fullscreenVisible && fullscreen.nativePanel());
         }
         snprintf(previous_text[i],sizeof previous_text[i],"%s",s);
         previous_band[i]=style;
@@ -505,14 +505,15 @@ class SupraLink: public bmw::PluginApp {
     }
     void drawBoostArc() {
         const int degree=valid(BOOST)?step(data.value[BOOST],-14.5038,29.0076,270):-1;
-        if(!boostArc.render(degree) && !boostArcNeedsPublish) return;
+        const bool panel=fullscreenVisible && fullscreen.nativePanel();
+        if(!boostArc.render(degree,panel) && !boostArcNeedsPublish) return;
         if(!fullscreenVisible) {
             const unsigned size=boostArc.encode();
             if(!size) { boostArcNeedsPublish=true; return; }
             updateModel(70,bmw::Image(boostArc.png,size));
         }
         if(fullscreen.active())
-            fullscreen.indexed(70,boost_arc::WIDTH,boost_arc::HEIGHT,boostArc.raw,boost_arc::palette,0);
+            fullscreen.indexed(70,boostArc.width,boostArc.height,boostArc.raw,0,boost_arc::BLUE,panel);
         boostArcNeedsPublish=false;
     }
     bool fahrenheit(unsigned bit) const { return !(preferences.bits & (1u<<bit)); }
@@ -564,9 +565,10 @@ class SupraLink: public bmw::PluginApp {
                 view.pressure.value=view.pressure.valid?data.value[PRESSURE]:0;
                 view.rpm.value=view.rpm.valid?data.value[RPM]:0;
             }
+            topics.setPanel(fullscreenVisible && fullscreen.nativePanel());
             if(topics.render(data,pageFahrenheit(),now,showMeter?&view:0)) {
                 if(fullscreen.active()) {
-                    fullscreen.indexed(150,topics::WIDTH,topics::HEIGHT,topics.raw,topics::palette,0);
+                    fullscreen.topic(topics.width,topics.height,topics.raw,topics::palette);
                 }
                 if(!fullscreenVisible) {
                     const unsigned size=topics.encode();

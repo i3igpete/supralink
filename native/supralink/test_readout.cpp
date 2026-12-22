@@ -9,6 +9,30 @@ int main() {
     char rounded[]="-0.00", genuine[]="-0.01";
     assert(!strcmp(readout::unsignedZero(rounded),"0.00"));
     assert(!strcmp(readout::unsignedZero(genuine),"-0.01"));
+    // A negative boost reading must stay inside the scale labels.
+    assert(r.rasterize(0,"-14.5",5));
+    for(int y=0;y<73;++y) for(int x=0;x<266;++x)
+        if(x<61 || x>204) assert(!r.pixels[y*267+1+x]);
+    assert(r.rasterize(0,"88.8",5));
+    // The broad, flat top of each 8 spans most of its cell.
+    int top=0;
+    for(int x=0;x<266;++x) top+=r.pixels[18*267+1+x]>128;
+    assert(top>=75);
+    const char* boost[]={"--","0.0","0.00","-1.00","-14.5","29.0","2.00"};
+    for(unsigned i=0;i<sizeof boost/sizeof *boost;++i) {
+        for(int held=0;held<=1;++held) {
+            assert(r.rasterize(0,boost[i],5,held,true));
+            assert(r.width==291 && r.height==79);
+            unsigned ink=0, tag=0;
+            for(int y=0;y<r.height;++y) for(int x=0;x<r.width;++x) {
+                if(!r.pixels[y*(r.width+1)+x+1]) continue;
+                assert(x>=69 && x<222);
+                if(y>=65) ++tag;
+                else ++ink;
+            }
+            assert(ink>100 && (held?tag>100:tag==0));
+        }
+    }
     DashboardPreferences prefs;
     prefs.bits|=DashboardPreferences::Fullscreen;
     prefs.setMetric(true);

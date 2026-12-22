@@ -1,6 +1,6 @@
 """Create a compact alpha mask for each glyph in the dashboard fonts."""
 from pathlib import Path
-from PIL import Image, ImageDraw, ImageFont
+from bold_art import export
 
 WHITE, CAPTION = "#FAFAFA", "#D2E8F8"
 BLUE, GREEN, AMBER, RED = "#00A9FA", "#00F53A", "#FFC51B", "#FF393E"
@@ -21,34 +21,14 @@ LAYOUT.append(overview_readout(1))  # Oil pressure below AFR.
 LAYOUT.append((416,359,56,22,1,7))  # Blue accelerator percentage.
 CAPTION_FACE = 7
 LAYOUT.append((818,191,112,22,2,CAPTION_FACE))  # Pressure context beside FRONT LEFT.
-FONTS = [(56,73,57),(30,40,30),(52,69,55),(33,44,33),(29,37,30),(25,32,26),(44,56,45),(12,22,16)]
-SYMBOLS = "0123456789-.^FCPSI %"
-CAPTION_ONLY = "OLDWARMEU"
-# The metric pressure unit is appended after the caption letters in every face,
-# matching readout.h symbols[] and the committed atlas layout.
-METRIC_UNIT = "bar"
+# Cap height, unit size, maximum width, baseline and numeral aspect (percent).
+FACES = [(44,0,140,60,114), (20,0,84,30,108), (0,0,0,0,0),
+         (23,24,150,33,110), (20,21,158,30,112), (17,19,158,26,112),
+         (31,29,194,45,116), (9,12,56,17,108)]
+
 
 def export_atlas(dest, bold, regular):
-    rows=[]
-    atlas=bytearray()
-    for index,(size,height,baseline) in enumerate(FONTS):
-        font=ImageFont.truetype(regular if index==5 else bold,size)
-        face=[]
-        for symbol in SYMBOLS + CAPTION_ONLY + METRIC_UNIT:
-            if symbol in CAPTION_ONLY and index != CAPTION_FACE:
-                face.append((0,0))
-                continue
-            glyph="°" if symbol=="^" else symbol
-            width=max(1,round(font.getlength(glyph)))
-            mask=Image.new("L",(width,height))
-            ImageDraw.Draw(mask).text((0,baseline),glyph,font=font,fill=255,anchor="ls")
-            face.append((len(atlas),width))
-            atlas.extend(mask.tobytes())
-        rows.append("{"+",".join("{%d,%d}"%g for g in face)+"}")
-    with Path(dest).open("w",encoding="ascii") as f:
+    with Path(dest).open("w", encoding="ascii", newline="\n") as f:
         f.write("static const Row rows[]={"+",".join("{%d,%d,%d,%d}"%(w,h,a,s) for x,y,w,h,a,s in LAYOUT)+"};\n")
-        f.write(f"static const Glyph glyphs[][{len(SYMBOLS + CAPTION_ONLY + METRIC_UNIT)}]={{"+",".join(rows)+"};\n")
-        f.write("static const unsigned char masks[]={\n")
-        for i in range(0,len(atlas),48):
-            f.write(",".join(map(str,atlas[i:i+48]))+",\n")
-        f.write("};\n")
+        f.write("static const Face faces[]={"+",".join("{%d,%d,%d,%d,%d}"%face for face in FACES)+"};\n")
+        export(f, bold)

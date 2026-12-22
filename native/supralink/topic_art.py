@@ -55,6 +55,14 @@ def export(out, font):
         indices=Image.open(ART/f"page-{page}.png").convert("RGB").quantize(
             palette=g_reference,dither=Image.Dither.NONE).tobytes()
         code+=array(f"background{page}",zlib.compress(indices.translate(opaque),9))
+    # Panel backplates share the RHMI palette, with labels drawn at native resolution.
+    for page in range(1, 5):
+        panel = Image.open(ART/f"panel-page-{page}.png").convert("RGB")
+        assert panel.size == (1280,430)
+        indices = panel.quantize(palette=g_reference,dither=Image.Dither.NONE).tobytes()
+        code+=array(f"panel{page}",zlib.compress(indices.translate(opaque),9))
+    code+='static const Backplate panels[]={{0,0},'+','.join(
+        f'{{panel{i},sizeof panel{i}}}' for i in range(1,5))+'};\n'
     # The G meter tints these disc bands inside the reach area.
     from g_meter_art import BANDS
     bands=[]

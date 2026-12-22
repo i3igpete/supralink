@@ -4,14 +4,14 @@ Cylinder Ignition shows a table with one row per cylinder: the angle, a bar of
 the deviation from the median, the deviation now and its minimum this drive.
 An Engine timing card holds the median, the spread, the DME angles and the
 worst cylinder of the drive. The backplate matches the other topic pages:
-black page, rounded cards with a teal edge, captions in Segoe UI Bold and
-notes in Segoe UI Semilight. topic_screen.h draws the values, the bars with
+black page, rounded cards with a teal edge, captions and notes in Arial Bold. topic_screen.h draws the values, the bars with
 their caution and critical zones and the scale above them, which follow the
 warning limits in Options.
 
 Usage (Python with Pillow):  python3 ignition_art.py [--fonts DIR]
 """
 import argparse
+from panel_art import Captions
 import json
 from pathlib import Path
 
@@ -69,36 +69,36 @@ def write_layout():
 
 def draw(fonts):
     from PIL import Image, ImageDraw, ImageFont
-    bold = lambda size: ImageFont.truetype(str(fonts / "segoeuib.ttf"), size)
-    light = lambda size: ImageFont.truetype(str(fonts / "segoeuisl.ttf"), size)
+    bold = lambda size: ImageFont.truetype(str(fonts / "arialbd.ttf"), size)
     im = Image.new("RGB", (W, H), (0, 0, 0))
     d = ImageDraw.Draw(im)
+    captions = Captions(im)
     for box in (TABLE, TIMING):
         d.rounded_rectangle(box, radius=12, fill=FILL, outline=EDGE, width=1)
-    d.text((41, 42), "CYLINDER IGNITION ANGLES", font=bold(19), fill=INK, anchor="ls")
-    d.text((41, 66), "Each cylinder against the median of all six", font=light(17), fill=INK, anchor="ls")
+    captions.text((41, 42), "CYLINDER IGNITION ANGLES", font=bold(19), fill=INK, anchor="ls")
+    captions.text((41, 66), "Each cylinder against the median of all six", font=bold(17), fill=INK, anchor="ls")
     # Column heads share a baseline with the runtime scale above the bars.
     for x, text in ((ANGLE_X, "Angle"), (NOW_X, "Now"), (MIN_X, "Drive min")):
-        d.text((x, 92), text, font=light(15), fill=INK, anchor="ls")
+        captions.text((x, 92), text, font=bold(15), fill=INK, anchor="ls")
     for i in range(6):
         y = ROW_TOP + ROW_PITCH * i
-        d.text((41, baseline(y, ROW_TEXT)), f"CYL {i + 1}", font=bold(19), fill=INK, anchor="ls")
+        captions.text((41, baseline(y, ROW_TEXT)), f"CYL {i + 1}", font=bold(19), fill=INK, anchor="ls")
         if i < 5:
             d.line((41, y + 34, TABLE[2] - 28, y + 34), fill=RULE)
-    d.text((41, 378), "Reported crank angles, not knock-retard measurements", font=light(17), fill=INK, anchor="ls")
-    d.text((TIMING_X, 42), "ENGINE TIMING", font=bold(19), fill=INK, anchor="ls")
+    captions.text((41, 378), "Reported crank angles, not knock-retard measurements", font=bold(17), fill=INK, anchor="ls")
+    captions.text((TIMING_X, 42), "ENGINE TIMING", font=bold(19), fill=INK, anchor="ls")
     caption = bold(17)
     for row in TIMING_ROWS:
         if row is None:
             continue
         text, _, _, y = row
-        d.text((TIMING_X, baseline(y, TIMING_TEXT)), text, font=caption, fill=INK, anchor="ls")
+        captions.text((TIMING_X, baseline(y, TIMING_TEXT)), text, font=caption, fill=INK, anchor="ls")
         # Runtime values end at VALUE_RIGHT; keep the captions clear of the value column.
         assert TIMING_X + caption.getlength(text) < VALUE_X - 8 or row[1] == "worst", text
     for y in RULES:
         d.line((TIMING_X, y, VALUE_RIGHT, y), fill=EDGE)
     out = ART / "page-3.png"
-    im.save(out)
+    captions.save(out)
     return out
 
 
@@ -106,7 +106,7 @@ def main():
     p = argparse.ArgumentParser()
     windows_fonts = (Path("C:/Windows/Fonts"), Path("/mnt/c/Windows/Fonts"))
     p.add_argument("--fonts", type=Path, default=next((d for d in windows_fonts if d.is_dir()), Path(".")),
-                   help="directory with segoeuib.ttf and segoeuisl.ttf")
+                   help="directory with arialbd.ttf")
     args = p.parse_args()
     print("wrote:", draw(args.fonts))
     print("wrote:", write_layout())
