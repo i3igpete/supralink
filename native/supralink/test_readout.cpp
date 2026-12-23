@@ -26,6 +26,10 @@ int main() {
     // The PSI context has its own caption, including an empty Off state.
     assert(sizeof readout::rows / sizeof readout::rows[0] == 20);
     const char* contexts[]={"","COLD PSI","WARMED UP PSI"};
+    for(unsigned wheel=0;wheel<4;++wheel) {
+        assert(r.draw(8+2*wheel,"2.15 bar",2));
+        assert(r.draw(8+2*wheel,"6.89 bar",4,true));
+    }
     for (unsigned i=0;i<sizeof contexts/sizeof contexts[0];++i)
         assert(r.draw(19,contexts[i],5));
     const char* samples[]={"14.2","14.2","--","148^F","72^F","221^F","208^F","189^F",
