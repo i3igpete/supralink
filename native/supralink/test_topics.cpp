@@ -1119,12 +1119,38 @@ static void check_enet_status() {
     assert(view.useGatewayResult(true) && view.useGatewayResult(false));
     view.connectionStatus(data,true); // page ACK
     assert(!view.render(data,false,6));
+    // One five-second window, even across retries, reason changes and page switches.
+    for(unsigned t=502;t<5002;t+=500) {
+        view.connectionStatus(failure,true);
+        assert(!view.render(data,false,t));
+    }
+    assert(!view.render(data,false,5001));
+    assert(view.render(data,false,5002) && view.lastHash==clean);
+    assert(view.useGatewayResult(true));
+    failure.recent_tires=SNAPSHOT_ENET_FAILED;
+    view.connectionStatus(failure,true);
+    assert(!view.render(data,false,6000));
+    view.select(OIL_PAGE,6001,topics::Immediate);
+    assert(view.render(data,false,6001));
+    view.select(0,6002,topics::Immediate);
+    assert(view.render(data,false,6002) && view.lastHash==clean);
     data.valid=data.updated=BIT(RPM);
     view.connectionStatus(data,true);
-    assert(view.render(data,false,7) && view.lastHash==clean);
+    view.render(data,false,6003);
+    assert(!view.useGatewayResult(true));
+    // A new outage waits behind the first-run notice and ends early on recovery.
+    view.notice.visible=true;
+    view.connectionStatus(failure,false);
+    assert(view.render(data,false,6004));
+    view.notice.visible=false;
+    assert(view.render(data,false,16004) && view.lastHash!=clean);
+    view.connectionStatus(data,false);
+    assert(view.render(data,false,16005) && view.lastHash==clean);
     assert(!view.useGatewayResult(true) && view.useGatewayResult(false));
     view.connectionStatus(failure,true);
+    assert(view.render(data,false,16006) && view.lastHash!=clean);
     view.clearConnectionStatus();  // explicit mode change
+    assert(view.render(data,false,16007) && view.lastHash==clean);
     assert(!view.enetMessage()[0]);
 }
 

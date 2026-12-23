@@ -60,7 +60,10 @@ class FooterLayoutTest(unittest.TestCase):
         search = developers.find("components/button[@text='Search for gateway']")
         self.assertEqual(search.get("action"), "4163")
         self.assertIsNotNone(self.app.find("actions/raAction[@id='4163']"))
-        self.assertIsNotNone(self.app.find("models/raDataModel[@id='4506']"))
+        preview = self.app.find("hmiStates/hmiState[@id='4501']/components")
+        for model in ("4506", "4507"):  # search result and independent connection hint
+            self.assertIsNotNone(self.app.find(f"models/raDataModel[@id='{model}']"))
+            self.assertIsNotNone(preview.find(f"label[@model='{model}']"))
         button = developers.find("components/button[@text='Diagnostic connection']")
         action = self.app.find(f"actions/hmiAction[@id='{button.get('action')}']")
         menu = self.app.find(f"hmiStates/hmiState[@id='{action.get('target')}']")

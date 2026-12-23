@@ -194,9 +194,9 @@ A first installation or migration from BoostDeck’s folder may have no `old-Sup
 
 Leave **Diagnostic connection** on **Auto** for normal use. It tries MOST first. If Ethernet is needed, SupraLink tries the saved address or the default and searches automatically if that fails. This also works without a saved address on a fresh NBTApps install. No file editing is required.
 
-If a warning appears, check the ENET connection while parked. If your adapter needs USB power, make sure it is powered. SupraLink keeps retrying. The warning clears when fresh diagnostic readings return.
+If a warning appears, check the ENET connection while parked. If your adapter needs USB power, make sure it is powered. The dashboard notice disappears after five seconds, even if ENET stays offline. SupraLink keeps retrying silently. Switching to **MOST only** clears the notice immediately and stops ENET searches.
 
-To retry immediately, choose **Options → Developers options → Search for gateway**. This checks for an Ethernet gateway without changing modes. **MOST only** keeps Ethernet off. If multiple gateways reply, SupraLink waits for a single result. Check for other connected networks and try again.
+To see the connection hint or retry immediately, choose **Options → Developers options → Search for gateway**. This checks for an Ethernet gateway without changing modes. **MOST only** keeps Ethernet off. If multiple gateways reply, SupraLink waits for a single result. Check for other connected networks and try again.
 
 Discovery needs an active Ethernet route. It cannot power up a disconnected link. The discovered address is temporary and the original settings are preserved. Head-unit discovery still needs vehicle confirmation.
 

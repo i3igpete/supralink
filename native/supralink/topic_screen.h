@@ -59,6 +59,9 @@ struct Screen {
     freenotice::Notice notice;
     enum ConnectionIssue { NoIssue, EnetUnavailable, AutoUnavailable, MultipleGateways };
     ConnectionIssue connectionIssue;
+    // Keep the failed link eligible for recovery after the dashboard notice fades.
+    bool showEnetNotice;
+    uint64_t enetNoticeUntil;
     bool useGatewayResult(bool running) const {
         return !running || connectionIssue!=NoIssue;
     }
@@ -71,7 +74,10 @@ struct Screen {
         }
     }
     void clearConnectionStatus() {
-        if(connectionIssue!=NoIssue) { connectionIssue=NoIssue; force=true; }
+        if(showEnetNotice) force=true;
+        connectionIssue=NoIssue;
+        showEnetNotice=false;
+        enetNoticeUntil=0;
     }
     void connectionStatus(const snapshot& s,bool automatic) {
         if(!(s.recent_tires & SNAPSHOT_ENET_FAILED)) {
@@ -80,13 +86,16 @@ struct Screen {
         }
         const ConnectionIssue issue=(s.recent_tires & SNAPSHOT_ENET_AMBIGUOUS) ?
             MultipleGateways : automatic ? AutoUnavailable : EnetUnavailable;
-        if(connectionIssue!=issue) { connectionIssue=issue; force=true; }
+        if(connectionIssue==NoIssue) showEnetNotice=true;
+        if(showEnetNotice && connectionIssue!=issue) force=true;
+        connectionIssue=issue;
     }
     enum { NOTICE_BACKGROUND=-1 };
     int footerLeft() const { return (WIDTH-(tabs*64+(tabs-1)*32))/2; }
     Screen():page(0),direction(0),backgroundPage(0),began(0),painted(),lastHash(0),meterHash(0),hasFrame(false),force(true),
              bar(false),boostPeakPsi(0),paintedBoostPeakPsi(0),paintedUnits(-1),staleChannels(0),paintedStale(0),watch(0),paintedRevision(0),filteringLoad(false),trackingLoad(false),pendingColor(0),
-             tabs(FOOTER_TABS),paintedTabs(FOOTER_TABS),stats(0),statsHash(0),connectionIssue(NoIssue) {
+             tabs(FOOTER_TABS),paintedTabs(FOOTER_TABS),stats(0),statsHash(0),connectionIssue(NoIssue),
+             showEnetNotice(false),enetNoticeUntil(0) {
         memset(next,0,PIXELS); memset(back,0,PIXELS);
         memset(markers,0,sizeof markers); memset(paintedMarkers,0,sizeof paintedMarkers);
     }
@@ -697,6 +706,13 @@ struct Screen {
     }
     bool render(const snapshot& data,bool fahrenheit,uint64_t now,const gm::View* meter=0) {
         if(notice.visible && backgroundPage==NOTICE_BACKGROUND && hasFrame && !force) return false;
+        if(showEnetNotice && !notice.visible) {
+            if(!enetNoticeUntil) enetNoticeUntil=now+5000;
+            if(now>=enetNoticeUntil) {
+                showEnetNotice=false;
+                force=true;
+            }
+        }
         uint64_t relevant=data.valid & page_channels(page);
         bool changed=page && relevant!=(painted.valid & page_channels(page));
         for(unsigned ch=0;page && !changed && ch<CHANNELS;++ch)
@@ -789,7 +805,7 @@ struct Screen {
                     label(770-measure(state,17),24,17,trackingLoad?1:0,state,160);
                 }
             }
-            if(!notice.visible && connectionIssue!=NoIssue) {
+            if(!notice.visible && showEnetNotice) {
                 const char* message=enetMessage();
                 rect(0,0,WIDTH,19,ink(0,1));
                 const int size=fit(message,18,WIDTH-24);

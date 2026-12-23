@@ -186,6 +186,7 @@
       <raPreviewModel id="4340" modelType="StatePreview" previewState="4341" />
       <raPreviewModel id="4500" modelType="StatePreview" previewState="4501" />
       <raDataModel id="4506" modelType="Richtext" />
+      <raDataModel id="4507" modelType="Richtext" />
       <raPreviewModel id="4350" modelType="StatePreview" previewState="4351" />
       <raBoolModel id="4153" />
       <raPreviewModel id="4360" modelType="StatePreview" previewState="4361" />
@@ -906,9 +907,9 @@
       </hmiState>
       <hmiState id="4501" text="Search for gateway">
         <components>
-          <label id="4502" text="Find an ENET" />
-          <label id="4503" text="gateway without" />
-          <label id="4504" text="changing modes." />
+          <label id="4502" text="Find ENET gateway." />
+          <label id="4503" text="Mode stays the same." />
+          <label id="4504" model="4507" />
           <label id="4505" model="4506" />
         </components>
       </hmiState>

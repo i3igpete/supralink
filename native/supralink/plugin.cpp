@@ -382,6 +382,12 @@ class SupraLink: public bmw::PluginApp {
     void searchText(const char* message) {
         updateModel(4506u,bmw::BasicString<char>(message));
     }
+    void connectionHint() {
+        const char* hint=topics.connectionIssue==topics::Screen::NoIssue ? "" :
+            topics.connectionIssue==topics::Screen::MultipleGateways ? "Check ENET networks" :
+            "Check adapter power";
+        updateModel(4507u,bmw::BasicString<char>(hint));
+    }
     void cancelSearch() {
         searchHost[0]=0;
         if(searchInput>=0) {
@@ -980,6 +986,7 @@ public:
         connectionModels();
         cancelSearch();
         topics.clearConnectionStatus();
+        connectionHint();
         searchText("");
         // Discard old-route samples before the normal worker lifecycle restarts telemetry.
         stopChild();
@@ -1489,7 +1496,12 @@ public:
             if(used==sizeof pending) {
                 used=0; now=milliseconds();
                 if(factory_fresh(pending.time,now,DIAGNOSTIC_TTL_MS) && pending.time>=primary.time) {
+                    const topics::Screen::ConnectionIssue previous=topics.connectionIssue;
                     topics.connectionStatus(pending,preferences.connection()==DashboardPreferences::Automatic);
+                    if(previous!=topics.connectionIssue) {
+                        connectionHint();
+                        if(searchInput<0) searchText("");
+                    }
                     if(pending.recent_tires & SNAPSHOT_ENET_FAILED) continue;
                     watch.observe(pending);
                     if(!primary.time) trace_event("SupraLink display received telemetry\n");
