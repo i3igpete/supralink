@@ -74,6 +74,7 @@
       <hmiAction id="4271" target="4270" />
       <raAction id="3981" />
       <hmiAction id="4151" target="4150" />
+      <raAction id="4163" />
       <raAction id="4160" />
       <raAction id="4161" />
       <raAction id="4162" />
@@ -183,6 +184,9 @@
       <raPreviewModel id="4330" modelType="StatePreview" previewState="4331" />
       <raBoolModel id="3633" />
       <raPreviewModel id="4340" modelType="StatePreview" previewState="4341" />
+      <raPreviewModel id="4500" modelType="StatePreview" previewState="4501" />
+      <raDataModel id="4506" modelType="Richtext" />
+      <raDataModel id="4507" modelType="Richtext" />
       <raPreviewModel id="4350" modelType="StatePreview" previewState="4351" />
       <raBoolModel id="4153" />
       <raPreviewModel id="4360" modelType="StatePreview" previewState="4361" />
@@ -874,6 +878,7 @@
       <hmiState id="4270" parentId="100" text="Developers options">
         <components>
           <button id="4152" action="4151" text="Diagnostic connection" previewModel="4350" />
+          <button id="4173" action="4163" text="Search for gateway" previewModel="4500" />
           <checkbox id="3979" action="3981" model="3633" text="Show STALE" previewModel="4340" />
           <checkbox id="4470" action="4472" model="4471" text="Show head unit stats" previewModel="4480" />
         </components>
@@ -898,6 +903,14 @@
           <radiobutton id="4170" model="4153" action="4160" text="Auto" previewModel="4360" />
           <radiobutton id="4171" model="4154" action="4161" text="MOST only" previewModel="4370" />
           <radiobutton id="4172" model="4155" action="4162" text="ENET only" previewModel="4380" />
+        </components>
+      </hmiState>
+      <hmiState id="4501" text="Search for gateway">
+        <components>
+          <label id="4502" text="Find ENET gateway." />
+          <label id="4503" text="Mode stays the same." />
+          <label id="4504" model="4507" />
+          <label id="4505" model="4506" />
         </components>
       </hmiState>
       <hmiState id="4351" text="Diagnostic connection">

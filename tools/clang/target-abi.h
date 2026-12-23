@@ -23,10 +23,11 @@ struct sockaddr;
 struct in_addr { uint32_t s_addr; };
 struct sockaddr_in { uint8_t sin_len,sin_family; uint16_t sin_port; struct in_addr sin_addr; uint8_t sin_zero[8]; };
 struct pollfd { int fd; short events,revents; };
-enum {AF_INET=2,SOCK_STREAM=1,SOCK_DGRAM=2,MSG_PEEK=0x0002,IPPROTO_TCP=6,TCP_NODELAY=1,SOL_SOCKET=65535,SO_ERROR=0x1007,F_SETFL=4,O_NONBLOCK=128,POLLIN=5,POLLOUT=2};
+enum {AF_INET=2,SOCK_STREAM=1,SOCK_DGRAM=2,MSG_PEEK=0x0002,IPPROTO_TCP=6,TCP_NODELAY=1,SOL_SOCKET=65535,SO_BROADCAST=0x20,SO_ERROR=0x1007,F_SETFL=4,O_NONBLOCK=128,POLLIN=5,POLLOUT=2};
 #define htons __builtin_bswap16
 int poll(struct pollfd*,unsigned,int),socket(int,int,int),connect(int,const struct sockaddr*,socklen_t),bind(int,const struct sockaddr*,socklen_t),fcntl(int,int,...),inet_pton(int,const char*,void*);
 int setsockopt(int,int,int,const void*,socklen_t),getsockopt(int,int,int,void*,socklen_t*);
+ssize_t recvfrom(int,void*,size_t,int,struct sockaddr*,socklen_t*);
 ssize_t send(int,const void*,size_t,int),recv(int,void*,size_t,int),sendto(int,const void*,size_t,int,const struct sockaddr*,socklen_t);
 int close(int),dup(int),getppid(void),setenv(const char*,const char*,int),open(const char*,int,...);
 ssize_t read(int,void*,size_t),write(int,const void*,size_t);

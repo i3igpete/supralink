@@ -408,6 +408,9 @@ static void checkView() {
     build(busy,enet,v,&connected);
     assert(!strcmp(v.enet,"169.254.21.3, default"));
     connected.ip[3]=99;
+    connected.source=ENET_DISCOVERED;
+    build(busy,enet,v,&connected);
+    assert(!strcmp(v.enet,"169.254.21.99, discovered"));
     connected.source=ENET_CONFIGURED;
     build(busy,enet,v,&connected);
     assert(!strcmp(v.enet,"169.254.21.99, configured"));

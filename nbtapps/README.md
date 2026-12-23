@@ -17,8 +17,10 @@ car, and iDrive restarts. SupraLink has its own plugin name and its own connecto
 BoostDeck (connector 100) and the other apps. The package needs NBTApps agent 1.6.0 or later, the first agent that
 knows `${var_plugins}`.
 
-The package writes no `gateway-ip.txt`. The collector reads its own `gateway-ip.txt`, then the shared
-`/var/opt/hmi/data/ID5/gateway-ip.txt`, and otherwise uses 169.254.21.3. Auto prefers MOST and uses this Ethernet gateway for fallback.
+The package requires no manual IP setup and writes no `gateway-ip.txt`. Auto tries MOST first.
+If ENET is needed and the saved or default address fails, SupraLink searches automatically.
+See [ENET readings](../docs/INSTALL.md#enet-readings) to check adapter power or retry from iDrive.
+Discovery is temporary and still needs a parked-car check.
 
 ## Build
 

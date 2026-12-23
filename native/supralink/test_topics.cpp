@@ -1093,7 +1093,73 @@ static void check_intake_fuel() {
 
 }
 
+static void check_enet_status() {
+    static topics::Screen view;
+    snapshot data={};
+    assert(view.render(data,false,1));
+    unsigned long clean=view.lastHash;
+    snapshot failure={};
+    failure.recent_tires=SNAPSHOT_ENET_FAILED;
+    failure.enet.source=ENET_DEFAULT;
+    failure.enet.ip[0]=169; failure.enet.ip[1]=254;
+    failure.enet.ip[2]=21; failure.enet.ip[3]=3;
+    view.connectionStatus(failure,false);
+    assert(strstr(view.enetMessage(),"adapter") && strstr(view.enetMessage(),"automatically"));
+    assert(view.render(data,false,2) && view.lastHash!=clean);
+    assert(!strstr(view.enetMessage(),"169.254") && !strstr(view.enetMessage(),".txt"));
+    view.connectionStatus(failure,false);
+    assert(!view.render(data,false,3));
+    view.connectionStatus(failure,true);
+    assert(view.render(data,false,4) && strstr(view.enetMessage(),"Vehicle data"));
+    failure.recent_tires|=SNAPSHOT_ENET_AMBIGUOUS;
+    view.connectionStatus(failure,true);
+    assert(view.render(data,false,5) && strstr(view.enetMessage(),"Multiple") && !strstr(view.enetMessage(),".txt"));
+    // A manual reply can replace a failed worker or seed a hidden one.
+    // Finding the gateway, restarting and receiving an ACK cannot clear a warning.
+    assert(view.useGatewayResult(true) && view.useGatewayResult(false));
+    view.connectionStatus(data,true); // page ACK
+    assert(!view.render(data,false,6));
+    // One five-second window, even across retries, reason changes and page switches.
+    for(unsigned t=502;t<5002;t+=500) {
+        view.connectionStatus(failure,true);
+        assert(!view.render(data,false,t));
+    }
+    assert(!view.render(data,false,5001));
+    assert(view.render(data,false,5002) && view.lastHash==clean);
+    assert(view.useGatewayResult(true));
+    failure.recent_tires=SNAPSHOT_ENET_FAILED;
+    view.connectionStatus(failure,true);
+    assert(!view.render(data,false,6000));
+    view.select(OIL_PAGE,6001,topics::Immediate);
+    assert(view.render(data,false,6001));
+    view.select(0,6002,topics::Immediate);
+    assert(view.render(data,false,6002) && view.lastHash==clean);
+    data.valid=data.updated=BIT(RPM);
+    view.connectionStatus(data,true);
+    view.render(data,false,6003);
+    assert(!view.useGatewayResult(true));
+    // A new outage waits behind the first-run notice and ends early on recovery.
+    view.notice.visible=true;
+    view.connectionStatus(failure,false);
+    assert(view.render(data,false,6004));
+    view.notice.visible=false;
+    assert(view.render(data,false,16004) && view.lastHash!=clean);
+    view.connectionStatus(data,false);
+    assert(view.render(data,false,16005) && view.lastHash==clean);
+    assert(!view.useGatewayResult(true) && view.useGatewayResult(false));
+    view.connectionStatus(failure,true);
+    assert(view.render(data,false,16006) && view.lastHash!=clean);
+    view.clearConnectionStatus();  // explicit mode change
+    assert(view.render(data,false,16007) && view.lastHash==clean);
+    assert(!view.enetMessage()[0]);
+    failure.recent_tires=SNAPSHOT_ENET_FAILED | SNAPSHOT_ENET_NO_DATA;
+    view.connectionStatus(failure,false);
+    assert(strstr(view.enetMessage(),"readings") && !strstr(view.enetMessage(),"power"));
+    assert(view.useGatewayResult(true));
+}
+
 int main() {
+    check_enet_status();
     check_metric_pressure();
     check_stale_pressure();
     check_row_baseline();

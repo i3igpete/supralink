@@ -20,6 +20,7 @@ type request struct {
 }
 
 type outcome struct {
+	GatewayWarning                                    string `json:",omitempty"`
 	State, Message, Head, Gateway, Local, Fingerprint string
 	BackupPath                                        string `json:",omitempty"`
 	Firmware                                          string `json:",omitempty"`
@@ -85,8 +86,9 @@ func perform(in request, build dashboardBuild) (response outcome) {
 	if err != nil {
 		return fail(err)
 	}
-	in.normalizeAddresses()
-	if _, err := usableIP(in.Gateway); err != nil {
+	in.Head = strings.TrimSpace(in.Head)
+	in.Gateway = strings.TrimSpace(in.Gateway)
+	if _, err := usableIP(in.Gateway); in.Gateway != "" && err != nil {
 		return fail(err)
 	}
 	var target endpoint
@@ -101,7 +103,13 @@ func perform(in request, build dashboardBuild) (response outcome) {
 		}
 		target = endpoint{Head: in.Head, Gateway: in.Gateway, Local: in.Local}
 	}
-	settings := vehicleInput{registry: &build.registry, Head: target.Head, Gateway: target.Gateway, Local: target.Local,
+	// Preserve an absent IP across trust and confirmation. Only the
+	// compatibility check and the payload need the fallback value.
+	ip, warning := installGateway(in.Gateway, target.Gateway)
+	if warning == "" {
+		target.Gateway = ip
+	}
+	settings := vehicleInput{registry: &build.registry, Head: target.Head, Gateway: ip, Local: target.Local,
 		Fingerprint: in.Fingerprint, WiFi: in.WiFi, Version: strings.TrimSpace(in.Version),
 		DisplayResolution: in.DisplayResolution, ServicePassword: in.ServicePassword}
 	client, socket, observed, err := sshConnect(settings)
@@ -141,14 +149,25 @@ func perform(in request, build dashboardBuild) (response outcome) {
 		if err := checkConnectors(runner, selection...); err != nil {
 			return fail(err)
 		}
-		message := fmt.Sprintf("Compatibility check passed. Gateway %s is reachable. You can install SupraLink.", target.Gateway)
+		message := fmt.Sprintf("Compatibility check passed. Gateway %s is reachable. You can install SupraLink.", ip)
+		if in.WiFi {
+			message = "Compatibility check passed. Gateway reachability was not checked over Wi-Fi."
+		}
+		if warning != "" {
+			message += " " + warning
+		}
 		if result.Version != testedFirmware {
 			message += " SupraLink is tested on " + testedFirmware + " only."
 		}
-		return outcome{State: "checked", Message: message}
+		return outcome{State: "checked", Message: message, GatewayWarning: warning,
+			Head: target.Head, Local: target.Local, Gateway: target.Gateway, Fingerprint: observed}
 	}
-	backup, err := installWithProgress(runner, build.source, target.Gateway, result.screen, false, in.progress, selection...)
-	return installationOutcome(backup, err)
+	backup, err := installWithProgress(runner, build.source, ip, result.screen, false, in.progress, selection...)
+	response = installationOutcome(backup, err)
+	if err == nil && warning != "" {
+		response.Message += " Wrote the default gateway " + ip + "."
+	}
+	return response
 }
 
 func installationOutcome(backup string, err error) outcome {
@@ -181,10 +200,12 @@ func removeShiftDeck(runner remoteRunner, selection []plugin) outcome {
 	return outcome{State: "uninstalled", Message: "ShiftDeck removed. Restart iDrive while parked. Backup: " + backup}
 }
 
-func (in *request) normalizeAddresses() {
-	in.Head = strings.TrimSpace(in.Head)
-	in.Gateway = strings.TrimSpace(in.Gateway)
-	if in.Gateway == "" {
-		in.Gateway = "169.254.21.3"
+func installGateway(entered, discovered string) (string, string) {
+	if entered != "" {
+		return entered, ""
 	}
+	if discovered != "" {
+		return discovered, ""
+	}
+	return "169.254.21.3", "The installer will write the default gateway 169.254.21.3. If ENET readings are unavailable, try Auto."
 }

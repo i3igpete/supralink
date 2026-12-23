@@ -76,7 +76,15 @@ enum cooling_probe { PROBE_PUMP_TARGET, PROBE_PUMP_ACTUAL, PROBE_PUMP_AMPS, PROB
 struct pump_test_result {
     unsigned char status, nrc, length, data[16];
 };
-enum { ENET_UNKNOWN, ENET_CONFIGURED, ENET_DEFAULT };
+enum { ENET_UNKNOWN, ENET_CONFIGURED, ENET_DEFAULT, ENET_DISCOVERED, ENET_MULTIPLE };
+static inline const char *enet_source_name(unsigned source) {
+    switch(source) {
+    case ENET_DEFAULT: return "default";
+    case ENET_CONFIGURED: return "configured";
+    case ENET_DISCOVERED: return "discovered";
+    default: return "unknown";
+    }
+}
 struct enet_target { unsigned char ip[4], source; };
 /* One event per packet. NONE carries no new context. START brackets the
  * following MOST comparisons. PAIRED qualifies only this cylinder group. */

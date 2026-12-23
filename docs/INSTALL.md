@@ -73,7 +73,7 @@ At the car, the installer works from the files on the laptop and needs no intern
 
 Temporary SSH ends when iDrive restarts. If it restarts before you finish, use **Enable SSH** again before repeating the compatibility check. You can open the installed dashboard without SSH.
 
-Leave **Connection settings** as they are. The installer finds the head unit on the ENET network by itself and uses `169.254.21.3` as the diagnostic gateway. Enter addresses there only if discovery fails and you know the right ones.
+Leave **Connection settings** blank for automatic discovery. If you know the diagnostic gateway IP, you can enter it there. When neither your entry nor discovery supplies an address, the installer checks `169.254.21.3` and warns before writing that default. A failed wired gateway check still blocks installation.
 
 ### 3. Check compatibility
 
@@ -189,6 +189,16 @@ An in-place Windows upgrade backs up the previous standalone SupraLink folder as
 3. If the second move fails, restore `SupraLink-newer` to the vacant `Plugins/SupraLink` path before restarting. After a successful restore, restart iDrive as in [step 5](#5-restart-idrive).
 
 A first installation or migration from BoostDeck’s folder may have no `old-SupraLink`. In that case these rollback steps do not apply.
+
+## ENET readings
+
+Leave **Diagnostic connection** on **Auto** for normal use. It tries MOST first. If Ethernet is needed, SupraLink tries the saved address or the default and searches automatically if that fails. This also works without a saved address on a fresh NBTApps install. No file editing is required.
+
+If a warning appears, check the ENET connection while parked. If your adapter needs USB power, make sure it is powered. The dashboard notice disappears after five seconds, even if ENET stays offline. SupraLink keeps retrying silently. Switching to **MOST only** clears the notice immediately and stops ENET searches.
+
+To see the connection hint or retry immediately, choose **Options → Developers options → Search for gateway**. This checks for an Ethernet gateway without changing modes. **MOST only** keeps Ethernet off. If multiple gateways reply, SupraLink waits for a single result. Check for other connected networks and try again.
+
+Discovery needs an active Ethernet route. It cannot power up a disconnected link. The discovered address is temporary and the original settings are preserved. Head-unit discovery still needs vehicle confirmation.
 
 ## Troubleshooting
 

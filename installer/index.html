@@ -742,7 +742,9 @@ async function run(request, version=checkVersion) {
       },true);
       return;
     }
-    checked=r.State==='checked'?{...request}:null;
+    checked=r.State==='checked'?{...request,Head:r.Head??request.Head,Local:r.Local??request.Local,
+      Gateway:r.Gateway??request.Gateway,Fingerprint:r.Fingerprint??request.Fingerprint,
+      GatewayWarning:r.GatewayWarning}:null;
     $('restart').hidden=r.State!=='installed';
     showReport(r);
     if (installing && r.State !== 'installed') {
@@ -774,10 +776,11 @@ $('check').onclick=()=>{
 };
 $('install').onclick=()=>{
   if(!checked || busy || release.selectedIndex<0)return;
-  const request={...checked,CheckOnly:false};
+  const {GatewayWarning,...peer}=checked;
+  const request={...peer,CheckOnly:false};
   busy=true;controls();
   const local=(saved.get(release.value)?.Local || (!release.value && localBundle))?' This is a local build, not a published release.':'';
-  showPrompt('Confirm installation','Back up the current dashboard and install '+release.selectedOptions[0].textContent+'?'+local,'Confirm installation',()=>{
+  showPrompt('Confirm installation','Back up the current dashboard and install '+release.selectedOptions[0].textContent+'?'+local+(GatewayWarning?' '+GatewayWarning:''),'Confirm installation',()=>{
     showPrompt('Head unit password','Enter the service password, or leave it blank to use an authorized key on this laptop.','Install',()=>run({...request,ServicePassword:$('password').value}),true);
   });
 };

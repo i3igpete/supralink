@@ -63,6 +63,59 @@ int diag_hsfz_connect(const char *host, unsigned port) {
     return fd;
 }
 
+/* Adapted from iDriveDeck v0.8.1 source/native/src/common/diag_link.c
+ * (06931b40211482b0e99132efbc12626d4975e34a), MIT, copyright (c) 2026
+ * ID6 Apps contributors. See LICENSE and licenses/idrive7-apps-LICENSE. */
+static int gateway_reply(const unsigned char *p, size_t n, const unsigned char *ip) {
+    static const char tag[] = "DIAGADR10";
+    if (ip[0]!=169 || ip[1]!=254 || !ip[2] || ip[2]==255 ||
+        n<6 || p[0] || p[1] || (size_t)(p[2]*256+p[3])!=n-6 ||
+        p[4] || p[5]!=0x11) return 0;
+    for (size_t i=6; i+sizeof tag-1<=n; ++i) {
+        if (memcmp(p+i,tag,sizeof tag-1)) continue;
+        size_t end=i+sizeof tag-1;
+        if (end==n || p[end]<'0' || p[end]>'9') return 1;
+    }
+    return 0;
+}
+
+int diag_discover_gateway(unsigned char ip[4]) {
+    static const unsigned char query[]={0,0,0,0,0,0x11};
+    struct sockaddr_in dest;
+    int fd=socket(AF_INET,SOCK_DGRAM,0), enable=1, found=0;
+    if (fd<0) return 0;
+    memset(&dest,0,sizeof dest);
+    dest.sin_family=AF_INET;
+    dest.sin_port=htons(6811);
+    inet_pton(AF_INET,"169.254.255.255",&dest.sin_addr);
+    if (setsockopt(fd,SOL_SOCKET,SO_BROADCAST,&enable,sizeof enable)==0 &&
+        fcntl(fd,F_SETFL,O_NONBLOCK)==0 &&
+        sendto(fd,query,sizeof query,0,(struct sockaddr *)&dest,sizeof dest)==sizeof query) {
+        uint64_t until=bd_mono_ms()+600;
+        /* Fail closed if the window is cut short or saturated. */
+        for (unsigned i=0; i<64; ++i) {
+            unsigned char reply[1025];
+            struct sockaddr_in sender;
+            socklen_t size=sizeof sender;
+            int expired=0;
+            if (!ready(fd,POLLIN,until,&expired)) {
+                close(fd);
+                return expired && diag_running && found;
+            }
+            ssize_t n=recvfrom(fd,reply,sizeof reply,0,(struct sockaddr *)&sender,&size);
+            const unsigned char *addr=(const unsigned char *)&sender.sin_addr;
+            if (n<0) break;
+            if (n>1024 || size<sizeof sender || sender.sin_family!=AF_INET ||
+                !gateway_reply(reply,(size_t)n,addr)) continue;
+            if (found && memcmp(ip,addr,4)) { close(fd); return -1; }
+            memcpy(ip,addr,4);
+            found=1;
+        }
+    }
+    close(fd);
+    return 0;
+}
+
 /* Callers supply the UDS service, target, and response prefix. */
 static int hsfz_exchange(int fd, unsigned ecu, const unsigned char *uds, unsigned uds_size,
                        const unsigned char *prefix, unsigned prefix_size,

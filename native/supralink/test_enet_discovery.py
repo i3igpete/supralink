@@ -1,0 +1,160 @@
+"""Installer worker with synthetic identification replies and a loopback DME."""
+import socket
+import struct
+import sys
+import os
+import subprocess
+import tempfile
+from pathlib import Path
+
+from test_most_fallback import SwitchableGateway, gateway, worker, wait_for
+from test_replay import ENET_OFFSET, FRAME, OVERVIEW_GROUP, EXCHANGE_OFFSET
+
+generation = EXCHANGE_OFFSET + 8
+packet = struct.Struct(f"<QQI{generation-20}xI{ENET_OFFSET-generation-4}x4BB1x")
+assert packet.size == FRAME.size
+default = "169.254.21.3"
+live = "169.254.76.53"
+
+
+def reply(ip=live, tag=b"DIAGADR10", kind=17):
+    return socket.inet_aton(ip) + struct.pack(">IH", len(tag), kind) + tag
+
+
+def failed(frame):
+    return frame[2] & 512 and not frame[1]
+
+
+def fresh(frame):
+    return frame[1] & 2
+
+
+class DropGroup(SwitchableGateway):
+    def serve_connection(self):
+        if getattr(self.server, "drop_next", False):
+            self.server.drop_next = False
+            return
+        super().serve_connection()
+
+    def response(self, target, req, mode):
+        if getattr(self.server, "drop_group", False):
+            if req == OVERVIEW_GROUP:
+                self.server.drop_group = False
+                return None
+            # No usable chassis or scalar value before the group attempt.
+            mode = "2"
+        return super().response(target, req, mode)
+
+
+def check(executable, temp, udp, server):
+    udp.bind(("127.0.0.1", 0))
+    udp.settimeout(3)
+    env = dict(TEST_PORT=str(udp.getsockname()[1]), LIVE_IP=live, STALE_IP="")
+
+    def run(mode="hsfz", fake=None, **changes):
+        return worker(executable, fake, ["--transport", mode], packet, extra_env={**env, **changes})
+
+    def identify(*answers):
+        _, peer = udp.recvfrom(32)
+        for answer in answers:
+            udp.sendto(answer, peer)
+
+    with run() as (frames, logs):
+        identify(reply("169.254.10.1", tag=b"DIAGADR63"), reply("169.254.11.1", kind=18), reply("10.1.2.3"),
+                 reply("169.254.0.1"), reply("169.254.255.1"), reply("169.254.20.1", tag=b"DIAGADR101"),
+                 reply("169.254.1.2")[:-1], reply(), reply())
+        assert wait_for(frames, fresh, 3)[4:] == (169, 254, 76, 53, 3)
+    # A peer may keep TCP open while rejecting every read. Recover from
+    # the stale address, and do not mistake partial readings for an outage.
+    server.phase.write_text("2")
+    with run(STALE_IP=default) as (frames, logs):
+        status = wait_for(frames, failed, 6)
+        assert status[2] & 2048 and status[-1] == 2
+        server.phase.write_text("oil-failed")
+        identify(reply())
+        first = wait_for(frames, fresh, 3)
+        assert first[-1] == 3
+        later = wait_for(frames, lambda f: failed(f) or (fresh(f) and f[0] >= first[0]+4000), 6)
+        assert fresh(later) and later[3] == first[3]
+    server.phase.write_text("0")
+    server.drop_group = True
+    with run() as (frames, logs):
+        identify(reply())
+        wait_for(logs, lambda line: line.startswith(b"TCP "+live.encode()), 2)
+        wait_for(logs, lambda line: line.startswith(b"TCP "+live.encode()), 3)
+        assert not server.drop_group
+        recovered = wait_for(frames, lambda f: failed(f) or (fresh(f) and f[3] > 1), 2)
+        assert fresh(recovered) and recovered[-1] == 3, "False outage during scalar fallback"
+        # A healthy session followed by a lease handoff breaks the empty
+        # streak. A single dropped reconnect must retain the discovered IP.
+        server.drop_next = True
+        udp.sendto(b"\x01", ("127.0.0.1", 42861))
+        after = wait_for(frames, lambda f: failed(f) or (fresh(f) and f[3] > recovered[3]), 3)
+        assert fresh(after) and after[-1] == 3 and not server.drop_next
+    local, shared = Path(temp)/"local", Path(temp)/"shared"
+    local.write_text(default+"\n")
+    shared.write_text(live+"\n")
+    with run("auto", LOCAL_FILE=str(local), SHARED_FILE=str(shared)) as (frames, logs):
+        identify(reply(), reply("169.254.2.1"))
+        assert wait_for(frames, failed, 3)[2] & 1024
+        assert wait_for(frames, failed, 2)[2] & 1024
+        assert local.read_text() == default+"\n"
+    local.write_text("169.254.12.11\n")
+    with run("auto", LOCAL_FILE=str(local), SHARED_FILE=str(shared)) as (frames, logs):
+        identify(reply())
+        assert wait_for(frames, fresh, 3)[4:] == (169, 254, 76, 53, 3)
+        assert local.read_text() == "169.254.12.11\n"
+    # A stale endpoint can accept TCP but produce no usable data.
+    server.phase.write_text("disconnect")
+    with run(LOCAL_FILE=str(local), LIVE_IP="169.254.12.11") as (frames, logs):
+        identify(reply())
+        assert wait_for(frames, lambda f: failed(f) and f[-1] == 3, 3)[4:8] == (169, 254, 76, 53)
+    server.phase.write_text("0")
+    with run(LOCAL_FILE=str(local), SHARED_FILE=str(shared)) as (frames, logs):
+        identify()
+        assert wait_for(frames, failed, 2)[4:] == (169, 254, 12, 11, 1)
+        local.write_text("invalid\n")
+        assert wait_for(frames, fresh, 3)[-1] == 1
+    with run() as (frames, logs):
+        identify(reply("169.254.13.8"))
+        assert wait_for(frames, failed, 2)[4:] == (169, 254, 13, 8, 3)
+        assert wait_for(frames, failed, 2)[-1] == 2
+    server.phase.write_text("disconnect")
+    with run() as (frames, logs):
+        identify(reply())
+        # Two TCP sessions without any data retire the discovered endpoint.
+        for source in (3, 2):
+            assert wait_for(frames, failed, 3)[-1] == source
+    server.phase.write_text("0")
+    # The menu's separate UDP-only worker reports a candidate, never a connection.
+    for replies, source in [([reply()], 3), ([reply(), reply("169.254.9.1")], 4), ([], 0)]:
+        with subprocess.Popen([executable, "--search-gateway"], stdout=subprocess.PIPE,
+                              env={**os.environ, **env}) as search:
+            identify(*replies)
+            out, _ = search.communicate(timeout=2)
+            assert search.returncode == 0 and len(out) == 5 and out[-1] == source
+            if source == 3:
+                assert out[:4] == socket.inet_aton(live)
+    with worker(executable, None, ["--transport", "hsfz", live], packet, extra_env=env) as (frames, logs):
+        assert wait_for(frames, fresh, 2)[-1] == 3
+    with run(LIVE_IP=default) as (frames, logs):
+        assert wait_for(frames, fresh, 2)[-1] == 2
+    with run("auto", "up") as (frames, logs):
+        assert wait_for(frames, fresh, 3)[2] & 256
+    udp.settimeout(.15)
+    try:
+        udp.recvfrom(32)
+        raise AssertionError("unexpected discovery")
+    except socket.timeout:
+        pass
+    udp.settimeout(3)
+    with run("auto") as (frames, logs):
+        identify()
+        assert wait_for(frames, failed, 2)[4:] == (169, 254, 21, 3, 2)
+
+
+if __name__ == "__main__":
+    with tempfile.TemporaryDirectory() as temp, socket.socket(type=socket.SOCK_DGRAM) as udp, gateway(handler=DropGroup) as server:
+        check(sys.argv[1], temp, udp, server)
+    print("PASS: automatic and manual ENET discovery, stale and rejecting peers, partial data, "
+          "group fallback, handoff, ambiguity, shared, MOST and offline fallback")

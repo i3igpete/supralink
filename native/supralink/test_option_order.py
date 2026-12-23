@@ -47,7 +47,8 @@ class OptionOrderTest(unittest.TestCase):
 
     def test_developers_options_start_with_the_data_source(self):
         developers = self.app.find("hmiStates/hmiState[@id='4270']/components")
-        self.assertEqual([row.get("text") for row in developers][:2], ["Diagnostic connection", "Show STALE"])
+        self.assertEqual([row.get("text") for row in developers][:3],
+                         ["Diagnostic connection", "Search for gateway", "Show STALE"])
 
     def test_unlisted_row_fails_and_missing_row_is_skipped(self):
         app, options = app_with("Developers options", "Units", "SupraLink on full screen")

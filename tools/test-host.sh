@@ -30,6 +30,10 @@ cc "${flags[@]}" -pthread -DMOST_HOST -Isrc -Itests supralink/collector.c supral
 cc "${flags[@]}" supralink/test_factory_tires.c -o "$out/test-factory-tires"
 "$out/test-factory-tires"
 cc "${flags[@]}" -pthread -DMOST_HOST -Isrc -Itests tests/gateway_reader.c "${transport[@]}" -lm -o "$out/gateway-reader"
+cc "${flags[@]}" -pthread -DMOST_HOST -DSUPRALINK_INSTALLER_GATEWAY -Isrc -Itests \
+    supralink/collector.c supralink/factory_tire_worker.c "${transport[@]}" tests/enet_offline.c \
+    -Wl,--wrap=connect,--wrap=sendto,--wrap=recvfrom,--wrap=fopen -lm -o "$out/enet-offline"
+python3 -Bu supralink/test_enet_discovery.py "$out/enet-offline"
 python3 -Bu supralink/test_gateway_handoff.py "$out/host-worker" "$out/gateway-reader"
 python3 -Bu supralink/test_most_fallback.py "$out/host-worker"
 for cost in 5 10 20 50 100 150 200 300; do

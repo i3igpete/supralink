@@ -16,7 +16,9 @@ def test_release_ui():
         page.route("**/app/offline", lambda route: route.fulfill(json=library))
         release_lookups = []
         page.route("**/app/newest", lambda route: release_lookups.append(route))
-        check_result = {"State": "checked", "Message": "Compatibility check passed."}
+        check_result = {"State": "checked", "Message": "Compatibility check passed.",
+                        "Head": "169.254.199.119", "Gateway": "", "Fingerprint": "example",
+                        "GatewayWarning": "The installer will write the default gateway 169.254.21.3."}
         page.route("**/app/install", lambda route: route.fulfill(json=check_result))
         page.goto(url)
         notice = page.get_by_role("complementary", name="SupraLink is free for the Supra community.")
@@ -47,6 +49,10 @@ def test_release_ui():
         expect(page.locator("#release")).to_have_value("")
         check.click()
         expect(install).to_be_enabled()
+
+        install.click()
+        expect(page.locator("#promptDetail")).to_contain_text(check_result["GatewayWarning"])
+        page.locator("#cancel").click()
 
         chart_response = {**library, "ChartError": "Refresh failed"}
         page.route("**/app/chart", lambda route: route.fulfill(json=chart_response))
@@ -85,6 +91,9 @@ def test_release_ui():
             page.locator("#next").click()
             page.locator("#next").click()
             expect(page.locator("#meter")).to_be_visible()
+            posted = checks[-1].request.post_data_json
+            assert posted["Gateway"] == "" and posted["Head"] == check_result["Head"]
+            assert "GatewayWarning" not in posted
 
         begin_install()
         chart_response["ChartDigest"] = "chart-d"

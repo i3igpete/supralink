@@ -4,7 +4,8 @@
 #include "app_identity.h"
 #include "guest_io.h"
 
-/* The address the Windows installer offers when the user enters none. */
+/* Local-first adaptation of iDriveDeck v0.8.1 common/diagnostic_gateway.h.
+ * MIT, copyright (c) 2026 ID6 Apps contributors. See LICENSE. */
 #define SUPRALINK_DEFAULT_GATEWAY "169.254.21.3"
 
 /* v0.7.5 writes the selected dotted-decimal address and a line ending. */
@@ -30,6 +31,8 @@ static int parse_installer_gateway(const char *text,unsigned size,unsigned char 
 static inline struct enet_target resolve_gateway(const char *local,const char *shared) {
     const char *files[]={local,shared};
     struct enet_target target;
+    unsigned char fallback[4];
+    parse_installer_gateway(SUPRALINK_DEFAULT_GATEWAY,sizeof SUPRALINK_DEFAULT_GATEWAY-1,fallback);
     for(unsigned i=0;i<2;++i) {
 #if __STDC_HOSTED__
         FILE *file=fopen(files[i],"rb");
@@ -41,11 +44,14 @@ static inline struct enet_target resolve_gateway(const char *local,const char *s
         unsigned count=fread(text,1,sizeof text,file);
         fclose(file);
         if(count<sizeof text && parse_installer_gateway(text,count,target.ip)) {
-            target.source=ENET_CONFIGURED;
+            /* Older installers wrote the default even without discovery. */
+            target.source=ENET_DEFAULT;
+            for(unsigned j=0;j<4;++j)
+                if(target.ip[j]!=fallback[j]) target.source=ENET_CONFIGURED;
             return target;
         }
     }
-    parse_installer_gateway(SUPRALINK_DEFAULT_GATEWAY,sizeof SUPRALINK_DEFAULT_GATEWAY-1,target.ip);
+    for(unsigned j=0;j<4;++j) target.ip[j]=fallback[j];
     target.source=ENET_DEFAULT;
     return target;
 }
