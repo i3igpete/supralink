@@ -75,6 +75,12 @@ def check(executable, temp, udp, server):
         identify(reply())
         assert wait_for(frames, fresh, 3)[4:] == (169, 254, 76, 53, 3)
         assert local.read_text() == "169.254.12.11\n"
+    # A stale endpoint can accept TCP but produce no usable data.
+    server.phase.write_text("disconnect")
+    with run(LOCAL_FILE=str(local), LIVE_IP="169.254.12.11") as (frames, logs):
+        identify(reply())
+        assert wait_for(frames, lambda f: failed(f) and f[-1] == 3, 3)[4:8] == (169, 254, 76, 53)
+    server.phase.write_text("0")
     with run(LOCAL_FILE=str(local), SHARED_FILE=str(shared)) as (frames, logs):
         identify()
         assert wait_for(frames, failed, 2)[4:] == (169, 254, 12, 11, 1)

@@ -224,7 +224,6 @@ class SupraLink: public bmw::PluginApp {
         if(input>=0) close(input);
         input=-1; used=0;
         hold.clear();
-        topics.clearConnectionStatus();
         primary=snapshot();
         data=snapshot();
         if(topics.page==G_METER_PAGE) {
@@ -432,13 +431,14 @@ class SupraLink: public bmw::PluginApp {
         searchText("Gateway found");
         // Finding a gateway does not prove that telemetry works. Only a
         // failed link needs restarting. Never interrupt healthy MOST or ENET.
-        if(!topics.enetMessage[0] || preferences.connection()==DashboardPreferences::MostOnly) return;
+        if(!topics.useGatewayResult(child>0 && input>=0) ||
+           preferences.connection()==DashboardPreferences::MostOnly) return;
         snprintf(searchHost,sizeof searchHost,"%u.%u.%u.%u",found.ip[0],found.ip[1],found.ip[2],found.ip[3]);
         stopChild();
         retry=0;
     }
     void reap() {
-        if(worker_process::finished(searchChild)) finishSearch();
+        if(searchInput<0 && worker_process::finished(searchChild)) searchChild=-1;
         if(worker_process::finished(child)) child=-1;
         if(worker_process::finished(tireChild)) {
             tireChild=-1; closeTires();
@@ -979,6 +979,7 @@ public:
         preferences=next;
         connectionModels();
         cancelSearch();
+        topics.clearConnectionStatus();
         searchText("");
         // Discard old-route samples before the normal worker lifecycle restarts telemetry.
         stopChild();
@@ -1517,6 +1518,13 @@ public:
         }
         if(ready) {
             if(watching && g==streamGeneration) write(ack[1],"r",1);
+        }
+        // Give queued telemetry priority over a completed search. The
+        // current worker may already have recovered during discovery.
+        if(searchChild>0) {
+            pollfd f={input,1,0};
+            if((input<0 || topics.connectionIssue==topics::Screen::NoIssue || poll(&f,1,0)<=0) &&
+               worker_process::finished(searchChild)) finishSearch();
         }
         return true;
     }

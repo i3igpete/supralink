@@ -1,7 +1,6 @@
 #ifndef SUPRALINK_TOPIC_SCREEN_H
 #define SUPRALINK_TOPIC_SCREEN_H
 #include "g_meter.h"
-extern "C" int strcmp(const char*,const char*);
 extern "C" int uncompress(unsigned char*,unsigned long*,const unsigned char*,unsigned long);
 extern "C" int snprintf(char*,__SIZE_TYPE__,const char*,...);
 #include "value_limits.h"
@@ -58,29 +57,36 @@ struct Screen {
     const hustats::View* stats;
     unsigned long statsHash;
     freenotice::Notice notice;
-    char enetMessage[144];
+    enum ConnectionIssue { NoIssue, EnetUnavailable, AutoUnavailable, MultipleGateways };
+    ConnectionIssue connectionIssue;
+    bool useGatewayResult(bool running) const {
+        return !running || connectionIssue!=NoIssue;
+    }
+    const char* enetMessage() const {
+        switch(connectionIssue) {
+        case MultipleGateways: return "Multiple ENET gateways found. Retrying automatically.";
+        case AutoUnavailable: return "Vehicle data unavailable. Check ENET adapter power. Retrying automatically.";
+        case EnetUnavailable: return "ENET unavailable. Check adapter power. Retrying automatically.";
+        default: return "";
+        }
+    }
     void clearConnectionStatus() {
-        if(enetMessage[0]) { enetMessage[0]=0; force=true; }
+        if(connectionIssue!=NoIssue) { connectionIssue=NoIssue; force=true; }
     }
     void connectionStatus(const snapshot& s,bool automatic) {
         if(!(s.recent_tires & SNAPSHOT_ENET_FAILED)) {
             if(s.valid & s.updated) clearConnectionStatus();
             return;
         }
-        const char* message=(s.recent_tires & SNAPSHOT_ENET_AMBIGUOUS) ?
-            "Multiple ENET gateways found. Retrying automatically." : automatic ?
-            "Vehicle data unavailable. Check ENET adapter power. Retrying automatically." :
-            "ENET unavailable. Check adapter power. Retrying automatically.";
-        if(strcmp(message,enetMessage)) {
-            snprintf(enetMessage,sizeof enetMessage,"%s",message);
-            force=true;
-        }
+        const ConnectionIssue issue=(s.recent_tires & SNAPSHOT_ENET_AMBIGUOUS) ?
+            MultipleGateways : automatic ? AutoUnavailable : EnetUnavailable;
+        if(connectionIssue!=issue) { connectionIssue=issue; force=true; }
     }
     enum { NOTICE_BACKGROUND=-1 };
     int footerLeft() const { return (WIDTH-(tabs*64+(tabs-1)*32))/2; }
     Screen():page(0),direction(0),backgroundPage(0),began(0),painted(),lastHash(0),meterHash(0),hasFrame(false),force(true),
              bar(false),boostPeakPsi(0),paintedBoostPeakPsi(0),paintedUnits(-1),staleChannels(0),paintedStale(0),watch(0),paintedRevision(0),filteringLoad(false),trackingLoad(false),pendingColor(0),
-             tabs(FOOTER_TABS),paintedTabs(FOOTER_TABS),stats(0),statsHash(0),enetMessage() {
+             tabs(FOOTER_TABS),paintedTabs(FOOTER_TABS),stats(0),statsHash(0),connectionIssue(NoIssue) {
         memset(next,0,PIXELS); memset(back,0,PIXELS);
         memset(markers,0,sizeof markers); memset(paintedMarkers,0,sizeof paintedMarkers);
     }
@@ -783,10 +789,11 @@ struct Screen {
                     label(770-measure(state,17),24,17,trackingLoad?1:0,state,160);
                 }
             }
-            if(!notice.visible && enetMessage[0]) {
+            if(!notice.visible && connectionIssue!=NoIssue) {
+                const char* message=enetMessage();
                 rect(0,0,WIDTH,19,ink(0,1));
-                const int size=fit(enetMessage,18,WIDTH-24);
-                label((WIDTH-measure(enetMessage,size))/2,0,size,3,enetMessage,WIDTH);
+                const int size=fit(message,18,WIDTH-24);
+                label((WIDTH-measure(message,size))/2,0,size,3,message,WIDTH);
             }
             if(!notice.visible) paintMarkers();
             memcpy(paintedMarkers,markers,sizeof markers);

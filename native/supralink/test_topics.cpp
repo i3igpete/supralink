@@ -1104,21 +1104,28 @@ static void check_enet_status() {
     failure.enet.ip[0]=169; failure.enet.ip[1]=254;
     failure.enet.ip[2]=21; failure.enet.ip[3]=3;
     view.connectionStatus(failure,false);
-    assert(strstr(view.enetMessage,"adapter") && strstr(view.enetMessage,"automatically"));
+    assert(strstr(view.enetMessage(),"adapter") && strstr(view.enetMessage(),"automatically"));
     assert(view.render(data,false,2) && view.lastHash!=clean);
-    assert(!strstr(view.enetMessage,"169.254") && !strstr(view.enetMessage,".txt"));
+    assert(!strstr(view.enetMessage(),"169.254") && !strstr(view.enetMessage(),".txt"));
     view.connectionStatus(failure,false);
     assert(!view.render(data,false,3));
     view.connectionStatus(failure,true);
-    assert(view.render(data,false,4) && strstr(view.enetMessage,"Vehicle data"));
+    assert(view.render(data,false,4) && strstr(view.enetMessage(),"Vehicle data"));
     failure.recent_tires|=SNAPSHOT_ENET_AMBIGUOUS;
     view.connectionStatus(failure,true);
-    assert(view.render(data,false,5) && strstr(view.enetMessage,"Multiple") && !strstr(view.enetMessage,".txt"));
+    assert(view.render(data,false,5) && strstr(view.enetMessage(),"Multiple") && !strstr(view.enetMessage(),".txt"));
+    // A manual reply can replace a failed worker or seed a hidden one.
+    // Finding the gateway, restarting and receiving an ACK cannot clear a warning.
+    assert(view.useGatewayResult(true) && view.useGatewayResult(false));
     view.connectionStatus(data,true); // page ACK
     assert(!view.render(data,false,6));
     data.valid=data.updated=BIT(RPM);
     view.connectionStatus(data,true);
     assert(view.render(data,false,7) && view.lastHash==clean);
+    assert(!view.useGatewayResult(true) && view.useGatewayResult(false));
+    view.connectionStatus(failure,true);
+    view.clearConnectionStatus();  // explicit mode change
+    assert(!view.enetMessage()[0]);
 }
 
 int main() {
