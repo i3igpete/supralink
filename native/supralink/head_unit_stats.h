@@ -444,8 +444,7 @@ inline void build(const Sample& s,const Context& c,View& v,const enet_target* co
     if(ok && c.link==LINK_ENET && connected && connected->source!=ENET_UNKNOWN) {
         char ip[16];
         address(ip,sizeof ip,connected->ip);
-        snprintf(v.enet,sizeof v.enet,"%s, %s",ip,connected->source==ENET_DISCOVERED?"discovered":
-                 connected->source==ENET_CONFIGURED?"configured":"default");
+        snprintf(v.enet,sizeof v.enet,"%s, %s",ip,enet_source_name(connected->source));
     } else if(ok && (s.valid&ENET))
         snprintf(v.enet,sizeof v.enet,"%s, %s",s.enet,s.enetConfigured?"configured":"default");
     else snprintf(v.enet,sizeof v.enet,"%s",none);

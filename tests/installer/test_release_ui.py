@@ -17,6 +17,7 @@ def test_release_ui():
         release_lookups = []
         page.route("**/app/newest", lambda route: release_lookups.append(route))
         check_result = {"State": "checked", "Message": "Compatibility check passed.",
+                        "Head": "169.254.199.119", "Gateway": "", "Fingerprint": "example",
                         "GatewayWarning": "The installer will write the default gateway 169.254.21.3."}
         page.route("**/app/install", lambda route: route.fulfill(json=check_result))
         page.goto(url)
@@ -90,6 +91,9 @@ def test_release_ui():
             page.locator("#next").click()
             page.locator("#next").click()
             expect(page.locator("#meter")).to_be_visible()
+            posted = checks[-1].request.post_data_json
+            assert posted["Gateway"] == "" and posted["Head"] == check_result["Head"]
+            assert "GatewayWarning" not in posted
 
         begin_install()
         chart_response["ChartDigest"] = "chart-d"

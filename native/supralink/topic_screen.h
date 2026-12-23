@@ -73,8 +73,7 @@ struct Screen {
         if(s.recent_tires & SNAPSHOT_ENET_AMBIGUOUS)
             snprintf(message,sizeof message,"%s: Multiple ENET gateways. Set the correct IP in gateway-ip.txt.",mode);
         else {
-            const char* source=s.enet.source==ENET_DEFAULT?"default":
-                               s.enet.source==ENET_DISCOVERED?"discovered":"configured";
+            const char* source=enet_source_name(s.enet.source);
             snprintf(message,sizeof message,"%s: No data at %u.%u.%u.%u (%s). Check ENET adapter power or set the IP in gateway-ip.txt.",
                      mode,ip[0],ip[1],ip[2],ip[3],source);
         }

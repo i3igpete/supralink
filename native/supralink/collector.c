@@ -15,7 +15,7 @@
 int run_factory_tires(int parent);
 
 enum { DME_TIMEOUT_MS=650, CHASSIS_TIMEOUT_MS=150, CHASSIS_RETRY_MS=10000 };
-enum { COLLECT_RETRY=-1, COLLECT_STOP, COLLECT_RESTORED, COLLECT_CHASSIS_FAILED, COLLECT_YIELD };
+enum { COLLECT_RETRY=-1, COLLECT_STOP, COLLECT_RESTORED, COLLECT_CHASSIS_FAILED, COLLECT_YIELD, COLLECT_EMPTY };
 
 struct most_probe {
     pthread_t thread;
@@ -331,7 +331,7 @@ static int collect(struct diag_link *link,struct enet_target target,int parent,s
     unsigned chassis_step=0;
     int matched=0;
     const int on_most=diag_link_on_most(link);
-    int reported=0;
+    int reported=0,received_data=0;
     if(subscription->pump_on_most!=on_most) {
         subscription->flow_dropped_link=0;
         memset(subscription->pump_failure,0,sizeof subscription->pump_failure);
@@ -1031,6 +1031,7 @@ static int collect(struct diag_link *link,struct enet_target target,int parent,s
         load_boundary=0;
         /* A watch value is valid only in the snapshot of its own read, so
          * every other snapshot still carries exactly the page's channels. */
+        if(sample.valid & sample.updated) received_data=1;
         sample.valid &= ~hidden;
         if(!reported) { trace_event("SupraLink snapshot published\n"); reported=1; }
     }
@@ -1063,7 +1064,7 @@ link_lost:
         sample.recent_tires=on_most ? SNAPSHOT_DME_MOST : 0;
         if(write(1,&sample,sizeof sample)!=sizeof sample) return COLLECT_STOP;
     }
-    return COLLECT_RETRY;
+    return received_data ? COLLECT_RETRY : COLLECT_EMPTY;
 }
 static int enet_failure(struct enet_target target,int ambiguous) {
     struct snapshot status={0};
@@ -1097,7 +1098,7 @@ int main(int argc,char **argv) {
     struct enet_target candidate={{0},ENET_UNKNOWN};
     enum { DISCOVERY_COOLDOWN_MS=10000 };
     uint64_t next_discovery=0;
-    int ambiguous=0;
+    int ambiguous=0,empty_session=0;
     char host[16];
     struct enet_target target={{0},ENET_UNKNOWN};
 #if !defined(SUPRALINK_INSTALLER_GATEWAY) && !defined(VEHICLE_GATEWAY_BYTES)
@@ -1151,10 +1152,13 @@ int main(int argc,char **argv) {
             if(link.cfg.transport==DIAG_MOST && diag_link_lost(&link)) { status=1; break; }
             if(link.on_most) diag_link_drop(&link);
             else if(result==COLLECT_CHASSIS_FAILED) continue;
-            else if(result==COLLECT_RETRY && cfg.port==6801) {
-                /* TCP alone is insufficient when the diagnostic peer is silent. */
-                candidate.source=ENET_UNKNOWN;
-                if(!enet_failure(target,0)) break;
+            else if(cfg.port==6801) {
+                /* An unsupported group can close a working socket. Keep the
+                 * address through scalar fallback, but retire a silent peer
+                 * after two consecutive sessions without fresh values. */
+                if(result==COLLECT_EMPTY && empty_session) candidate.source=ENET_UNKNOWN;
+                empty_session=result==COLLECT_EMPTY;
+                if(empty_session && !enet_failure(target,0)) break;
             }
         } else if(diag_running && link.hsfz_fails!=prior_failures) {
             /* Only a failed TCP connect gets here. Busy leases and MOST
@@ -1166,6 +1170,7 @@ int main(int argc,char **argv) {
                 next_discovery=bd_mono_ms()+DISCOVERY_COOLDOWN_MS;
                 ambiguous=found<0;
                 if(found>0 && memcmp(target.ip,candidate.ip,4)) {
+                    empty_session=0;
                     candidate.source=ENET_DISCOVERED;
                     continue;
                 }
