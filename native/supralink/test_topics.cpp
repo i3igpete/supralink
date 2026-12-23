@@ -1152,6 +1152,10 @@ static void check_enet_status() {
     view.clearConnectionStatus();  // explicit mode change
     assert(view.render(data,false,16007) && view.lastHash==clean);
     assert(!view.enetMessage()[0]);
+    failure.recent_tires=SNAPSHOT_ENET_FAILED | SNAPSHOT_ENET_NO_DATA;
+    view.connectionStatus(failure,false);
+    assert(strstr(view.enetMessage(),"readings") && !strstr(view.enetMessage(),"power"));
+    assert(view.useGatewayResult(true));
 }
 
 int main() {

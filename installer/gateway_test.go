@@ -15,6 +15,9 @@ func TestGatewayWarning(t *testing.T) {
 	} {
 		ip, warning := installGateway(tc.entered, tc.discovered)
 		fallback := tc.entered == "" && tc.discovered == ""
+		if strings.Contains(warning, "will search") {
+			t.Fatal("Older dashboard builds may not support discovery")
+		}
 		if ip != tc.want || (warning != "") != fallback || fallback && !strings.Contains(warning, ip) {
 			t.Fatalf("%+v got %q %q", tc, ip, warning)
 		}

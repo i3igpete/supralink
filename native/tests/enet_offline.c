@@ -21,7 +21,9 @@ int __wrap_connect(int fd, const struct sockaddr *address, socklen_t len) {
     struct sockaddr_in peer = *(const struct sockaddr_in *)address;
     assert(peer.sin_port == htons(6801));
     fprintf(stderr, "TCP %s\n", inet_ntoa(peer.sin_addr));
-    if (strcmp(inet_ntoa(peer.sin_addr), getenv("LIVE_IP"))) {
+    const char *stale = getenv("STALE_IP");
+    if (strcmp(inet_ntoa(peer.sin_addr), getenv("LIVE_IP")) &&
+        (!stale || strcmp(inet_ntoa(peer.sin_addr), stale))) {
         errno = ECONNREFUSED;
         return -1;
     }

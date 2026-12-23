@@ -30,17 +30,26 @@ def fresh(frame):
 
 
 class DropGroup(SwitchableGateway):
+    def serve_connection(self):
+        if getattr(self.server, "drop_next", False):
+            self.server.drop_next = False
+            return
+        super().serve_connection()
+
     def response(self, target, req, mode):
-        if req == OVERVIEW_GROUP and getattr(self.server, "drop_group", False):
-            self.server.drop_group = False
-            return None
+        if getattr(self.server, "drop_group", False):
+            if req == OVERVIEW_GROUP:
+                self.server.drop_group = False
+                return None
+            # No usable chassis or scalar value before the group attempt.
+            mode = "2"
         return super().response(target, req, mode)
 
 
 def check(executable, temp, udp, server):
     udp.bind(("127.0.0.1", 0))
     udp.settimeout(3)
-    env = dict(TEST_PORT=str(udp.getsockname()[1]), LIVE_IP=live)
+    env = dict(TEST_PORT=str(udp.getsockname()[1]), LIVE_IP=live, STALE_IP="")
 
     def run(mode="hsfz", fake=None, **changes):
         return worker(executable, fake, ["--transport", mode], packet, extra_env={**env, **changes})
@@ -55,13 +64,33 @@ def check(executable, temp, udp, server):
                  reply("169.254.0.1"), reply("169.254.255.1"), reply("169.254.20.1", tag=b"DIAGADR101"),
                  reply("169.254.1.2")[:-1], reply(), reply())
         assert wait_for(frames, fresh, 3)[4:] == (169, 254, 76, 53, 3)
+    # A peer may keep TCP open while rejecting every read. Recover from
+    # the stale address, and do not mistake partial readings for an outage.
+    server.phase.write_text("2")
+    with run(STALE_IP=default) as (frames, logs):
+        status = wait_for(frames, failed, 6)
+        assert status[2] & 2048 and status[-1] == 2
+        server.phase.write_text("oil-failed")
+        identify(reply())
+        first = wait_for(frames, fresh, 3)
+        assert first[-1] == 3
+        later = wait_for(frames, lambda f: failed(f) or (fresh(f) and f[0] >= first[0]+4000), 6)
+        assert fresh(later) and later[3] == first[3]
+    server.phase.write_text("0")
     server.drop_group = True
     with run() as (frames, logs):
         identify(reply())
         wait_for(logs, lambda line: line.startswith(b"TCP "+live.encode()), 2)
         wait_for(logs, lambda line: line.startswith(b"TCP "+live.encode()), 3)
         assert not server.drop_group
-        assert wait_for(frames, lambda frame: fresh(frame) and frame[3] > 1, 2)[-1] == 3
+        recovered = wait_for(frames, lambda f: failed(f) or (fresh(f) and f[3] > 1), 2)
+        assert fresh(recovered) and recovered[-1] == 3, "False outage during scalar fallback"
+        # A healthy session followed by a lease handoff breaks the empty
+        # streak. A single dropped reconnect must retain the discovered IP.
+        server.drop_next = True
+        udp.sendto(b"\x01", ("127.0.0.1", 42861))
+        after = wait_for(frames, lambda f: failed(f) or (fresh(f) and f[3] > recovered[3]), 3)
+        assert fresh(after) and after[-1] == 3 and not server.drop_next
     local, shared = Path(temp)/"local", Path(temp)/"shared"
     local.write_text(default+"\n")
     shared.write_text(live+"\n")
@@ -94,7 +123,7 @@ def check(executable, temp, udp, server):
     with run() as (frames, logs):
         identify(reply())
         # Two TCP sessions without any data retire the discovered endpoint.
-        for source in (3, 3, 2):
+        for source in (3, 2):
             assert wait_for(frames, failed, 3)[-1] == source
     server.phase.write_text("0")
     # The menu's separate UDP-only worker reports a candidate, never a connection.
@@ -127,4 +156,5 @@ def check(executable, temp, udp, server):
 if __name__ == "__main__":
     with tempfile.TemporaryDirectory() as temp, socket.socket(type=socket.SOCK_DGRAM) as udp, gateway(handler=DropGroup) as server:
         check(sys.argv[1], temp, udp, server)
-    print("PASS: automatic and manual ENET discovery, stale settings, ambiguity, shared, MOST and offline fallback")
+    print("PASS: automatic and manual ENET discovery, stale and rejecting peers, partial data, "
+          "group fallback, handoff, ambiguity, shared, MOST and offline fallback")

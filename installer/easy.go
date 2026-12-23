@@ -207,5 +207,5 @@ func installGateway(entered, discovered string) (string, string) {
 	if discovered != "" {
 		return discovered, ""
 	}
-	return "169.254.21.3", "The installer will write the default gateway 169.254.21.3. SupraLink will search automatically if it cannot connect."
+	return "169.254.21.3", "The installer will write the default gateway 169.254.21.3. If ENET readings are unavailable, try Auto."
 }

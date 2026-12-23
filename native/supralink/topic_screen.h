@@ -57,7 +57,7 @@ struct Screen {
     const hustats::View* stats;
     unsigned long statsHash;
     freenotice::Notice notice;
-    enum ConnectionIssue { NoIssue, EnetUnavailable, AutoUnavailable, MultipleGateways };
+    enum ConnectionIssue { NoIssue, EnetUnavailable, AutoUnavailable, NoReadings, MultipleGateways };
     ConnectionIssue connectionIssue;
     // Keep the failed link eligible for recovery after the dashboard notice fades.
     bool showEnetNotice;
@@ -67,6 +67,7 @@ struct Screen {
     }
     const char* enetMessage() const {
         switch(connectionIssue) {
+        case NoReadings: return "No vehicle readings. Check ignition. Retrying automatically.";
         case MultipleGateways: return "Multiple ENET gateways found. Retrying automatically.";
         case AutoUnavailable: return "Vehicle data unavailable. Check ENET adapter power. Retrying automatically.";
         case EnetUnavailable: return "ENET unavailable. Check adapter power. Retrying automatically.";
@@ -85,7 +86,8 @@ struct Screen {
             return;
         }
         const ConnectionIssue issue=(s.recent_tires & SNAPSHOT_ENET_AMBIGUOUS) ?
-            MultipleGateways : automatic ? AutoUnavailable : EnetUnavailable;
+            MultipleGateways : (s.recent_tires & SNAPSHOT_ENET_NO_DATA) ?
+            NoReadings : automatic ? AutoUnavailable : EnetUnavailable;
         if(connectionIssue==NoIssue) showEnetNotice=true;
         if(showEnetNotice && connectionIssue!=issue) force=true;
         connectionIssue=issue;

@@ -15,7 +15,7 @@
 int run_factory_tires(int parent);
 
 enum { DME_TIMEOUT_MS=650, CHASSIS_TIMEOUT_MS=150, CHASSIS_RETRY_MS=10000 };
-enum { COLLECT_RETRY=-1, COLLECT_STOP, COLLECT_RESTORED, COLLECT_CHASSIS_FAILED, COLLECT_YIELD, COLLECT_EMPTY };
+enum { COLLECT_RETRY=-1, COLLECT_STOP, COLLECT_RESTORED, COLLECT_CHASSIS_FAILED, COLLECT_YIELD, COLLECT_EMPTY, COLLECT_NO_DATA };
 
 struct most_probe {
     pthread_t thread;
@@ -331,7 +331,7 @@ static int collect(struct diag_link *link,struct enet_target target,int parent,s
     unsigned chassis_step=0;
     int matched=0;
     const int on_most=diag_link_on_most(link);
-    int reported=0,received_data=0;
+    int reported=0,received_data=0,no_readings=0;
     if(subscription->pump_on_most!=on_most) {
         subscription->flow_dropped_link=0;
         memset(subscription->pump_failure,0,sizeof subscription->pump_failure);
@@ -364,7 +364,7 @@ static int collect(struct diag_link *link,struct enet_target target,int parent,s
     uint64_t previous_read=0,penultimate_read=0;
     uint64_t received_at[COUNT(channels)]={0};
     uint64_t started=bd_mono_ms(), last[COUNT(channels)]={0}, chassis_due=started;
-    uint64_t last_secondary=started;
+    uint64_t last_secondary=started,last_reading=started;
     /* Drive watch (dashboard.h). watch_last records every read from either
      * source and spans page changes; last[] keeps the visible page's turns. */
     const uint64_t watch=watch_channels(on_most);
@@ -1029,9 +1029,17 @@ static int collect(struct diag_link *link,struct enet_target target,int parent,s
         if(load_boundary) sample.ignition_load|=IGN_LOAD_RESET;
         if(write(1,&sample,sizeof sample)!=sizeof sample) return COLLECT_STOP;
         load_boundary=0;
+        if(sample.valid & sample.updated) {
+            received_data=1;
+            last_reading=sample.time;
+        } else if(!on_most && link->cfg.port==6801 && sample.time-last_reading>=2*DIAGNOSTIC_TTL_MS) {
+            /* A peer can reject every read without closing TCP. Allow two
+             * freshness windows for partial replies and scalar fallback. */
+            no_readings=1;
+            goto link_lost;
+        }
         /* A watch value is valid only in the snapshot of its own read, so
          * every other snapshot still carries exactly the page's channels. */
-        if(sample.valid & sample.updated) received_data=1;
         sample.valid &= ~hidden;
         if(!reported) { trace_event("SupraLink snapshot published\n"); reported=1; }
     }
@@ -1064,13 +1072,14 @@ link_lost:
         sample.recent_tires=on_most ? SNAPSHOT_DME_MOST : 0;
         if(write(1,&sample,sizeof sample)!=sizeof sample) return COLLECT_STOP;
     }
+    if(no_readings) return COLLECT_NO_DATA;
     return received_data ? COLLECT_RETRY : COLLECT_EMPTY;
 }
-static int enet_failure(struct enet_target target,int ambiguous) {
+static int enet_failure(struct enet_target target,unsigned reason) {
     struct snapshot status={0};
     status.time=bd_mono_ms();
     status.enet=target;
-    status.recent_tires=SNAPSHOT_ENET_FAILED | (ambiguous ? SNAPSHOT_ENET_AMBIGUOUS : 0);
+    status.recent_tires=SNAPSHOT_ENET_FAILED | reason;
     return write(1,&status,sizeof status)==sizeof status;
 }
 
@@ -1154,7 +1163,7 @@ int main(int argc,char **argv) {
             snprintf(host,sizeof host,"%u.%u.%u.%u",ip[0],ip[1],ip[2],ip[3]);
             if(link.cfg.transport!=DIAG_MOST) link.cfg.host=host;
         }
-        int failed=0;
+        int failed=0,no_data=0;
         unsigned prior_failures=link.hsfz_fails;
         if(diag_link_up(&link)) {
             ambiguous=0;
@@ -1162,6 +1171,10 @@ int main(int argc,char **argv) {
             trace_event("SupraLink telemetry connected\n");
             int result=collect(&link,target,parent,&subscription,++link_generation,&disabled_groups[diag_link_on_most(&link)!=0],
                                &probe,&chassis_retry_at);
+            /* Only consecutive empty connections count. A handoff, page
+             * probe failure or MOST session breaks the streak too. */
+            const int was_empty=empty_session;
+            empty_session=!link.on_most && result==COLLECT_EMPTY;
             /* A disconnect can race a lease request. Retire ENET before
              * joining a probe even when the read failed before the poll. */
             if(!link.on_most) diag_link_drop(&link);
@@ -1184,11 +1197,12 @@ int main(int argc,char **argv) {
                 /* An unsupported group can close a working socket. Keep the
                  * address through scalar fallback, but retire a silent peer
                  * after two consecutive sessions without fresh values. */
-                failed=result==COLLECT_EMPTY && empty_session;
-                empty_session=result==COLLECT_EMPTY;
-                if(empty_session && !failed && !enet_failure(target,0)) break;
+                no_data=result==COLLECT_NO_DATA;
+                failed=(empty_session && was_empty) || no_data;
+                if(no_data && !enet_failure(target,SNAPSHOT_ENET_NO_DATA)) break;
             }
         } else if(diag_running && link.hsfz_fails!=prior_failures) {
+            empty_session=0;
             failed=1;
         }
         if(failed && diag_running) {
@@ -1206,7 +1220,8 @@ int main(int argc,char **argv) {
                     continue;
                 }
             }
-            if(!enet_failure(target,ambiguous)) break;
+            if((!no_data || ambiguous) &&
+               !enet_failure(target,ambiguous ? SNAPSHOT_ENET_AMBIGUOUS : 0)) break;
         }
         if(diag_running) poll(NULL,0,link.gateway_busy ? DIAG_LEASE_POLL_MS : 500);
     }

@@ -385,6 +385,7 @@ class SupraLink: public bmw::PluginApp {
     void connectionHint() {
         const char* hint=topics.connectionIssue==topics::Screen::NoIssue ? "" :
             topics.connectionIssue==topics::Screen::MultipleGateways ? "Check ENET networks" :
+            topics.connectionIssue==topics::Screen::NoReadings ? "Check ignition" :
             "Check adapter power";
         updateModel(4507u,bmw::BasicString<char>(hint));
     }

@@ -12,6 +12,7 @@ enum { FACTORY_TTL_MS=3500, DIAGNOSTIC_TTL_MS=1800 };
 /* Status packets never refresh a gauge or acknowledge a page. */
 #define SNAPSHOT_ENET_FAILED (1u << 9)
 #define SNAPSHOT_ENET_AMBIGUOUS (1u << 10)
+#define SNAPSHOT_ENET_NO_DATA (1u << 11)
 
 struct factory_tires {
     uint64_t status_at, units_at, read_at[2];
