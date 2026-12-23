@@ -67,16 +67,10 @@ struct Screen {
             if(s.valid & s.updated) clearConnectionStatus();
             return;
         }
-        const char* mode=automatic?"Auto fallback":"ENET";
-        const unsigned char* ip=s.enet.ip;
-        char message[sizeof enetMessage];
-        if(s.recent_tires & SNAPSHOT_ENET_AMBIGUOUS)
-            snprintf(message,sizeof message,"%s: Multiple ENET gateways. Set the correct IP in gateway-ip.txt.",mode);
-        else {
-            const char* source=enet_source_name(s.enet.source);
-            snprintf(message,sizeof message,"%s: No data at %u.%u.%u.%u (%s). Check ENET adapter power or set the IP in gateway-ip.txt.",
-                     mode,ip[0],ip[1],ip[2],ip[3],source);
-        }
+        const char* message=(s.recent_tires & SNAPSHOT_ENET_AMBIGUOUS) ?
+            "Multiple ENET gateways found. Retrying automatically." : automatic ?
+            "Vehicle data unavailable. Check ENET adapter power. Retrying automatically." :
+            "ENET unavailable. Check adapter power. Retrying automatically.";
         if(strcmp(message,enetMessage)) {
             snprintf(enetMessage,sizeof enetMessage,"%s",message);
             force=true;

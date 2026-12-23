@@ -100,6 +100,9 @@ class SupraLink: public bmw::PluginApp {
     snapshot pending;
     snapshot primary;
     ReadingHold hold;
+    int searchChild,searchInput;
+    uint64_t searchAfter;
+    char searchHost[16];
     int tireChild,tireInput;
     unsigned tireUsed;
     uint64_t tireRetry,tireCompleteAt;
@@ -377,7 +380,65 @@ class SupraLink: public bmw::PluginApp {
         if(tireChild>0 && tireInput>=0) kill(tireChild,15);
         closeTires(); tireCompleteAt=0;
     }
+    void searchText(const char* message) {
+        updateModel(4506u,bmw::BasicString<char>(message));
+    }
+    void cancelSearch() {
+        searchHost[0]=0;
+        if(searchInput>=0) {
+            if(searchChild>0) kill(searchChild,15);
+            close(searchInput);
+            searchInput=-1;
+        }
+    }
+    bool searchGateway(const bmw::Parcel&) {
+        if(preferences.connection()==DashboardPreferences::MostOnly) {
+            searchText("MOST only selected");
+            return true;
+        }
+        const uint64_t now=milliseconds();
+        if(searchChild>0 || now<searchAfter) return true;
+        searchAfter=now+2000;
+        // A separate UDP-only worker keeps the dispatcher and a working
+        // diagnostic session responsive throughout the discovery window.
+        int nullfd=open("/dev/null",2), ends[2];
+        if(nullfd>=0) {
+            if(!pipe(ends)) {
+                char option[]="--search-gateway";
+                char *args[]={collectorPath,option,0}, *env[]={collectorLibs,0};
+                int descriptors[]={nullfd,ends[1],nullfd};
+                searchChild=spawn(collectorPath,3,descriptors,0,args,env);
+                close(ends[1]);
+                if(searchChild>0) searchInput=ends[0];
+                else close(ends[0]);
+            }
+            close(nullfd);
+        }
+        searchText(searchChild>0?"Searching...":"Search unavailable");
+        return true;
+    }
+    void finishSearch() {
+        searchChild=-1;
+        if(searchInput<0) return;
+        enet_target found={};
+        const int n=read(searchInput,&found,sizeof found);
+        close(searchInput);
+        searchInput=-1;
+        if(n!=sizeof found) { searchText("Search unavailable"); return; }
+        if(found.source!=ENET_DISCOVERED) {
+            searchText(found.source==ENET_MULTIPLE?"Multiple gateways":"No gateway found");
+            return;
+        }
+        searchText("Gateway found");
+        // Finding a gateway does not prove that telemetry works. Only a
+        // failed link needs restarting. Never interrupt healthy MOST or ENET.
+        if(!topics.enetMessage[0] || preferences.connection()==DashboardPreferences::MostOnly) return;
+        snprintf(searchHost,sizeof searchHost,"%u.%u.%u.%u",found.ip[0],found.ip[1],found.ip[2],found.ip[3]);
+        stopChild();
+        retry=0;
+    }
     void reap() {
+        if(worker_process::finished(searchChild)) finishSearch();
         if(worker_process::finished(child)) child=-1;
         if(worker_process::finished(tireChild)) {
             tireChild=-1; closeTires();
@@ -426,7 +487,8 @@ class SupraLink: public bmw::PluginApp {
         char option[]="--transport",automatic[]="auto",most[]="most",enet[]="hsfz";
         const DashboardPreferences::Connection mode=preferences.connection();
         char *argv[]={collectorPath,option,mode==DashboardPreferences::MostOnly?most:
-            mode==DashboardPreferences::EnetOnly?enet:automatic,0}, *env[]={collectorLibs,0};
+            mode==DashboardPreferences::EnetOnly?enet:automatic,
+            searchHost[0] && mode!=DashboardPreferences::MostOnly?searchHost:0,0}, *env[]={collectorLibs,0};
         closeInput();
         int nullfd=open("/dev/null",2);
         if(nullfd>=0) {
@@ -441,6 +503,7 @@ class SupraLink: public bmw::PluginApp {
                 close(ends[1]);
                 input=ends[0];
                 if(child>0) {
+                    searchHost[0]=0;
                     sentLoad=CONTROL_PART_LOAD;
                     sentPage=primary.page=data.page=0;
                     sentGeneration=primary.page_generation=primary.link_generation=0;
@@ -705,7 +768,7 @@ public:
     SupraLink(bmw::IDispatcher& d,bmw::BasicString<char> n,unsigned a,unsigned b,bmw::RHMIInterfaceVersion v,
               const bmw::Bundle& cfg,const bmw::Bundle& res)
        : PluginApp(d,n,a,b,v,cfg,res),child(-1),input(-1),watcher(0),streamGeneration(0),watching(false),sentPage(0),sentGeneration(0),load(),sentLoad(CONTROL_PART_LOAD),newGVisit(false),tireSettings(),focusedTireField(tires::NoField),tireState(0),used(0),pending(),primary(),
-         tireChild(-1),tireInput(-1),tireUsed(0),tireRetry(0),tireCompleteAt(0),tirePending(),factory(),visible(false),preferences(),
+         searchChild(-1),searchInput(-1),searchAfter(0),searchHost(),tireChild(-1),tireInput(-1),tireUsed(0),tireRetry(0),tireCompleteAt(0),tirePending(),factory(),visible(false),preferences(),
          generation(0),images(),pedals(),fuel(milliseconds),acceleration(accelerationChanged,this),meterSince(0),cdsFault(0),retry(0),peak(),data(),boostArcNeedsPublish(true),dashboardVisible(false),pageFramePending(false),hideAt(0),dashboardFocused(false),dashboardFocusKnown(false),fullscreenVisible(false),footerLayout(0),returnToOptions(false),
          statsSample(),statsView(),statsSerial(0),statsOpenSerial(0),statsBuiltAt(0),statsOpen(false),previous_text(),previous_band() {
         control[0]=control[1]=-1; topics.watch=&watch; topics.stats=&statsView;
@@ -719,7 +782,7 @@ public:
         pageFramePending=false; fullscreen.close(); dashboardVisible=false; dashboardFocused=false; dashboardFocusKnown=false; hideAt=0;
         returnToOptions=false;
         statsSampler.finalize();
-        visible=false; ++generation; stopChild(); stopTires(); reap();
+        visible=false; ++generation; cancelSearch(); stopChild(); stopTires(); reap();
 
         return true;
     }
@@ -915,6 +978,8 @@ public:
         if(!next.save(prefs,prefsTemporary)) { connectionModels(); return false; }
         preferences=next;
         connectionModels();
+        cancelSearch();
+        searchText("");
         // Discard old-route samples before the normal worker lifecycle restarts telemetry.
         stopChild();
         retry=0;
@@ -1300,6 +1365,8 @@ public:
         addHandler(4161,h);
         h.m_exec=&Handler::execImpl<SupraLink,&SupraLink::chooseConnection<DashboardPreferences::EnetOnly> >;
         addHandler(4162,h);
+        h.m_exec=&Handler::execImpl<SupraLink,&SupraLink::searchGateway>;
+        addHandler(4163,h);
         connectionModels();
         // Options > Color coding > Bar colors: radio buttons 3976-3978, submenu 3970.
 #define BAR(m) h.m_exec=&Handler::execImpl<SupraLink,&SupraLink::barColor<m> >; addHandler(3976+m,h)

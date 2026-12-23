@@ -1074,6 +1074,15 @@ static int enet_failure(struct enet_target target,int ambiguous) {
     return write(1,&status,sizeof status)==sizeof status;
 }
 
+static struct enet_target search_gateway(void) {
+    struct enet_target result={{0},ENET_UNKNOWN};
+#ifdef SUPRALINK_INSTALLER_GATEWAY
+    int found=diag_discover_gateway(result.ip);
+    result.source=found>0 ? ENET_DISCOVERED : found<0 ? ENET_MULTIPLE : ENET_UNKNOWN;
+#endif
+    return result;
+}
+
 int main(int argc,char **argv) {
     if(argc==2 && !strcmp(argv[1],"--build-info")) {
         fputs("SupraLink G-meter polling collector v3\n" SUPRALINK_SNAPSHOT_ABI "\n",stderr);
@@ -1084,11 +1093,16 @@ int main(int argc,char **argv) {
 #endif
     int parent=getppid();
     if(argc==2 && !strcmp(argv[1],"--factory-tires")) return run_factory_tires(parent);
+    if(argc==2 && !strcmp(argv[1],"--search-gateway")) {
+        diag_link_signals();
+        struct enet_target result=search_gateway();
+        return write(1,&result,sizeof result)==sizeof result ? 0 : 1;
+    }
     trace_event("SupraLink collector started\n");
     struct diag_link_cfg cfg={NULL,6801,DIAG_PREFER_MOST,DIAG_LOOP,"supralink",0};
     if(argc>1 && strcmp(argv[1],"--transport")) return 2;
     if(argc>=2 && !strcmp(argv[1],"--transport")) {
-        if(argc!=3) return 2;
+        if(argc!=3 && argc!=4) return 2;
         if(!strcmp(argv[2],"most")) cfg.transport=DIAG_MOST;
         else if(!strcmp(argv[2],"hsfz")) cfg.transport=DIAG_HSFZ;
         else if(strcmp(argv[2],"auto")) return 2;
@@ -1098,7 +1112,18 @@ int main(int argc,char **argv) {
     struct enet_target candidate={{0},ENET_UNKNOWN};
     enum { DISCOVERY_COOLDOWN_MS=10000 };
     uint64_t next_discovery=0;
+    struct enet_target settings=gateway_target();
     int ambiguous=0,empty_session=0;
+    if(argc==4) {
+#ifdef SUPRALINK_INSTALLER_GATEWAY
+        if(cfg.transport==DIAG_MOST || !parse_installer_gateway(argv[3],strlen(argv[3]),candidate.ip) ||
+           candidate.ip[0]!=169 || candidate.ip[1]!=254 || candidate.ip[2]==0 || candidate.ip[2]==255) return 2;
+        candidate.source=ENET_DISCOVERED;
+        next_discovery=bd_mono_ms()+DISCOVERY_COOLDOWN_MS;
+#else
+        return 2;
+#endif
+    }
     char host[16];
     struct enet_target target={{0},ENET_UNKNOWN};
 #if !defined(SUPRALINK_INSTALLER_GATEWAY) && !defined(VEHICLE_GATEWAY_BYTES)
@@ -1118,15 +1143,18 @@ int main(int argc,char **argv) {
         if(probe_complete(&probe)) finish_probe(&probe,&link);
         if(link.fd<0 && !link.on_most) {
             target=gateway_target();
-            if(target.source!=ENET_DEFAULT) {
+            if(memcmp(settings.ip,target.ip,4)) {
+                settings=target;
                 candidate.source=ENET_UNKNOWN;
-                ambiguous=0;
+                ambiguous=empty_session=0;
                 next_discovery=0;
-            } else if(candidate.source==ENET_DISCOVERED) target=candidate;
+            }
+            if(candidate.source==ENET_DISCOVERED) target=candidate;
             const unsigned char *ip=target.ip;
             snprintf(host,sizeof host,"%u.%u.%u.%u",ip[0],ip[1],ip[2],ip[3]);
             if(link.cfg.transport!=DIAG_MOST) link.cfg.host=host;
         }
+        int failed=0;
         unsigned prior_failures=link.hsfz_fails;
         if(diag_link_up(&link)) {
             ambiguous=0;
@@ -1156,22 +1184,25 @@ int main(int argc,char **argv) {
                 /* An unsupported group can close a working socket. Keep the
                  * address through scalar fallback, but retire a silent peer
                  * after two consecutive sessions without fresh values. */
-                if(result==COLLECT_EMPTY && empty_session) candidate.source=ENET_UNKNOWN;
+                failed=result==COLLECT_EMPTY && empty_session;
                 empty_session=result==COLLECT_EMPTY;
-                if(empty_session && !enet_failure(target,0)) break;
+                if(empty_session && !failed && !enet_failure(target,0)) break;
             }
         } else if(diag_running && link.hsfz_fails!=prior_failures) {
-            /* Only a failed TCP connect gets here. Busy leases and MOST
-             * retries are not evidence of a missing gateway. Search outside
-             * the lease, then reacquire normally before using the result. */
+            failed=1;
+        }
+        if(failed && diag_running) {
+            /* A file is a hint, including a previously working address.
+             * Search outside the lease and reconnect under the normal lease.
+             * Contention and healthy MOST never trigger a search. */
             candidate.source=ENET_UNKNOWN;
-            if(target.source==ENET_DEFAULT && cfg.port==6801 && bd_mono_ms()>=next_discovery) {
-                int found=diag_discover_gateway(candidate.ip);
+            if(cfg.port==6801 && bd_mono_ms()>=next_discovery) {
+                struct enet_target found=search_gateway();
                 next_discovery=bd_mono_ms()+DISCOVERY_COOLDOWN_MS;
-                ambiguous=found<0;
-                if(found>0 && memcmp(target.ip,candidate.ip,4)) {
+                ambiguous=found.source==ENET_MULTIPLE;
+                if(found.source==ENET_DISCOVERED && memcmp(target.ip,found.ip,4)) {
                     empty_session=0;
-                    candidate.source=ENET_DISCOVERED;
+                    candidate=found;
                     continue;
                 }
             }

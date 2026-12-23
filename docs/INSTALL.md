@@ -192,13 +192,13 @@ A first installation or migration from BoostDeck’s folder may have no `old-Sup
 
 ## ENET readings
 
-If ENET only or Auto fallback shows **No data**, check these separately while parked.
+Leave **Diagnostic connection** on **Auto** for normal use. It tries MOST first. If Ethernet is needed, SupraLink tries the saved address or the default and searches automatically if that fails. This also works without a saved address on a fresh NBTApps install. No file editing is required.
 
-1. Check that Ethernet is active. If your adapter uses USB power, check its power connection. One Supra owner saw readings return with power from any USB port. That observation does not establish what caused another car to lose readings.
-2. Check the displayed target. If you know the gateway IP, enter it under **Connection settings** in the Windows installer or put just the IPv4 address on one line in `/var/opt/hmi/data/ID5/Plugins/SupraLink/gateway-ip.txt`. On split units check the processor running the HMI and collector. An absent file on the other processor tells you nothing about the active setting.
-3. If multiple gateways answer, set the correct IP manually. A non-default address stays pinned even if unreachable. Correct a stale entry or return it to `169.254.21.3` for automatic discovery. The next connection reads the file again. A valid local file takes priority over the shared `/var/opt/hmi/data/ID5/gateway-ip.txt`.
+If a warning appears, check the ENET connection while parked. If your adapter needs USB power, make sure it is powered. SupraLink keeps retrying. The warning clears when fresh diagnostic readings return.
 
-A fresh NBTApps install can try discovery without a file. The default address is always tried before discovery, including when explicitly entered. A single discovery result is held in memory. A TCP connection alone does not confirm fresh engine readings. Auto still prefers MOST.
+To retry immediately, choose **Options → Developers options → Search for gateway**. This checks for an Ethernet gateway without changing modes. **MOST only** keeps Ethernet off. If multiple gateways reply, SupraLink waits for a single result. Check for other connected networks and try again.
+
+Discovery needs an active Ethernet route. It cannot power up a disconnected link. The discovered address is temporary and the original settings are preserved. Head-unit discovery still needs vehicle confirmation.
 
 ## Troubleshooting
 

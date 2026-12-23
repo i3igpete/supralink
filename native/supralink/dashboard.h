@@ -76,7 +76,7 @@ enum cooling_probe { PROBE_PUMP_TARGET, PROBE_PUMP_ACTUAL, PROBE_PUMP_AMPS, PROB
 struct pump_test_result {
     unsigned char status, nrc, length, data[16];
 };
-enum { ENET_UNKNOWN, ENET_CONFIGURED, ENET_DEFAULT, ENET_DISCOVERED };
+enum { ENET_UNKNOWN, ENET_CONFIGURED, ENET_DEFAULT, ENET_DISCOVERED, ENET_MULTIPLE };
 static inline const char *enet_source_name(unsigned source) {
     switch(source) {
     case ENET_DEFAULT: return "default";

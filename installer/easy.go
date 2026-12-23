@@ -207,5 +207,5 @@ func installGateway(entered, discovered string) (string, string) {
 	if discovered != "" {
 		return discovered, ""
 	}
-	return "169.254.21.3", "The installer will write the default gateway 169.254.21.3. If your car uses another IP, enter it in Connection settings."
+	return "169.254.21.3", "The installer will write the default gateway 169.254.21.3. SupraLink will search automatically if it cannot connect."
 }

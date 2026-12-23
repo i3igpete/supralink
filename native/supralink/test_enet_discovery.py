@@ -2,6 +2,8 @@
 import socket
 import struct
 import sys
+import os
+import subprocess
 import tempfile
 from pathlib import Path
 
@@ -69,7 +71,12 @@ def check(executable, temp, udp, server):
         assert wait_for(frames, failed, 2)[2] & 1024
         assert local.read_text() == default+"\n"
     local.write_text("169.254.12.11\n")
+    with run("auto", LOCAL_FILE=str(local), SHARED_FILE=str(shared)) as (frames, logs):
+        identify(reply())
+        assert wait_for(frames, fresh, 3)[4:] == (169, 254, 76, 53, 3)
+        assert local.read_text() == "169.254.12.11\n"
     with run(LOCAL_FILE=str(local), SHARED_FILE=str(shared)) as (frames, logs):
+        identify()
         assert wait_for(frames, failed, 2)[4:] == (169, 254, 12, 11, 1)
         local.write_text("invalid\n")
         assert wait_for(frames, fresh, 3)[-1] == 1
@@ -84,6 +91,17 @@ def check(executable, temp, udp, server):
         for source in (3, 3, 2):
             assert wait_for(frames, failed, 3)[-1] == source
     server.phase.write_text("0")
+    # The menu's separate UDP-only worker reports a candidate, never a connection.
+    for replies, source in [([reply()], 3), ([reply(), reply("169.254.9.1")], 4), ([], 0)]:
+        with subprocess.Popen([executable, "--search-gateway"], stdout=subprocess.PIPE,
+                              env={**os.environ, **env}) as search:
+            identify(*replies)
+            out, _ = search.communicate(timeout=2)
+            assert search.returncode == 0 and len(out) == 5 and out[-1] == source
+            if source == 3:
+                assert out[:4] == socket.inet_aton(live)
+    with worker(executable, None, ["--transport", "hsfz", live], packet, extra_env=env) as (frames, logs):
+        assert wait_for(frames, fresh, 2)[-1] == 3
     with run(LIVE_IP=default) as (frames, logs):
         assert wait_for(frames, fresh, 2)[-1] == 2
     with run("auto", "up") as (frames, logs):
@@ -103,4 +121,4 @@ def check(executable, temp, udp, server):
 if __name__ == "__main__":
     with tempfile.TemporaryDirectory() as temp, socket.socket(type=socket.SOCK_DGRAM) as udp, gateway(handler=DropGroup) as server:
         check(sys.argv[1], temp, udp, server)
-    print("PASS: ENET default, discovery, ambiguous, pinned, shared, MOST and offline fallback")
+    print("PASS: automatic and manual ENET discovery, stale settings, ambiguity, shared, MOST and offline fallback")

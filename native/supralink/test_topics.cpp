@@ -1104,16 +1104,16 @@ static void check_enet_status() {
     failure.enet.ip[0]=169; failure.enet.ip[1]=254;
     failure.enet.ip[2]=21; failure.enet.ip[3]=3;
     view.connectionStatus(failure,false);
-    assert(strstr(view.enetMessage,"adapter power") && strstr(view.enetMessage,"gateway-ip.txt"));
+    assert(strstr(view.enetMessage,"adapter") && strstr(view.enetMessage,"automatically"));
     assert(view.render(data,false,2) && view.lastHash!=clean);
-    assert(strstr(view.enetMessage,"169.254.21.3") && strstr(view.enetMessage,"default"));
+    assert(!strstr(view.enetMessage,"169.254") && !strstr(view.enetMessage,".txt"));
     view.connectionStatus(failure,false);
     assert(!view.render(data,false,3));
     view.connectionStatus(failure,true);
-    assert(view.render(data,false,4) && strstr(view.enetMessage,"Auto"));
+    assert(view.render(data,false,4) && strstr(view.enetMessage,"Vehicle data"));
     failure.recent_tires|=SNAPSHOT_ENET_AMBIGUOUS;
     view.connectionStatus(failure,true);
-    assert(view.render(data,false,5) && strstr(view.enetMessage,"Multiple"));
+    assert(view.render(data,false,5) && strstr(view.enetMessage,"Multiple") && !strstr(view.enetMessage,".txt"));
     view.connectionStatus(data,true); // page ACK
     assert(!view.render(data,false,6));
     data.valid=data.updated=BIT(RPM);
