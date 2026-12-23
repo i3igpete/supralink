@@ -1093,7 +1093,36 @@ static void check_intake_fuel() {
 
 }
 
+static void check_enet_status() {
+    static topics::Screen view;
+    snapshot data={};
+    assert(view.render(data,false,1));
+    unsigned long clean=view.lastHash;
+    snapshot failure={};
+    failure.recent_tires=SNAPSHOT_ENET_FAILED;
+    failure.enet.source=ENET_DEFAULT;
+    failure.enet.ip[0]=169; failure.enet.ip[1]=254;
+    failure.enet.ip[2]=21; failure.enet.ip[3]=3;
+    view.connectionStatus(failure,false);
+    assert(strstr(view.enetMessage,"adapter power") && strstr(view.enetMessage,"gateway-ip.txt"));
+    assert(view.render(data,false,2) && view.lastHash!=clean);
+    assert(strstr(view.enetMessage,"169.254.21.3") && strstr(view.enetMessage,"default"));
+    view.connectionStatus(failure,false);
+    assert(!view.render(data,false,3));
+    view.connectionStatus(failure,true);
+    assert(view.render(data,false,4) && strstr(view.enetMessage,"Auto"));
+    failure.recent_tires|=SNAPSHOT_ENET_AMBIGUOUS;
+    view.connectionStatus(failure,true);
+    assert(view.render(data,false,5) && strstr(view.enetMessage,"Multiple"));
+    view.connectionStatus(data,true); // page ACK
+    assert(!view.render(data,false,6));
+    data.valid=data.updated=BIT(RPM);
+    view.connectionStatus(data,true);
+    assert(view.render(data,false,7) && view.lastHash==clean);
+}
+
 int main() {
+    check_enet_status();
     check_metric_pressure();
     check_stale_pressure();
     check_row_baseline();

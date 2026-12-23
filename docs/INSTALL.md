@@ -73,7 +73,7 @@ At the car, the installer works from the files on the laptop and needs no intern
 
 Temporary SSH ends when iDrive restarts. If it restarts before you finish, use **Enable SSH** again before repeating the compatibility check. You can open the installed dashboard without SSH.
 
-Leave **Connection settings** as they are. The installer finds the head unit on the ENET network by itself and uses `169.254.21.3` as the diagnostic gateway. Enter addresses there only if discovery fails and you know the right ones.
+Leave **Connection settings** blank for automatic discovery. If you know the diagnostic gateway IP, you can enter it there. When neither your entry nor discovery supplies an address, the installer checks `169.254.21.3` and warns before writing that default. A failed wired gateway check still blocks installation.
 
 ### 3. Check compatibility
 
@@ -189,6 +189,16 @@ An in-place Windows upgrade backs up the previous standalone SupraLink folder as
 3. If the second move fails, restore `SupraLink-newer` to the vacant `Plugins/SupraLink` path before restarting. After a successful restore, restart iDrive as in [step 5](#5-restart-idrive).
 
 A first installation or migration from BoostDeck’s folder may have no `old-SupraLink`. In that case these rollback steps do not apply.
+
+## ENET readings
+
+If ENET only or Auto fallback shows **No data**, check these separately while parked.
+
+1. Check that Ethernet is active. If your adapter uses USB power, check its power connection. One Supra owner saw readings return with power from any USB port. That observation does not establish what caused another car to lose readings.
+2. Check the displayed target. If you know the gateway IP, enter it under **Connection settings** in the Windows installer or put just the IPv4 address on one line in `/var/opt/hmi/data/ID5/Plugins/SupraLink/gateway-ip.txt`. On split units check the processor running the HMI and collector. An absent file on the other processor tells you nothing about the active setting.
+3. If multiple gateways answer, set the correct IP manually. A non-default address stays pinned even if unreachable. Correct a stale entry or return it to `169.254.21.3` for automatic discovery. The next connection reads the file again. A valid local file takes priority over the shared `/var/opt/hmi/data/ID5/gateway-ip.txt`.
+
+A fresh NBTApps install can try discovery without a file. The default address is always tried before discovery, including when explicitly entered. A single discovery result is held in memory. A TCP connection alone does not confirm fresh engine readings. Auto still prefers MOST.
 
 ## Troubleshooting
 

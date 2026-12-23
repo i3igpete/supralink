@@ -1065,6 +1065,14 @@ link_lost:
     }
     return COLLECT_RETRY;
 }
+static int enet_failure(struct enet_target target,int ambiguous) {
+    struct snapshot status={0};
+    status.time=bd_mono_ms();
+    status.enet=target;
+    status.recent_tires=SNAPSHOT_ENET_FAILED | (ambiguous ? SNAPSHOT_ENET_AMBIGUOUS : 0);
+    return write(1,&status,sizeof status)==sizeof status;
+}
+
 int main(int argc,char **argv) {
     if(argc==2 && !strcmp(argv[1],"--build-info")) {
         fputs("SupraLink G-meter polling collector v3\n" SUPRALINK_SNAPSHOT_ABI "\n",stderr);
@@ -1084,6 +1092,12 @@ int main(int argc,char **argv) {
         else if(!strcmp(argv[2],"hsfz")) cfg.transport=DIAG_HSFZ;
         else if(strcmp(argv[2],"auto")) return 2;
     }
+    /* Installer builds alone opt into discovery. Keep a successful address
+     * across lease handoffs, never write it to either settings file. */
+    struct enet_target candidate={{0},ENET_UNKNOWN};
+    enum { DISCOVERY_COOLDOWN_MS=10000 };
+    uint64_t next_discovery=0;
+    int ambiguous=0;
     char host[16];
     struct enet_target target={{0},ENET_UNKNOWN};
 #if !defined(SUPRALINK_INSTALLER_GATEWAY) && !defined(VEHICLE_GATEWAY_BYTES)
@@ -1103,11 +1117,18 @@ int main(int argc,char **argv) {
         if(probe_complete(&probe)) finish_probe(&probe,&link);
         if(link.fd<0 && !link.on_most) {
             target=gateway_target();
+            if(target.source!=ENET_DEFAULT) {
+                candidate.source=ENET_UNKNOWN;
+                ambiguous=0;
+                next_discovery=0;
+            } else if(candidate.source==ENET_DISCOVERED) target=candidate;
             const unsigned char *ip=target.ip;
             snprintf(host,sizeof host,"%u.%u.%u.%u",ip[0],ip[1],ip[2],ip[3]);
             if(link.cfg.transport!=DIAG_MOST) link.cfg.host=host;
         }
+        unsigned prior_failures=link.hsfz_fails;
         if(diag_link_up(&link)) {
+            ambiguous=0;
             if(link.on_most && link.cfg.transport==DIAG_PREFER_MOST) fputs("transport: MOST\n",stderr);
             trace_event("SupraLink telemetry connected\n");
             int result=collect(&link,target,parent,&subscription,++link_generation,&disabled_groups[diag_link_on_most(&link)!=0],
@@ -1129,7 +1150,27 @@ int main(int argc,char **argv) {
             if(switched || result==COLLECT_RESTORED) continue;
             if(link.cfg.transport==DIAG_MOST && diag_link_lost(&link)) { status=1; break; }
             if(link.on_most) diag_link_drop(&link);
-            if(result==COLLECT_CHASSIS_FAILED) continue;
+            else if(result==COLLECT_CHASSIS_FAILED) continue;
+            else if(result==COLLECT_RETRY && cfg.port==6801) {
+                /* TCP alone is insufficient when the diagnostic peer is silent. */
+                candidate.source=ENET_UNKNOWN;
+                if(!enet_failure(target,0)) break;
+            }
+        } else if(diag_running && link.hsfz_fails!=prior_failures) {
+            /* Only a failed TCP connect gets here. Busy leases and MOST
+             * retries are not evidence of a missing gateway. Search outside
+             * the lease, then reacquire normally before using the result. */
+            candidate.source=ENET_UNKNOWN;
+            if(target.source==ENET_DEFAULT && cfg.port==6801 && bd_mono_ms()>=next_discovery) {
+                int found=diag_discover_gateway(candidate.ip);
+                next_discovery=bd_mono_ms()+DISCOVERY_COOLDOWN_MS;
+                ambiguous=found<0;
+                if(found>0 && memcmp(target.ip,candidate.ip,4)) {
+                    candidate.source=ENET_DISCOVERED;
+                    continue;
+                }
+            }
+            if(!enet_failure(target,ambiguous)) break;
         }
         if(diag_running) poll(NULL,0,link.gateway_busy ? DIAG_LEASE_POLL_MS : 500);
     }

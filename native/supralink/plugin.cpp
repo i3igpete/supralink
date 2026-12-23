@@ -221,6 +221,7 @@ class SupraLink: public bmw::PluginApp {
         if(input>=0) close(input);
         input=-1; used=0;
         hold.clear();
+        topics.clearConnectionStatus();
         primary=snapshot();
         data=snapshot();
         if(topics.page==G_METER_PAGE) {
@@ -1420,6 +1421,8 @@ public:
             if(used==sizeof pending) {
                 used=0; now=milliseconds();
                 if(factory_fresh(pending.time,now,DIAGNOSTIC_TTL_MS) && pending.time>=primary.time) {
+                    topics.connectionStatus(pending,preferences.connection()==DashboardPreferences::Automatic);
+                    if(pending.recent_tires & SNAPSHOT_ENET_FAILED) continue;
                     watch.observe(pending);
                     if(!primary.time) trace_event("SupraLink display received telemetry\n");
                     const bool current=dashboardVisible && pending.page==sentPage &&

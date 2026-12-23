@@ -47,6 +47,8 @@ void diag_link_tick(struct diag_link *);       /* arms the 60 s loop alarm while
 void diag_link_close(struct diag_link *);      /* bounded shutdown */
 /* Plain HSFZ, for workers that never use MOST: a connected fd or -1, and one request on it with
    diag_link_request's return values, without -3. Both stop early once diag_running is cleared. */
+/* 1 unique reply, 0 unavailable, -1 ambiguous. No TCP or lease here. */
+int diag_discover_gateway(unsigned char ip[4]);
 int  diag_hsfz_connect(const char *host, unsigned port);
 int  diag_hsfz_exchange(int fd, unsigned ecu, const unsigned char *uds, unsigned n,
                         const unsigned char *prefix, unsigned pn, unsigned char *reply, unsigned cap,
