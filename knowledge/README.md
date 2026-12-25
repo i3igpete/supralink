@@ -1,6 +1,6 @@
 # SupraLink evidence index
 
-Start with [the signal register](signals.json) for signal provenance. The review baseline is commit `cdbeac2`, checked on 2026-11-25. The repository had one import commit and its GitHub issue list returned no entries across all states. The October captures cited by the factory report predate the import.
+Start with the [signal source catalog](../docs/SIGNAL_SOURCE_CATALOG.md) for the dashboard-wide mapping of UDS, CDS, Vehicle-service, local/QNX, and derived signals. It is a review draft, not yet a source of truth. Use the [signal register](signals.json) for its limited signal provenance entries. The register's review baseline is commit `cdbeac2`, checked on 2026-11-25. The repository had one import commit and its GitHub issue list returned no entries across all states. The October captures cited by the factory report predate the import.
 
 | Question | Start here | Scope |
 | --- | --- | --- |
