@@ -206,11 +206,159 @@ their visual hierarchy:
 | Oil & Cooling | Separate oil and cooling into clear groups. Enlarge pressure and temperature values, simplify bars, and make minimum/target markers explicit. Keep pump and fan values secondary. |
 | Intake & Fuel | Use a consistent two-by-two grid for the primary air/fuel values. Pair each number with a sparse scale; show rail target distinctly from actual pressure. |
 | Ignition | Arrange six cylinders as aligned comparison cards around a shared zero. Show angle and deviation separately, and preserve the note that reported crank angles are not knock-retard measurements. |
-| G Meter | Preserve the spatial force plot, which represents direction rather than a dial reading. Strengthen numeric lateral/longitudinal values and their centered bars. |
+| G Meter | Decide whether the page is for track coaching or engine-health monitoring. If retaining a live force plot, use it to show the paired lateral/longitudinal vector and remove the duplicate per-axis bars; otherwise use signed per-axis bars and omit the plot. Keep the turn oil-pressure minimum only if it remains the page's primary actionable engine-health measure. |
 
 The deck includes **Normal**, **Caution**, **Stale**, and **No data** examples.
 They are illustrative states, not claims about live telemetry or final warning
 thresholds.
+
+## Trackday mockup behavior and signal-semantics review
+
+Reviewed the interactive deck at its 1280 × 480 viewBox and exercised all five
+pages with each sample-state selector option on 2026-12-26. This is a code and
+mockup review only; it does not validate the displayed values against a car.
+
+### Fix internal consistency before using the mockup to choose behavior
+
+- **G vector and combined G disagree in the caution sample.** The vector changes
+  to −1.50 g lateral and −0.04 g longitudinal, but the combined value stays at
+  0.90 g and the peak caption stays at 0.90 g. The resultant of those two
+  components is `sqrt(1.50² + 0.04²) ≈ 1.50 g`, not 0.90 g. Derive the
+  resultant and any live/peak captions from the same paired sample, or mark
+  dependent values unavailable when an axis is missing. The normal 0.90 g
+  resultant is consistent with −0.90 and −0.04 g after rounding.
+- **The ignition caution example changes only one side of a comparison.** It
+  changes cylinder 1's deviation from −0.5° to +5.2° while leaving its reported
+  angle at 10.2° and the other five angles unchanged. Those angles have a
+  median of 10.7°, so cylinder 1 remains −0.5° from the median; the shown
+  +5.2° cannot result from the displayed values. Generate the raw angle set,
+  median, and deviations together for each sample state. For example, changing
+  cylinder 1 to 15.9° while the other five remain unchanged gives a median of
+  10.9° and a +5.0° deviation (or choose a coherent set for the intended
+  threshold).
+- **The G Meter is only partly state-driven.** Its caution sample changes the
+  lateral number and dot, but the longitudinal reading, oil-in-corners value,
+  and peak caption remain fixed synthetic values. With the lateral input
+  missing, the plot correctly removes the paired dot and the lateral number
+  becomes `--`, but the combined number remains 0.90 g even though it depends
+  on both axes. Keep the example's independent channels if that is intentional,
+  but label which depend on both axes and calculate or invalidate those
+  derived outputs accordingly.
+- **The plotted longitudinal direction is inverted from the deck's documented
+  convention.** The mockup places BRAKE above center and ACCEL below, but uses
+  `doty = cy - longitudinal * scale`: positive longitudinal values move the
+  dot upward into BRAKE and negative values downward into ACCEL. The existing
+  G-meter preview and design notes define forward acceleration as positive and
+  below center, with braking negative and above center. After verifying the
+  target vehicle's CDS sign, either use `cy + longitudinal * scale` or
+  deliberately reverse and relabel the values and both visual encodings
+  together. The near-zero normal sample hides this error.
+- **Stale and unavailable ignition states need more precise wording.** In the
+  stale example the top badge identifies cylinder 1 as last-good, but its
+  deviation still renders in the normal blue style. In the no-data example the
+  reported angle remains visible while its deviation becomes `--`; the badge
+  says `NO DATA · CYL 1`, which can imply the angle itself is missing. Use a
+  local stale treatment and distinguish “angle unavailable” from “comparison
+  not currently valid” (for example, `AWAITING COMPARISON`). The other pages
+  make their selected stale value less prominent, but a page-level badge is
+  still separated from the actual value; test whether drivers can unambiguously
+  associate them at native size.
+- **The pressure reference is drawn as a fixed minimum.** Both oil pages say
+  “Min 22 PSI,” while the documented warning logic calculates its minimum from
+  RPM and oil temperature. More importantly, the source catalog says DME
+  `4436` is decoded from hPa as PSI without removing atmospheric pressure,
+  whereas the current 22 PSI floor is described as 1.5 bar and appears to be
+  gauge pressure. Until this absolute-versus-gauge mismatch is resolved, do not
+  present 22 PSI as a validated actionable limit. If the intent is a dynamic
+  minimum, pair the sample with fresh RPM and oil temperature, show the actual
+  applicable minimum, and make its provenance clear.
+- **“Caution example” includes critical-looking values.** The selector labels
+  the state Caution, but it raises oil pressure to 17 PSI against the 22 PSI
+  marker, oil temperature to 260°F against 257°F, and coolant to 240°F against
+  239°F; these are all rendered red. Rename the state to “Warning examples,”
+  or use values and colors that truly represent a caution band and include a
+  separate critical example. Treat limits as illustrative until supported by
+  vehicle-specific evidence.
+
+### Ignition: signed deviation is not a knock-retard measurement
+
+The deck correctly says the reported angles are not knock-retard measurements,
+but the number sign and unit need to reinforce that distinction. In the local
+decoder, the six cylinder angle DIDs are signed words scaled by 0.1, while the
+output, actual, and target angle DIDs are signed bytes scaled by 0.75. The
+diagnostic catalog describes these as degrees of crank angle (`° KW`, German
+*Kurbelwinkel*); that label is not intuitive English and can be mistaken for
+kilowatts. Prefer `° crank` or `°CA`, with a one-time explanation if needed.
+Keep these source families distinct and document each label's meaning rather
+than implying one universal “ignition timing” channel.
+
+For the cylinder comparison, a negative deviation means that cylinder's
+reported angle is below the six-cylinder median; a positive deviation means it
+is above. Neither sign by itself establishes knock, harmful retard, or a
+driver action. SupraLink's existing comparison warning uses the **absolute**
+deviation from the median (3° caution, 6° critical), while drive history stores
+the most negative qualifying deviation as a retard-like outlier. Preserve that
+distinction in labels and logic. Do not color every negative number as bad or
+call the relative cylinder deviation a knock correction. The sample should
+show the median/reference clearly and only claim a warning under the
+implemented qualification rules; its current positive +5.2° caution case is
+also a reminder that the current color rule is magnitude-based.
+
+### G Meter: avoid three encodings of the same observation
+
+The mockup presents the same acceleration in a two-axis circle plot, two
+signed horizontal bars, two signed numbers, a combined-G number, and a peak
+caption. The circle does convey something the bars do not—the simultaneous
+direction and relative size of both axes—but most of the rest repeats the
+components. The bars are not inherently wrong for longitudinal acceleration
+when their endpoints are explicitly labeled BRAKE and ACCEL; they are a
+magnitude/sign scale, not a vehicle-orientation drawing. They become
+counterintuitive if the layout expects their horizontal direction to mean
+forward/backward in the car.
+
+Choose one primary representation:
+
+- **For driver coaching:** retain a compact, explicitly labeled
+  lateral-versus-longitudinal vector plot and the two signed numeric values.
+  Drop the duplicate axis bars and peak caption unless they answer a separate
+  question. A resultant may remain if it is calculated from the same fresh
+  pair and is useful at a glance.
+- **For a simpler live display:** remove the plot and show two signed values
+  with centered, endpoint-labeled bars. Use a separate, compact record for
+  sustained cornering/braking if it demonstrably changes the driver's
+  technique.
+
+Do not call the concentric rings a **traction circle** or imply a tire-grip
+limit: the mockup has no measured tire-force envelope, slip, or calibrated
+friction boundary. “Lateral / longitudinal G” or “acceleration vector” is more
+accurate. The plotted sign convention (negative lateral = left and negative
+longitudinal = braking in this mockup) is an assumption, not established by
+the visual or a synthetic replay. In particular, the deck's plotted
+longitudinal sign currently contradicts its own BRAKE/ACCEL labels and the
+existing G-meter preview convention. Confirm left/right and
+acceleration/braking orientation against known maneuvers and the signed CDS
+values on the target vehicle before labeling it as vehicle behavior. A G trace
+may help with post-corner coaching, but it is not by itself an engine-safety
+warning; the last-turn oil-pressure minimum is the more directly actionable
+value on this page.
+
+### Size and scope of the state examples
+
+The deck's text helper enforces a minimum SVG `font-size` of 16 viewBox units,
+but that is not the same as 16-pixel capital glyph height. Several labels ask
+for 11–15 units and are silently raised to 16; measure actual glyph height at
+native display size and the assumed viewing distance using §6, rather than
+counting the font-size value as proof of legibility. The browser screenshot is
+rendered larger than the head unit in a desktop viewport.
+
+The selector demonstrates a representative state for one primary signal on
+the selected page; it does not simulate full-page signal loss or a consistent
+vehicle snapshot. Values such as pedal position, tires, fan/pump status, rail
+pressure, fuel flow, and turn pressure are fixed synthetic text. That is fine
+for a static composition study, but not evidence that a warning propagates
+through dependent values, that the sample channels share a timestamp, or that
+the states are realistic. Add coherent per-page fixtures before treating the
+deck as a functional telemetry demo.
 
 ## Related app screenshots: visual review
 
