@@ -673,6 +673,57 @@ linked rather than copied). [Project README](https://github.com/pondntw/id6-deck
   slanted segments add ink without scale labels, and the G plot still lacks
   g-value ring labels and a trail.
 
+### Real in-car GR Supra photos (SupraMKV `#71`, text-only notes)
+
+Reviewed three real A90 GR Supra 8.8″ NBT Evo ID6 photos shared by the user
+from [SupraMKV post #71 (`hsu jason`, 2026-12-25)](https://www.supramkv.com/threads/id6-custom-apps.40658/post-666562)
+(checked 2026-12-26). Images are **not** copied into SupraLink. Note that the
+displayed UI is a Traditional Chinese `GR Supra`–branded 3+6 gauge layout and
+G-meter with selectable themes (`介面樣式`), distinct from stock
+`inotbarnacle/iDriveDeck` repository screenshots.
+
+- **3+6 Dashboard — daylight, running (`659 rpm`, red theme).**
+  *Top: Intake `53.3 °C`, Oil `103.0 °C`, Coolant `92.2 °C`. Middle: Boost
+  `-0.0 psi`, AFR `14.7`, RPM `659 rpm`, Oil Press `38.7 psi`, Rail Press
+  `1886 psi`, Ign `4.8°`.*
+  **Good:** clear 2-tier hierarchy (3 hero readings over 6 aligned secondary
+  values), and bold white hero numbers stay readable under direct cabin
+  daylight. **Bad:** red circular arcs are used decoratively on all three hero
+  tiles — healthy oil (`103.0 °C`) and coolant (`92.2 °C`) wear the same red
+  ring as warm intake air (`53.3 °C` / `128 °F`), erasing red's `Critical`
+  meaning; tiny `°C` units inside the rings nearly vanish in glare; 5 permanent
+  bottom buttons consume ~20% of the 480 px height while driving; 6 bare
+  secondary numbers have no bars, limits, or `Warn`/`Critical` cues; arcs omit
+  min/max endpoints and limit markers.
+- **G-Meter (`G 值儀表`) — daylight, parked (`0.02 g`, `LIVE`).**
+  *Live: Long `-0.00 g CDS`, Lat `-0.02 g CDS`, Combined `0.02 g`.*
+  **Good:** strong match to our `05 · G Meter` design — labeled concentric
+  rings (`0.5 / 1.0 / 1.5 g`), calm non-alert blue dot, `LIVE` badge, explicit
+  `CDS` provenance labels on the readings, neutral signed labels (`正向`/`反向`)
+  instead of guessing `BRAKE`/`ACCEL`, and `--` for unrecorded peaks. **Bad:**
+  heavy chrome (4 left-sidebar buttons including `重新讀取` Refresh plus
+  `重設峰值` Reset peaks) squeezes the G plot to roughly one column's width;
+  thin 4-row peak list (`0.01 g`, `0.02 g`) is hard to scan at arm's length;
+  missing `L` / `R` / `+g` / `−g` perimeter axis labels; thin ring numbers
+  soften under glare; **signed-zero artifact** (`-0.00 g CDS` — clamp
+  `|v| < 0.005` to `0.00`).
+- **3+6 Dashboard — shaded/garage, key-on engine-off (`0 rpm`, blue theme).**
+  *Top: Coolant `25.8 °C`, Oil `28.0 °C`, RPM `0 rpm`. Middle: Boost `0.0 bar`,
+  AFR `--`, Intake `26.3 °C`, Oil Press `1.0 bar`, Rail Press `149 bar`, Ign
+  `--`.*
+  **Good:** cleanly displays `--` (not `0`) for unavailable `AFR` and ignition
+  angle with the engine off. **Cross-check reminder for `DME 4436`:** at
+  `0 rpm` (engine off), oil pressure reads **`1.0 bar` (~14.5 PSI)** —
+  consistent with **absolute pressure (≈ 1 atm)** rather than `0 bar` gauge
+  pressure. The exact DID polled by this app is unknown, so this is not proof
+  on its own, but it reinforces verifying `DME 4436` for atmospheric offset
+  on-car as noted in `docs/SIGNAL_SOURCE_CATALOG.md`. **Bad:** theme colors
+  appear user-selectable (`介面樣式`) rather than state-driven, so red and blue
+  do not reliably encode `Cold` vs `Critical`; a tiny unlabelled red arc tick
+  sits on the cold `25.8 °C` / `28.0 °C` blue gauges; red diagonal header
+  stripes and colored button borders add decorative chrome; same 5 permanent
+  bottom buttons and small bare-number strip as the daylight photo.
+
 ### Practical takeaways from the examples
 
 - Start each page with the one or two values that answer the driver's most
