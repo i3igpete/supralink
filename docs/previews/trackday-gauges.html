@@ -1,0 +1,274 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>SupraLink trackday gauges · human-factors concepts</title>
+<style>
+:root{color-scheme:dark;--bg:#10171c;--panel:#17232a;--line:#344a54;--text:#d9e6eb;--muted:#9aadb5;--accent:#37cafa}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--text);font:16px/1.45 "Segoe UI",Arial,sans-serif}
+main{max-width:1420px;margin:28px auto;padding:0 20px}
+header{display:flex;align-items:end;justify-content:space-between;gap:20px;margin-bottom:16px;flex-wrap:wrap}
+h1{font-size:24px;line-height:1.15;margin:0 0 4px}
+p{color:var(--muted);margin:0}
+.controls{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin:14px 0}
+nav{display:flex;gap:6px;flex-wrap:wrap}
+button,select{font:inherit;color:var(--text);background:var(--panel);border:1px solid var(--line);border-radius:7px;padding:8px 12px}
+button{cursor:pointer}
+button[aria-current="page"]{border-color:var(--accent);color:#fff;background:#173441}
+button:focus-visible,select:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+label{color:var(--muted);display:flex;align-items:center;gap:8px}
+.stage{width:100%;overflow:hidden;background:#03090d;border:1px solid #33434b;border-radius:9px;box-shadow:0 12px 38px #0007}
+svg{display:block;width:100%;height:auto;aspect-ratio:1280/480}
+.caption{display:flex;justify-content:space-between;gap:16px;flex-wrap:wrap;margin-top:10px;font-size:14px;color:var(--muted)}
+.note{margin:20px 0 6px;padding:12px 14px;border-left:3px solid var(--accent);background:#152129;color:var(--text);font-size:14px}
+@media(max-width:650px){main{margin:18px auto;padding:0 10px}h1{font-size:20px}.controls{align-items:flex-start}nav{width:100%}button,select{padding:7px 9px}}
+</style>
+<main>
+  <header>
+    <div>
+      <h1>Trackday gauge concepts</h1>
+      <p>SupraLink's five standard pages · concept only · 1280 × 480 display</p>
+    </div>
+    <label for="state">Sample state
+      <select id="state">
+        <option value="normal">Normal</option>
+        <option value="caution">Caution example</option>
+        <option value="stale">Stale sample</option>
+        <option value="missing">No data</option>
+      </select>
+    </label>
+  </header>
+  <div class="controls"><nav aria-label="Dashboard pages"></nav></div>
+  <section class="stage" aria-label="Selected dashboard mockup"></section>
+  <div class="caption"><strong id="page-name"></strong><span id="state-note"></span></div>
+  <p class="note">Illustrative layout only. Sample numbers and alert conditions are synthetic; this is not production UI, a validated glance-time result, or a safety certification.</p>
+</main>
+<script>
+const C={bg:"#03090d",panel:"#0a1217",border:"#263b44",text:"#e4edf1",muted:"#a3b4bb",blue:"#37cafa",track:"#1a3039",amber:"#ffbd4a",red:"#ff5969",white:"#f7fbfc"};
+const pages=[
+  {name:"Overview",key:"boost",icon:"01 · Overview"},
+  {name:"Oil & Cooling",key:"oilp",icon:"02 · Oil & Cooling"},
+  {name:"Intake & Fuel",key:"intake",icon:"03 · Intake & Fuel"},
+  {name:"Ignition",key:"ign",icon:"04 · Ignition"},
+  {name:"G Meter",key:"lateral",icon:"05 · G Meter"}
+];
+let page=0,state="normal";
+const esc=s=>String(s).replace(/[&<>"]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
+const t=(x,y,s,size=20,color=C.text,weight=500,anchor="start")=>`<text x="${x}" y="${y}" fill="${color}" font-size="${Math.max(size,16)}" font-weight="${weight}" text-anchor="${anchor}">${esc(s)}</text>`;
+const r=(x,y,w,h,fill=C.panel,stroke=C.border,rx=10)=>`<rect x="${x}" y="${y}" width="${w}" height="${h}" rx="${rx}" fill="${fill}" stroke="${stroke}" stroke-width="1.5"/>`;
+const ln=(x1,y1,x2,y2,color=C.border,width=1)=>`<line x1="${x1}" y1="${y1}" x2="${x2}" y2="${y2}" stroke="${color}" stroke-width="${width}"/>`;
+const clamp=(v,a,b)=>Math.max(a,Math.min(b,v));
+const activeKey=()=>pages[page].key;
+function read(key,normal,warning){
+  if(state==="missing"&&key===activeKey())return "--";
+  if(state==="caution"&&key===activeKey())return warning;
+  return normal;
+}
+function alertColor(key){
+  if(state==="stale"&&key===activeKey())return C.muted;
+  if(state!=="caution"||key!==activeKey())return C.blue;
+  return ["oilp","coolant","oiltemp","combined"].includes(key)?C.red:C.amber;
+}
+function badge(){
+  if(state==="normal")return "";
+  const signal={boost:"BOOST",oilp:"OIL PRESSURE",intake:"INTAKE AIR",ign:"CYL 1",lateral:"LATERAL G"}[activeKey()];
+  const text=state==="caution"?`CAUTION EXAMPLE · ${signal}`:state==="stale"?`STALE · ${signal} · LAST GOOD`:`NO DATA · ${signal}`;
+  const col=state==="caution"?C.amber:state==="stale"?C.amber:C.muted;
+  return `${r(946,16,310,34,"#111d23",col,7)}${t(1101,39,text,15,col,700,"middle")}`;
+}
+function value(key,normal,warning,x,y,size=48,unit=""){
+  const shown=read(key,normal,warning),color=alertColor(key);
+  const unavailable=shown==="--";
+  let out=t(x,y,shown,size,unavailable?C.muted:color,700);
+  if(!unavailable&&unit)out+=t(x+String(shown).length*size*.56+8,y,unit,20,C.muted,600);
+  return out;
+}
+function bar(key,x,y,w,h,n,low,high,marks=[]){
+  let out=`<rect x="${x}" y="${y}" width="${w}" height="${h}" rx="${h/2}" fill="${C.track}"/>`;
+  if(!(state==="missing"&&key===activeKey())){
+    const v=state==="caution"&&key===activeKey()?n.warning:n.value;
+    const frac=clamp((v-low)/(high-low),0,1);
+    if(frac>0)out+=`<rect x="${x}" y="${y}" width="${w*frac}" height="${h}" rx="${h/2}" fill="${alertColor(key)}"/>`;
+    for(const m of marks){
+      const f=clamp((m.value-low)/(high-low),0,1),mx=x+w*f;
+      out+=ln(mx,y-5,mx,y+h+6,m.color||C.white,2);
+      if(m.label)out+=t(mx,y+h+23,m.label,13,C.muted,500,"middle");
+    }
+  }
+  return out;
+}
+function card(x,y,w,h,title,body){
+  return r(x,y,w,h)+t(x+18,y+28,title.toUpperCase(),18,C.muted,700)+body;
+}
+function signedBar(key,x,y,w,h,normal,warning,span){
+  const center=x+w/2;
+  let out=`<rect x="${x}" y="${y}" width="${w}" height="${h}" rx="${h/2}" fill="${C.track}"/>`;
+  if(!(state==="missing"&&key===activeKey())){
+    const n=state==="caution"&&key===activeKey()?warning:normal;
+    const end=center+clamp(n/span,-1,1)*(w/2);
+    out+=`<rect x="${Math.min(center,end)}" y="${y}" width="${Math.max(2,Math.abs(end-center))}" height="${h}" rx="${h/2}" fill="${alertColor(key)}"/>`;
+  }
+  out+=ln(center,y-5,center,y+h+6,C.white,2);
+  for(const mark of [-1,-.5,.5,1]){
+    const mx=center+mark/span*(w/2);
+    out+=ln(mx,y-3,mx,y+h+4,C.amber,1);
+  }
+  return out;
+}
+function footer(){
+  const names=pages.map(p=>p.name),width=1280;
+  let out=`<rect x="0" y="435" width="${width}" height="45" fill="#080e12"/>${ln(0,435,1280,435,C.border,1)}`;
+  out+=t(22,465,names[page],20,C.text,700);
+  names.forEach((name,i)=>{
+    const x=475+i*145,selected=i===page;
+    if(selected)out+=r(x-8,441,112,34,"#112d39",C.blue,8);
+    out+=t(x+44,464,String(i+1).padStart(2,"0"),16,selected?C.blue:C.muted,700,"middle");
+  });
+  out+=t(1255,465,`${page+1} / 5`,15,C.muted,500,"end");
+  return out;
+}
+function header(title,subtitle){
+  return t(24,35,title,19,C.text,700)+t(24,59,subtitle,13,C.muted,500)+badge();
+}
+function overview(){
+  let s=header("TRACK OVERVIEW","Read the number for exact value · use the scale for range");
+  const rpm=Number(read("rpm","5980","6850").replace(",",""))||0;
+  s+=t(437,86,"SHIFT RPM",14,C.muted,700);
+  for(let i=0;i<12;i++){
+    const color=i<5?"#49b88d":i<9?C.amber:C.red,lit=rpm>=(i+1)*6500/12;
+    s+=`<rect x="${438+i*24}" y="96" width="20" height="11" rx="4" fill="${lit?color:C.track}"/>`;
+  }
+  s+=t(438,124,"0",13,C.muted)+t(732,124,"6,500 RPM",13,C.muted,500,"end");
+  s+=r(20,72,380,350)+t(44,104,"BOOST",17,C.muted,700);
+  const d="M 72 305 A 145 145 0 0 1 348 305";
+  s+=`<path d="${d}" fill="none" stroke="${C.track}" stroke-width="17" stroke-linecap="round"/>`;
+  const boost=Number(read("boost","14.6","27").replace("--","0"))||0,frac=clamp((boost+15)/44,0,1);
+  if(!(state==="missing"&&activeKey()==="boost"))s+=`<path d="${d}" fill="none" stroke="${alertColor("boost")}" stroke-width="17" stroke-linecap="round" pathLength="100" stroke-dasharray="${frac*100} 100"/>`;
+  s+=t(210,260,read("boost","14.6","27"),58,alertColor("boost"),700,"middle");
+  s+=t(210,287,"PSI",19,C.muted,600,"middle")+t(78,333,"−15",13,C.muted)+t(210,352,"0",13,C.muted,500,"middle")+t(342,333,"+29 PSI",13,C.muted,500,"end");
+  s+=r(415,136,340,286)+t(437,167,"ENGINE SPEED · SHIFT 6,500 RPM",16,C.muted,700);
+  s+=value("rpm","5,980","6,850",438,229,48,"RPM");
+  s+=bar("rpm",438,252,294,16,{value:5980,warning:6850},0,7000,[{value:6500,color:C.amber}]);
+  s+=t(438,279,"0",13,C.muted)+t(732,279,"7,000 RPM",13,C.muted,500,"end");
+  s+=t(438,316,"ACCELERATOR",15,C.muted,700)+t(732,316,"62%",19,C.text,700,"end");
+  s+=bar("pedal",438,326,294,12,{value:62,warning:92},0,100);
+  s+=t(438,369,"BRAKE",15,C.muted,700)+t(732,369,"0%",19,C.text,700,"end");
+  s+=bar("brake",438,379,294,12,{value:0,warning:35},0,100);
+  s+=card(770,72,237,166,"OIL PRESSURE",
+    value("oilp","70","17",790,153,43,"PSI")+bar("oilp",790,181,195,14,{value:70,warning:17},0,90,[{value:22,color:C.amber}])+t(790,220,"Min 22 PSI · scale 0–90",12,C.muted));
+  s+=card(1021,72,239,166,"OIL TEMPERATURE",
+    value("oiltemp","221","260",1041,153,43,"°F")+bar("oiltemp",1041,181,197,14,{value:221,warning:260},40,300,[{value:257,color:C.red}])+t(1041,220,"Hot limit 257°F",12,C.muted));
+  s+=card(770,251,237,171,"COOLANT TEMPERATURE",
+    value("coolant","205","240",790,327,43,"°F")+bar("coolant",790,354,195,14,{value:205,warning:240},40,260,[{value:239,color:C.red}])+t(790,394,"Hot limit 239°F",12,C.muted));
+  s+=card(1021,251,239,171,"FOUR-TIRE SUMMARY",
+    t(1041,313,"FL 35.5",20,C.text,700)+t(1238,313,"FR 33.4",20,C.text,700,"end")+
+    t(1041,352,"RL 34.1",20,C.text,700)+t(1238,352,"RR 34.8",20,C.text,700,"end")+
+    t(1041,394,"Pressure · PSI",13,C.muted));
+  return s;
+}
+function oilCooling(){
+  let s=header("OIL & COOLING","Primary values first · reference markers identify the relevant limit");
+  s+=t(30,91,"OIL",16,C.muted,700)+t(658,91,"COOLING",16,C.muted,700);
+  s+=card(20,105,610,154,"OIL PRESSURE",
+    value("oilp","70","17",42,174,49,"PSI")+
+    bar("oilp",42,204,566,17,{value:70,warning:17},0,90,[{value:22,color:C.amber}])+
+    t(42,244,"Minimum 22 PSI · maximum 90 PSI",13,C.muted));
+  s+=card(650,105,610,154,"COOLANT TEMPERATURE",
+    value("coolant","205","240",672,174,49,"°F")+
+    bar("coolant",672,204,566,17,{value:205,warning:240},40,260,[{value:239,color:C.red}])+
+    t(672,244,"Configured hot limit 239°F",13,C.muted));
+  s+=card(20,274,610,146,"OIL TEMPERATURE",
+    value("oiltemp","221","260",42,342,45,"°F")+
+    bar("oiltemp",42,365,566,16,{value:221,warning:260},40,300,[{value:230,color:C.amber},{value:257,color:C.red}])+
+    t(42,405,"Caution 230°F · critical 257°F · limits configurable",13,C.muted));
+  s+=card(650,274,610,146,"RADIATOR OUTLET",
+    value("radiator","186","221",672,342,45,"°F")+
+    bar("radiator",672,365,566,16,{value:186,warning:221},40,260,[{value:239,color:C.red}])+
+    t(672,405,"Coolant limit 239°F · fan 24% · pump 0 RPM",16,C.text,600));
+  return s;
+}
+function intakeFuel(){
+  let s=header("INTAKE & FUEL","Use sparse references; distinguish measured values from targets");
+  s+=card(20,78,610,164,"INTAKE AIR",
+    value("intake","86","140",42,153,48,"°F")+
+    bar("intake",42,180,566,16,{value:86,warning:140},40,220,[{value:122,color:C.amber},{value:149,color:C.red}])+
+    t(42,220,"Caution 122°F · critical 149°F · drive peak 86°F",13,C.muted));
+  s+=card(650,78,610,164,"HIGH-PRESSURE RAIL",
+    value("rail","1,450","1,000",672,153,48,"PSI")+
+    bar("rail",672,180,566,16,{value:1450,warning:1000},0,3000,[{value:1600,color:C.amber}])+
+    t(672,220,"Target 1,600 PSI · scale 0–3,000",13,C.muted));
+  s+=card(20,257,610,164,"MANIFOLD PRESSURE",
+    value("manifold","0.0","18.0",42,332,48,"PSI")+
+    bar("manifold",42,359,566,16,{value:0,warning:18},-15,25,[{value:0,color:C.white}])+
+    t(42,399,"Vacuum/boost scale · zero marked",13,C.muted));
+  s+=card(650,257,610,164,"MEASURED LAMBDA",
+    value("lambda","1.00","1.28",672,332,48,"λ")+
+    bar("lambda",672,359,566,16,{value:1.0,warning:1.28},0.5,1.5,[{value:1,color:C.white}])+
+    t(672,399,"1.00 reference · peak flow 173 lb/h · fuel 86°F",15,C.text,600));
+  return s;
+}
+function ignition(){
+  let s=header("CYLINDER IGNITION ANGLES","Shared zero and equal scales make cylinder-to-cylinder differences scannable");
+  s+=t(28,82,"ANGLE VS MEDIAN",13,C.muted,700)+t(420,82,"REPORTED ANGLE",13,C.muted,700,"end");
+  s+=t(650,82,"DEVIATION FROM MEDIAN",13,C.muted,700,"middle");
+  const angles=[10.2,10.4,10.6,10.8,11.0,11.2],deltas=[-.5,-.3,-.1,.1,.3,.5];
+  for(let i=0;i<6;i++){
+    const col=i%3,row=Math.floor(i/3),x=20+col*420,y=94+row*160;
+    const key=i===0?"ign":`ign${i}`;
+    s+=r(x,y,400,146);
+    s+=t(x+18,y+29,`CYL ${i+1}`,17,C.muted,700);
+    let delta=read(key,deltas[i].toFixed(1),i===0?"5.2":deltas[i].toFixed(1));
+    if(state==="missing"&&i===0)delta="--";
+    const colr=state==="caution"&&i===0?C.amber:C.blue;
+    s+=t(x+18,y+82,delta==="--"?"--":`${Number(delta)>0?"+":""}${delta}°`,35,delta==="--"?C.muted:colr,700);
+    s+=t(x+381,y+59,`${angles[i].toFixed(1)}° KW`,16,C.text,600,"end");
+    const bx=x+28,by=y+106,bw=340,bh=12,zero=bx+bw/2;
+    s+=`<rect x="${bx}" y="${by}" width="${bw}" height="${bh}" rx="6" fill="${C.track}"/>`;
+    s+=ln(zero,by-7,zero,by+bh+7,C.white,2)+ln(bx+bw*.25,by-3,bx+bw*.25,by+bh+3,C.amber,1)+ln(bx+bw*.75,by-3,bx+bw*.75,by+bh+3,C.amber,1);
+    if(!(state==="missing"&&i===0)){
+      const actual=state==="caution"&&i===0?5.2:deltas[i],end=zero+clamp(actual/6,-1,1)*(bw/2);
+      s+=`<rect x="${Math.min(zero,end)}" y="${by}" width="${Math.max(2,Math.abs(end-zero))}" height="${bh}" rx="5" fill="${colr}"/>`;
+    }
+    s+=t(bx, y+137,"−6°",11,C.muted)+t(zero,y+137,"0",11,C.muted,500,"middle")+t(bx+bw,y+137,"+6°",11,C.muted,500,"end");
+  }
+  s+=t(24,423,"Reported crank angles, not knock-retard measurements. Missing or stale cylinders should be individually identified.",13,C.muted);
+  return s;
+}
+function gMeter(){
+  let s=header("G METER","Direction plot is spatial; the aligned numbers and bars support quick magnitude checks");
+  s+=r(20,72,410,350)+t(42,105,"G FORCE VECTOR",16,C.muted,700);
+  const cx=225,cy=247;
+  [145,96,48].forEach(rad=>s+=`<circle cx="${cx}" cy="${cy}" r="${rad}" fill="none" stroke="${C.line||"#28414b"}" stroke-width="1.4"/>`);
+  s+=ln(cx-150,cy,cx+150,cy,"#35515c",1)+ln(cx,cy-150,cx,cy+150,"#35515c",1);
+  s+=t(cx,cy-158,"BRAKE",13,C.amber,700,"middle")+t(cx,cy+174,"ACCEL",13,C.blue,700,"middle")+t(cx-157,cy+5,"LEFT",13,C.blue,700)+t(cx+157,cy+5,"RIGHT",13,C.blue,700,"end");
+  const lv=Number(read("lateral","-0.90","-1.50")),yv=Number(read("longitudinal","-0.04","-0.95"));
+  if(state==="missing"&&activeKey()==="lateral")s+=t(cx,cy,"NO LIVE VECTOR",16,C.muted,700,"middle");
+  else {
+    const dotx=cx+clamp(lv/1.5,-1,1)*96,doty=cy-clamp(yv/1.5,-1,1)*96;
+    s+=`<circle cx="${dotx}" cy="${doty}" r="9" fill="${alertColor("lateral")}" stroke="${C.white}" stroke-width="2"/>`;
+  }
+  s+=r(455,72,805,128)+t(480,104,"LATERAL",16,C.muted,700)+value("lateral","-0.90","-1.50",680,147,42,"g");
+  s+=signedBar("lateral",870,125,350,14,-.9,-1.5,1.5)+t(870,164,"LEFT",13,C.muted)+t(1220,164,"RIGHT",13,C.muted,500,"end");
+  s+=t(480,180,"Peak 0.90 g left",14,C.muted);
+  s+=r(455,214,805,128)+t(480,246,"LONGITUDINAL",16,C.muted,700)+value("longitudinal","-0.04","-0.95",680,289,42,"g");
+  s+=signedBar("longitudinal",870,267,350,14,-.04,-.95,1.5)+t(870,306,"BRAKE",13,C.muted)+t(1220,306,"ACCEL",13,C.muted,500,"end");
+  s+=t(480,322,"Brake / acceleration direction is labeled",14,C.muted);
+  s+=r(455,356,805,66)+t(480,397,"COMBINED",15,C.muted,700)+value("combined","0.90","1.60",680,402,34,"g");
+  s+=t(925,397,"Oil in corners",14,C.muted,600)+t(1218,397,"50.8 PSI",20,C.text,700,"end");
+  return s;
+}
+const makers=[overview,oilCooling,intakeFuel,ignition,gMeter];
+function render(){
+  const content=makers[page]()+footer();
+  document.querySelector(".stage").innerHTML=`<svg viewBox="0 0 1280 480" role="img" aria-label="${esc(pages[page].name)} trackday gauge concept">${r(0,0,1280,480,C.bg,"none",0)}${content}</svg>`;
+  document.querySelector("#page-name").textContent=`${pages[page].name} · Concept`;
+  document.querySelector("#state-note").textContent=state==="normal"?"Nominal synthetic values":state==="caution"?"One representative limit condition is highlighted":state==="stale"?"Last good value retained and explicitly tagged":"Unavailable value replaced with --";
+  document.querySelectorAll("nav button").forEach((b,i)=>b.setAttribute("aria-current",i===page?"page":"false"));
+}
+const nav=document.querySelector("nav");
+pages.forEach((p,i)=>{const b=document.createElement("button");b.textContent=p.icon;b.type="button";b.onclick=()=>{page=i;render()};nav.append(b)});
+document.querySelector("#state").addEventListener("change",e=>{state=e.target.value;render()});
+render();
+</script>
+</html>
