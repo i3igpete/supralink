@@ -526,25 +526,30 @@ license before redistributing its artwork.
 ![Supra Performance HUD Converge layout](https://raw.githubusercontent.com/bryanmishkin/supra-native-hud/main/docs/design/v21/converge.png)
 
 The screenshot is described by the project as an actual paired-receiver
-capture with simulated telemetry, not a windshield photograph. **Good:** a
-clear primary speed value and gear/shift cue, with little surrounding chrome.
-**Bad:** RPM and boost are much smaller secondary readouts; on this
-rendered layout, those are the first elements to scrutinize for viewing
-distance and clutter. This is a windshield HUD, not the centre iDrive screen,
-so its size and visibility cannot be transferred directly to SupraLink's
-1280 × 480 pages. [Screenshot and project context](https://github.com/bryanmishkin/supra-native-hud/blob/main/docs/SCREENSHOTS-2.2.md).
+capture with simulated telemetry, not a windshield photograph. **Good:** clear
+primary speed and gear/shift cue; sparse bright elements on pure black keep
+cockpit luminance balance gentle (SAE J1757-1 §5.4); mirrored `RPM` and `PSI`
+bars converge on **`[3] GEAR`** for emergent symmetry (Wickens PCP).
+**Bad:** `6500 RPM` and `14.5 PSI` sit tightly above `403 HP` / `320 TQ` in
+the same white block font (high crowding / target-distractor similarity), and
+orange brackets/tips mimic warning colors during normal operation. This is a
+windshield HUD, not the centre iDrive screen, so its size and visibility
+cannot be transferred directly to SupraLink's 1280 × 480 pages.
+[Screenshot and project context](https://github.com/bryanmishkin/supra-native-hud/blob/main/docs/SCREENSHOTS-2.2.md).
 
 ### GR Deck — dense telemetry page
 
 ![GR Deck telemetry display](https://raw.githubusercontent.com/TBK-Labs/gr-deck/main/docs/previews/gr-telemetry.png)
 
-**Good:** large primary numbers are aligned across the top, with related
-cylinder values grouped in one panel and an obvious engine-speed readout.
-**Bad:** many simultaneous signals, fine labels, background grid lines,
-small markers, and decorative geometry compete for attention. In particular,
-the centre's cylinders and boost graphic create several visually strong
-regions. Consider a calmer background and a deliberate primary/secondary
-hierarchy rather than copying the full telemetry density. This is a published
+**Good:** large primary numbers aligned across the top; functional grouping
+links sensors to engine hardware, and `C1–C6` piston heights share one aligned
+enclosure (emergent feature, Wickens PCP). **Bad:** the large central
+schematic creates high **IAC** by scattering vitals (`OIL TEMP` / `OIL
+PRESSURE` bottom, `BOOST` top-left, `RPM` top-right) while giant pistons,
+turbo blades, and background gridlines add heavy clutter/target-distractor
+similarity; dim dark-red `7–8k` RPM segments and faint gridlines collapse in
+`5–45 klx` daylight (SAE J1757-1 §3.31); red rings highlight `24.6 PSI`,
+`C2`, and `MHD+ VALVE OPEN` identically (cue conflict). This is a published
 1280 × 480 preview; the repository describes GR Deck as designed for the
 Supra's 8.8-inch widescreen. [Image source and project](https://github.com/TBK-Labs/gr-deck).
 
@@ -552,45 +557,45 @@ Supra's 8.8-inch widescreen. [Image source and project](https://github.com/TBK-L
 
 ![FuelDeck fuel-mix screen](https://raw.githubusercontent.com/Daemon125/FuelDeck/master/docs/screenshot.jpg)
 
-**Good:** two large quantities answer the immediate “what should I add?”
-question; E85 and 91-octane columns are clearly separated, and a compact
-secondary row gives tank, current ethanol, fuel level, and after-fill context.
-**Bad:** the target is stated above the quantities while settings live in
-the Options menu, so a user must know where to find configuration; “after
-fill” is a forecast, not a current measurement. The hierarchy is a useful
-example of prioritizing one task, but this refuelling calculator is not a
-track telemetry layout. [Screenshot and project](https://github.com/Daemon125/FuelDeck).
+**Good:** textbook **high task proximity** (Wickens PCP) pairing `E85 2.2 gal`
+| `91 octane 0.8 gal` in one hero container with inputs directly underneath;
+thick white digits survive a real diagonal panel reflection (SAE J1757-1 glare
+resilience). **Bad:** medium-blue card background lowers contrast ratio (`CR`)
+relative to dark charcoal/black panels; `Target E50` sits *outside* the hero
+card; forecast `After fill E50` shares identical white styling with live
+measurements (`In tank 10.8 gal`, `Ethanol now E46`), blurring live vs
+predicted state. [Screenshot and project](https://github.com/Daemon125/FuelDeck).
 
 ### IDRIVE GAUGE APP — broad engine/driving dashboard
 
 ![IDRIVE GAUGE APP engine screen](https://raw.githubusercontent.com/MGD4096/Gauge-App-for-NBTEvo-and-EntryNav2/main/res/preview_en.png)
 
-**Good:** the six-card composition uses large numeric values, adjacent units,
-and simple arcs for the four engine quantities; the G-meter keeps direction
-spatial. **Bad:** six topics compete at once, and the central G-meter
-combines a plot, total value, and lateral/longitudinal numbers. The “max”
-marker plus a printed maximum is a deliberate duplicate that may help
-peak-reading but adds ink. Decide whether those readings answer separate
-questions before retaining all of them. The project says these previews are
-rendered by its asset-generation script, not photographs of a live display;
-it supports NBT Evo and EntryNav2, and the README says the NBT Evo version
-remains unverified in a car. [Preview source and provenance](https://github.com/MGD4096/Gauge-App-for-NBTEvo-and-EntryNav2).
+**Good:** strong **functional pairing** (Wickens PCP) — left column stacks
+`Coolant` + `Engine oil` with identical geometry/limits for Boolean thermal
+checks, right column pairs `Power` + `Torque`, and center cleanly separates
+`G-force` (`1 g`/`2 g` rings + vector line + exact `lat.`/`long.` digits,
+dimensional integrality). **Bad:** uses blue for *every* healthy metric
+(`92°C`, `104°C`, `193 PS`, `0.62 g`, `D3`), erasing cold-vs-operating
+meaning; dim gray scale labels (`50`, `130`, `1 g`, `2 g`, `P R N`) wash out
+under `5–10 klx` diffuse daylight (SAE J1757-1); red arcs carry no numeric
+`Warn`/`Critical` labels; duplicated max marker + text adds ink. The project
+says these previews are rendered by its asset-generation script, not
+photographs of a live display; the README says the NBT Evo version remains
+unverified in a car. [Preview source and provenance](https://github.com/MGD4096/Gauge-App-for-NBTEvo-and-EntryNav2).
 
 ### Sport HUD — different vehicle and display
 
 ![Sport HUD rev-band and tire-pressure examples](https://raw.githubusercontent.com/ronpyvn/nbtevo-hud-sport/main/docs/hud-temps.png)
 
-**Good:** the focused oil/coolant panels put the reading beside a long,
-simple range bar, and the unavailable sample uses dashes rather than a
-healthy-looking zero. **Bad:** tick/endpoint labels and the warning
-gradient consume substantial area, and the unavailable-state bar retains a
-full background scale; check that the missing value cannot be mistaken for a
-valid reading. The project is for a **BMW F30** with NBT Evo and a factory
-windshield HUD, not the Supra centre display. The README identifies a separate
-M-style HUD picture as a simulator image and documents which behaviors were
-verified in-car. Use this example to discuss focused thermal displays, not as
-a direct Supra layout reference.
-[Image source and vehicle context](https://github.com/ronpyvn/nbtevo-hud-sport).
+**Good:** `OIL` and `COOLANT` bars align horizontally at identical width and
+left baseline for fast Boolean comparison, and unavailable channels show
+`-- °C` rather than zero. **Bad:** severe **Stroop / target-distractor
+conflict** — normal `OIL 111°C` and `COOLANT 94°C` fill the left side of the
+bar solid **red**, so when `138°C` / `118°C` actually turn critical only the
+digits change color; in the `-- °C` state, the bright yellow-to-orange full
+scale stays lit underneath the dashes (SAE J1757-1 salience issue). The
+project is for a **BMW F30** with NBT Evo and a factory windshield HUD, not
+the Supra centre display. [Image source and vehicle context](https://github.com/ronpyvn/nbtevo-hud-sport).
 
 ### iDriveDeck — modular NBT Evo ID6 / EntryNav2 apps
 
@@ -836,6 +841,54 @@ G-meter with selectable themes (`介面樣式`), distinct from stock
   sits on the cold `25.8 °C` / `28.0 °C` blue gauges; red diagonal header
   stripes and colored button borders add decorative chrome; same 5 permanent
   bottom buttons and small bare-number strip as the daylight photo.
+
+### Consolidated Good / Bad comparison matrix (Pass 2 — all 11 sample sets)
+
+Cross-checked against **Liu & Shen (2025)** (form), **NHTSA DOT HS 812 360**
+(≤4 color codes, redundancy), **MIL-STD-1472H** (glyph height), **Wickens &
+Carswell (1995)** (PCP: proximity, IAC, emergent features, cue conflicts,
+visual momentum), and **SAE J1757-1 (2021)** (daylight `CR`, VCSS glare,
+`10:1` balance, non-linear brightness / `Δu'v'`). Use this matrix as the gate
+before revising `docs/previews/trackday-gauges.html`.
+
+| Sample set (provenance) | Good (principles met) | Bad (principles violated) |
+| --- | --- | --- |
+| **Supra Performance HUD** (paired receiver sim, HUD) | Dark background `10:1` balance; emergent RPM/PSI symmetry on `[3]` | Tight `RPM`/`HP`/`PSI`/`TQ` crowding; decorative orange mimics alerts |
+| **GR Deck** (1280×480 preview) | Functional grouping; aligned `C1–C6` pistons (emergent feature) | High IAC & schematic clutter; dark-red RPM collapses in sun; red cue conflict |
+| **FuelDeck** (real garage photo) | High task proximity (`E85`/`91`); bold digits resist glare | Medium-blue card drops `CR`; `Target` detached; forecast styled like live |
+| **IDRIVE GAUGE APP** (rendered preview) | Exemplary thermal pairing + separate G plot with labeled `1/2 g` rings | All-blue erases cold vs op; dim gray labels wash out; unlabelled red arcs |
+| **Sport HUD** (BMW F30 HUD sim) | Aligned `OIL`/`COOLANT` bars; `-- °C` unavailable state | Normal bars filled red (Stroop conflict); bright scale remains on `-- °C` |
+| **iDriveDeck emu** (`v0.7.20`, sim) | Bar vs circular A/B proves bars preserve digit size; `WarmDeck` target ticks | Uniform teal hides vitals; no limit ticks; 5 bottom buttons eat height |
+| **iDriveDeck real photos** (BMW EntryNav2) | `—` unavailable dash; crisp night digits; clear night shift lights | Thin fonts wash out in glare (`01`); amber-everywhere kills `Warn` (`06`/`07`) |
+| **CalgonDD/Custom-ID6-Apps** (2 cars + previews) | Selective amber on calm white `Boost`; clear `Tyres` bar colors; honest `G` note | `"OK"` banner over amber tiles; green wheel icons on hot/cold tires; red `G` plot |
+| **NBTFoundry/nf-gauges** (test build, not on-car) | Calmest contrast; `• DME 24 HZ` link pill; aligned 6-cyl zero line | Zero chromaticity jump (`Δu'v' = 0`) on white bars; ~260° arcs; omitted units |
+| **pondntw/id6-deck-mods** (rendered preview) | Upgrades vitals to bars; adds `LAT`/`LONG`, warmup timer, RPM guide | Bright orange-red on all healthy items destroys `Warn`/`Crit`; dim red headers |
+| **SupraMKV `#71`** (real A90 GR Supra 8.8″ photos) | Bold hero digits survive sun; labeled G rings + `CDS` source; `--` key-off | Decorative red/blue skins break visual momentum; tiny `°C` units; `-0.00 g`; `1.0 bar @ 0 rpm` caveat |
+
+### Locked design rules derived from Pass 2 (gate for next mockup edit)
+
+1. **Bold, high-contrast digits & units (`≥16 px` nominal glyph check):** thin
+   fonts and tiny embedded `°C`/`PSI`/`g` units disappear in real Supra sun glare.
+2. **Strict state-driven palette (`≤4` semantic hues, zero decorative orange/red):**
+   `Blue` cold/warmup (`<176°F`) & G `≤0.90 g` · `Green` operating & G `≥1.00 g`
+   ref · `Amber` `Warn` · `Red` `Critical` · `Muted` + local badge for
+   `STALE`/`NO DATA`/`NO SOURCE`. No user-selectable red/amber themes.
+3. **Zero cue conflicts across the same object or screen:** wheel/icon colors,
+   card borders, status banners, and bar fills must agree with the numeric state.
+4. **High proximity for integration, clear separation for coaching:** keep the
+   4 Trackday vitals in one homogeneous 2×2 grid; keep the G-meter vector plot
+   spatially and visually distinct with labeled `0.5/1.0/1.5/2.0 g` rings,
+   `L`/`R`/`+g`/`−g` labels, and signed `LAT`/`LONG`/`TOTAL` readouts.
+5. **Local legends, explicit units, and clean unavailable states:** keep
+   `Warn`/`Crit` numeric markers, modeled-floor RPM context, and `STALE`/`NO DATA`
+   badges inside each card; clamp `-0.00` to `0.00`; blank/mute the fill track on
+   `NO DATA`/`NO SOURCE` (never leave a bright scale under `--`).
+6. **Survive daylight contrast collapse (SAE J1757-1):** avoid relying on faint
+   gray ticks, hairline 1 px borders, dark-red accents, or ultra-dim background
+   tints alone to convey limits or state.
+7. **Calm chrome, zero permanent settings rows:** keep infrequent controls out
+   of the 480 px driving viewport; preserve identical page semantics and axis
+   orientation across sibling pages (*visual momentum*).
 
 ### Practical takeaways from the examples
 
