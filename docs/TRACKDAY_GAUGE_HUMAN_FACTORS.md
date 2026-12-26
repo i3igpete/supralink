@@ -537,6 +537,142 @@ blue/green hues differently from thermal pages and has low contrast in the
 unlit redline band; LaunchDeck omits the `s` unit on its hero number (`4.78`)
 even though `Previous 1–3` include `s`.
 
+#### iDriveDeck real in-car photos (`source/entrynav/images/`)
+
+The README only links the `v0.7.20` emulator captures above, but the repo also
+contains real in-car photos under `source/entrynav/images/` (BMW EntryNav2
+hardware, not a Supra NBT Evo — use as lighting/glare evidence rather than a
+Supra-exact capture). [Photo folder](https://github.com/inotbarnacle/iDriveDeck/tree/main/source/entrynav/images).
+
+![iDriveDeck real daylight glare](https://raw.githubusercontent.com/inotbarnacle/iDriveDeck/main/source/entrynav/images/01_boostdeck_daylight.jpg)
+![iDriveDeck real closeup blue theme](https://raw.githubusercontent.com/inotbarnacle/iDriveDeck/main/source/entrynav/images/02_boostdeck_closeup.jpg)
+![iDriveDeck real ShiftDeck night](https://raw.githubusercontent.com/inotbarnacle/iDriveDeck/main/source/entrynav/images/05_shiftdeck.jpg)
+![iDriveDeck real BoostDeck night amber](https://raw.githubusercontent.com/inotbarnacle/iDriveDeck/main/source/entrynav/images/06_boostdeck_night.jpg)
+![iDriveDeck real BoostDeck ambient](https://raw.githubusercontent.com/inotbarnacle/iDriveDeck/main/source/entrynav/images/07_boostdeck_ambient.jpg)
+
+- **`01_boostdeck_daylight.jpg` (daylight glare).** **Good:** solid bar fills
+  remain somewhat visible through reflections. **Bad:** a diagonal window
+  reflection cuts across `Rail pressure` and `Oil pressure`, washing out the
+  thin value labels much faster than the bars; flat cards give no priority to
+  critical vitals.
+- **`02_boostdeck_closeup.jpg` (angled, blue theme).** **Good:** unavailable
+  `Transmission` uses a clean dash (`—`) rather than `0`. **Bad:** every bar
+  shares the same pale blue, so `Intake air 144.1 °F` (near `150°F` critical)
+  looks identical to healthy `183.6 °F` coolant.
+- **`05_shiftdeck.jpg` (night).** **Good:** bold white digits are very legible
+  in the dark; green → amber → red shift lights and clear red `7–8k` ticks beat
+  the emulator's dim end zone. **Bad:** angled chrome lines add decoration
+  without data, and `SPEED` / `SHIFT AT` sit far apart at opposite edges.
+- **`06_boostdeck_night.jpg` & `07_boostdeck_ambient.jpg` (night, amber theme).**
+  **Good:** warm amber on black is easy on night vision, dark UI stays readable
+  above bright cabin ambient lighting, and missing `AFR` shows `—`. **Bad:**
+  coloring **every healthy bar amber/orange** destroys amber's `Warn` meaning —
+  `Oil pressure 1.0 bar` (`14.5 PSI`) and `Intake air 63.0 °C` (`145°F`) share
+  the exact same color and weight as healthy coolant (`101.0 °C`).
+
+### CalgonDD/Custom-ID6-Apps — 18-app NBT Evo ID6 suite
+
+Checked `CalgonDD/Custom-ID6-Apps` (`docs/screenshots/`, checked 2026-12-26).
+The README notes only two cars have been tested and marks several apps
+partly tested or untested on a car. Its license is marked `Other`, so images
+are linked rather than copied. [Project README and provenance](https://github.com/CalgonDD/Custom-ID6-Apps).
+
+![CalgonDD Boost](https://raw.githubusercontent.com/CalgonDD/Custom-ID6-Apps/main/docs/screenshots/boost.jpg)
+![CalgonDD Temps](https://raw.githubusercontent.com/CalgonDD/Custom-ID6-Apps/main/docs/screenshots/apps-temps.jpg)
+![CalgonDD Shift](https://raw.githubusercontent.com/CalgonDD/Custom-ID6-Apps/main/docs/screenshots/apps-shift.jpg)
+
+- **`Boost`.** **Good:** calm neutral white bars let the selective **amber**
+  highlights on `TRANS TEMP` (`104.7 °C`) and `INTAKE AIR` (`59.3 °C`) pop
+  immediately; large high-contrast white numbers read easily. **Bad:** no bar
+  endpoints or numeric `Warn`/`Critical` ticks; `BOOST` duplicates itself as
+  both a vertical bar and a curved arc; the bottom banner reads
+  `OK - ALL SYSTEMS NORMAL` while two tiles are lit amber.
+- **`Temps`.** **Good:** strong 3-gauge focus (`ENGINE OIL`, `COOLANT`,
+  `GEARBOX`) with clear **blue → white → green** warmup-to-target segments and
+  explicit target ticks (`85°`, `75°`, `40°`). **Bad:** ~260° segmented arcs
+  with ~40+ ticks add ink; dim red segments carry no numeric `Warn`/`Critical`
+  labels; left app-switcher sidebar takes horizontal space while driving.
+- **`Shift`.** **Good:** strong hero hierarchy (`GEAR 3`, `SPEED 73 MPH`,
+  `ENGINE 5260 RPM`), curved shift lights above, and a clean bottom bar with an
+  amber lead-in segment. **Bad:** curved shift lights jump straight from green
+  to red without amber, and duplicate the bottom RPM bar.
+
+![CalgonDD Drive G-Force](https://raw.githubusercontent.com/CalgonDD/Custom-ID6-Apps/main/docs/screenshots/drive-gforce.jpg)
+![CalgonDD Drive Health](https://raw.githubusercontent.com/CalgonDD/Custom-ID6-Apps/main/docs/screenshots/drive-health.jpg)
+![CalgonDD Drive Tyres](https://raw.githubusercontent.com/CalgonDD/Custom-ID6-Apps/main/docs/screenshots/drive-tyres.jpg)
+
+- **`Drive — G-Force`.** **Good:** honestly labels provenance (`not confirmed
+  yet`), shows labeled `1` / `1.5` g rings with a fading trail, and separates
+  live signed values from peaks. **Bad:** hard-codes `BRAKE` / `ACCEL` without
+  verified sign convention; red dot/trail reads like a warning rather than a
+  non-alert coaching reference; five extra peak cards with decorative underlines
+  compete with the live plot.
+- **`Drive — Health` (parked/paddock view).** **Good:** cylinder misfire row
+  highlights `CYL 3: 2`, shows fetch timestamp/scope, and summarizes
+  time-in-temperature-band histograms. **Bad:** too dense for driving; the
+  misfire warning underline lacks a severity legend; all histogram bars stay
+  blue even in upper temperature bands.
+- **`Drive — Tyres`.** **Good:** clear spatial car diagram, explicit legend
+  (`Cold below 25°C, hot above 80°C`), and matching **blue/green/amber** bar
+  colors. **Bad:** the car graphic paints all four wheel outlines **green** even
+  on the cold (`18°C`) and hot (`86°C`) tires, sending a mixed cue; `Units`
+  button remains on-screen during driving.
+
+### NBTFoundry/nf-gauges — calm LVGL gauge suite (MPL-2.0)
+
+Checked `NBTFoundry/nf-gauges` (`docs/screens/`, checked 2026-12-26). The
+README describes it as a **test build, not yet run in a car**, rendered with
+LVGL for NBT Manager (`MPL-2.0` license; linked rather than copied).
+[Project README and car-test notes](https://github.com/NBTFoundry/nf-gauges).
+
+![NBTFoundry Engine](https://raw.githubusercontent.com/NBTFoundry/nf-gauges/main/docs/screens/engine.webp)
+![NBTFoundry Temperatures](https://raw.githubusercontent.com/NBTFoundry/nf-gauges/main/docs/screens/temperatures.webp)
+![NBTFoundry Fuel & Air](https://raw.githubusercontent.com/NBTFoundry/nf-gauges/main/docs/screens/fuel-air.webp)
+![NBTFoundry Ignition](https://raw.githubusercontent.com/NBTFoundry/nf-gauges/main/docs/screens/ignition.webp)
+![NBTFoundry Transmission](https://raw.githubusercontent.com/NBTFoundry/nf-gauges/main/docs/screens/transmission.webp)
+
+- **`ENGINE`.** **Good:** ultra-clean monochrome contrast, subtle live link and
+  cadence pill (`• DME 24 HZ`), page dots, and calm min/max peak text.
+  **Bad:** three ~260° circular arcs (slower to estimate than horizontal bars per
+  Liu & Shen), zero semantic color coding, and omitted unit labels on `1.01`
+  (`λ`) and `38.3°` (`°CA`).
+- **`TEMPERATURES` & `FUEL & AIR`.** **Good:** spacious 3×2 flat cards with
+  large numbers, adjacent units, thin horizontal progress bars, and quiet `MAX`
+  tags — very close to SupraLink's visual restraint. **Bad:** all bars are
+  uniform white with no scale endpoints or `Warn`/`Critical` zones, so
+  `OIL 104°C`, `COOLANT 99°C`, and `CATALYST 574°C` carry identical visual
+  weight.
+- **`IGNITION`.** **Good:** separates overall timing (`38.3°`) from six aligned
+  vertical `CORRECTIONS` bars on a shared zero line for fast comparison.
+  **Bad:** zero line sits near the top (little room for positive advance), no
+  scale numbers, and no legend clarifying whether negative means knock retard.
+- **`TRANSMISSION`.** **Good:** clear `GEAR S1` / `SPORT+`, front/rear split
+  bar, and top-down wheel-speed/slip layout. **Bad:** very dense for driving
+  (dyno curve + 4 speeds + 4 slips + 4 tire pressures + gear/mode/split/clutch/
+  temp/steering simultaneously), and `xDrive` panels don't apply to a RWD Supra.
+
+### pondntw/id6-deck-mods — motorsport carbon theme (`MIT`)
+
+Checked `pondntw/id6-deck-mods` (`images/style-d-preview.png`, checked
+2026-12-26). Developed on a BMW F30 330e (`NBTevo_Y22292I`, 1280×480); the
+image is a **computer-rendered preview with sample values** (`MIT` license;
+linked rather than copied). [Project README](https://github.com/pondntw/id6-deck-mods).
+
+![pondntw id6-deck-mods Style D preview](https://raw.githubusercontent.com/pondntw/id6-deck-mods/main/images/style-d-preview.png)
+
+- **`Style D` composite (`SportDeck`, `BoostDeck`, `WarmDeck`, `HybridDeck`).**
+  **Good:** tightens base `iDriveDeck` nicely — `SportDeck` upgrades bare
+  vital numbers into aligned horizontal segmented bars with signed
+  `LATERAL`/`LONGITUDINAL` readouts beside the G plot, and `WarmDeck` adds an
+  estimated warm-up timer (`3:40`) plus an RPM guide (`2500 RPM`). **Bad:**
+  **severe color-semantics conflict** — painting every healthy bar, header, and
+  accent stripe **bright orange-red** eliminates orange/red's ability to warn
+  (`ENGINE OIL 48.0°C` cold and `COOLANT 91°C` warm share the exact same
+  orange-red!). Subtle carbon-weave textures slightly soften quiet contrast,
+  red card titles are dimmer than light-gray/white text on dark panels,
+  slanted segments add ink without scale labels, and the G plot still lacks
+  g-value ring labels and a trail.
+
 ### Practical takeaways from the examples
 
 - Start each page with the one or two values that answer the driver's most
@@ -544,6 +680,16 @@ even though `Previous 1–3` include `s`.
 - Avoid uniform grids where critical engine-health signals (`Oil press.`,
   `Coolant`, `Oil temp`, `Trans temp`) look identical to secondary tuning data,
   and avoid shrinking numbers just to fit inside circular arcs.
+- **Never use amber, orange, or red as a decorative theme color** on healthy
+  gauges (as seen in `iDriveDeck` night photos and `pondntw/id6-deck-mods`) —
+  it destroys warning salience when a real `Warn` or `Critical` limit hits.
+- Use **thick, high-contrast digits** (not thin labels) so readouts survive
+  direct cabin daylight glare as seen in `01_boostdeck_daylight.jpg`.
+- Keep status banners consistent with tile states — never display `"OK - ALL
+  SYSTEMS NORMAL"` while individual gauges are amber/red, and keep wheel/icon
+  colors aligned with their paired bar colors (see `CalgonDD` `Boost` & `Tyres`).
+- A live transport/cadence indicator (like `NBTFoundry`'s subtle `• DME 24 HZ`)
+  is a helpful provenance cue alongside explicit `STALE` / `NO DATA` states.
 - Keep repeated scales, background grids, decorative geometry, and labels
   only when they help identify a range, limit, direction, or comparison.
 - A focused one-task page can be intentionally sparse; do not fill its space
@@ -551,7 +697,7 @@ even though `Previous 1–3` include `s`.
   the driving viewport when a 480 px screen height is tight.
 - For G-load, use the acceleration-vector plot once with labeled rings, axes,
   and optional tracer persistence. Keep color as a non-alert performance
-  reference (`blue ≤0.9 g`, `green ≥1.0 g`), not a generic warning ladder.
+  reference (`blue ≤0.9 g`, `green ≥1.0 g`), not a red/warning ladder.
 - Always pair every hero number with its unit and use consistent color meaning
   across sibling pages (`blue` cold/warmup, `green` operating, `amber` Warn,
   `red` Critical).
