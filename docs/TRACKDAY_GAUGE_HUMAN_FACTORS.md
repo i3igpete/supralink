@@ -1,7 +1,8 @@
 # Trackday gauge readability: design guidance and concepts
 
 This document turns the available human-factors evidence into design guidance
-for SupraLink's five standard dashboard pages. It accompanies the
+for SupraLink's five standard dashboard pages plus an experimental sixth
+all-in-one Trackday page concept. It accompanies the
 [interactive 1280 × 480 concept deck](previews/trackday-gauges.html). The
 mockups are design studies, not production artwork, a safety certification, or
 evidence of on-car validation.
@@ -197,21 +198,53 @@ Confirm the installed unit and do not apply the 8.8-inch PPI figure to it.
 
 ## Concept-deck changes
 
-The mockups retain the existing five pages and their data roles, but shift
-their visual hierarchy:
+The mockups retain the existing five pages and their data roles, add an
+all-in-one **Trackday** concept page, and standardize terminology across all
+pages on **Warn** (amber) and **Critical** (red) rather than mixing
+“caution” / “hot”:
 
-| Existing page | Concept direction |
+| Page | Concept direction |
 | --- | --- |
-| Overview | Keep the boost semicircle; make RPM and the shift range prominent; replace skinny pedal indicators with labeled horizontal bars; give oil pressure and key temperatures clear number-plus-range cards; retain a compact four-wheel summary. |
-| Oil & Cooling | Separate oil and cooling into clear groups. Enlarge pressure and temperature values, simplify bars, and make minimum/target markers explicit. Keep pump and fan values secondary. |
+| Overview | Keep the boost semicircle; make RPM and the shift range prominent; replace skinny pedal indicators with labeled horizontal bars; give oil pressure and key temperatures clear number-plus-range cards with `Warn`/`Crit` markers; retain a compact four-wheel summary. |
+| Oil & Cooling | Separate oil and cooling into clear groups. Enlarge pressure and temperature values, use color-banded bars, and make `Warn`/`Critical` limits and the RPM/temp-modeled oil pressure floor explicit. Fix radiator outlet critical limit to `220°F` (`RADIATOR_HOT_C`). |
 | Intake & Fuel | Use a consistent two-by-two grid for the primary air/fuel values. Pair each number with a sparse scale; show rail target distinctly from actual pressure. |
-| Ignition | Arrange six cylinders as aligned comparison cards around a shared zero. Show angle and deviation separately, and preserve the note that reported crank angles are not knock-retard measurements. |
-| G Meter | For track coaching, use one lateral/longitudinal vector plot with exact signed components and a derived combined magnitude; remove duplicate per-axis bars and the peak caption. Color approaches green at an illustrative 1.0 g reference, not a warning limit. Treat turn oil pressure as a separate engine-health question. |
+| Ignition | Arrange six cylinders as aligned comparison cards around a shared zero. Generate the angle set, median, and deviations together, use `°CA` rather than `° KW`, and preserve the note that reported crank angles are not knock-retard measurements. |
+| G Meter | For track coaching, use one lateral/longitudinal vector plot with exact signed components, a derived combined magnitude, and a selectable tracer persistence control. Color stays **blue** up to `0.90 g` (underdriving), blends `0.90–1.00 g`, and turns **green** at `≥1.00 g` as a non-alert reference. |
+| Trackday *(new)* | All-in-one 1280 × 480 layout pairing the variable-persistence G-meter on the left (`LAT`/`LONG`/`TOTAL` footer strip, no duplicate bars) with a 2×2 critical vitals grid on the right: **Oil Temp** (`DME 4402`), **Coolant Temp** (`DME 4300`), **Trans Temp** (`DME 4650`), and a switchable 4th tile for **Oil Pressure** (`DME 4436`, active) vs **Diff Temp** (`NO SOURCE`, since no differential temperature channel is in `docs/SIGNAL_SOURCE_CATALOG.md`). |
 
-The deck includes **Normal**, **Caution**, **Stale**, and **No data** examples.
-They are illustrative states, not claims about live telemetry or final warning
-thresholds. On the G Meter, the Caution selector instead shows a **high-load
-example**; it does not label G-load as a caution condition.
+The deck includes **Warmup (cold)**, **On-track operating**, **Warn / Critical
+examples**, **Stale sample**, and **No data** states. They are illustrative
+states, not claims about live telemetry or validated final thresholds. On the
+G Meter, the Warn / Critical selector instead shows a **high-load example**
+(`≥1.0 g` green ref); it does not label G-load as a warning condition.
+
+### Color semantics and trackday thresholds (`Warn` / `Critical`)
+
+Use the same color meaning across every page so a glance transfers directly:
+
+- **Blue:** cold / warmup phase (`<176°F / 80°C` for fluids) and G-load
+  underdriving (`≤0.90 g`).
+- **Green:** normal on-track operating range for fluids/pressure, and G-load at
+  or above the illustrative `1.00 g` reference (non-alert).
+- **Amber (`Warn`):** approaching a limit; monitor closely or prepare for a
+  cool-down lap.
+- **Red (`Critical`):** limit exceeded; take protective action (cool-down lap
+  or park/inspect).
+- **Muted gray + explicit badge (`STALE` / `NO DATA` / `NO SOURCE`):** signal
+  age or unavailability; never styled green or zero.
+
+| Signal | Cold (Blue) | Operating (Green) | Warn (Amber) | Critical (Red) | Basis / Notes |
+| --- | --- | --- | --- | --- | --- |
+| Oil Temp (`DME 4402`) | `<176°F` (`80°C`) | `176–257°F` | `257°F` (`125°C`) | `275°F` (`135°C`) | `257°F` matches `value_limits.h` `oilHotC`; `275°F` reflects common BMW turbo thermal-derate / paddock rule of thumb. Oil formulators (Mobil 1, Red Line, Motul) and High Performance Academy note synthetics tolerate brief spikes higher, but oil thinning lowers pressure. |
+| Coolant Temp (`DME 4300`) | `<176°F` (`80°C`) | `176–239°F` | `239°F` (`115°C`) | `248°F` (`120°C`) | `239°F` matches `value_limits.h` `coolantHotC`; B58 component-protection / torque limits escalate at `115–120°C`. |
+| Trans Temp (`DME 4650`, ZF 8HP51) | `<176°F` (`80°C`) | `176–230°F` | `230°F` (`110°C`) | `248°F` (`120°C`) | ZF 8HP51 normal band is `175–220°F`; elevated track use `230–245°F`; fluid oxidation accelerates past `240°F`; TCM soft limp mode above `~250°F (121°C)`. Matches `value_limits.h` `transHotC`. |
+| Radiator Outlet (`DME 5890`) | `<140°F` | `140–220°F` | — | `220°F` | Matches `value_limits.h` `RADIATOR_HOT_C`. |
+| Intake Air (`DME 580F`) | — | `<122°F` | `122°F` (`50°C`) | `150°F` | Matches `value_limits.h` `intakeCautionC` / `intakeHotC`. |
+| Oil Pressure (`DME 4436*`) | — | `≥ floor + 5 PSI` | `< floor + 5 PSI` | `<21.8 PSI` or `< floor` | Uses `value_limits.h` `oilPressureFloor(rpm, oilC)` + `1.5 bar` static floor. *`docs/SIGNAL_SOURCE_CATALOG.md` flags an unverified absolute-vs-gauge mismatch on `4436`; treat as unvalidated until verified on-car.* |
+
+External track/engineering limits blend oil-formulator guidance, motorsport
+technical articles, and BMW DME/ISTA descriptions rather than an official
+Toyota GR Supra track manual. Treat them as configurable starting defaults.
 
 ### G-meter direction and performance reference
 
@@ -220,19 +253,20 @@ left/right, longitudinal load maps vertically, and distance from the centre
 shows combined magnitude. The separate horizontal component bars were removed
 because they repeat that plot and turn fore/aft acceleration into an unnatural
 left-to-right encoding. Exact signed lateral and longitudinal numbers remain
-beside the plot; the combined number is the exact magnitude represented by
-the point's radius.
+beside the plot (or in a compact bottom strip on the Trackday page); the
+combined number is the exact magnitude represented by the point's radius.
 
-The ball and its illustrative trail progress from blue toward green as
-combined magnitude approaches **1.0 g**, and remain green beyond that
-reference. Green is not an alert, and the mockup has no G-load caution or
-critical zone. One g is only a visual reference—not a universal traction
-limit, target, or indication that the vehicle has grip available. Actual tire
-force capability varies with tire, road surface, temperature, loading,
-direction, and vehicle state. A higher measured G value alone does not prove
-that approaching or exceeding it is safe or beneficial. The demo trail is
-synthetic; do not present it as recorded history unless the implementation
-has a valid time series.
+The ball and its illustrative trail stay **blue** through **`0.90 g`**
+(underdriving reference), blend smoothly from blue to green across
+**`0.90–1.00 g`**, and remain **green** at **`1.00 g` and above**. Green is
+not an alert, and the mockup has no G-load warn or critical zone. One g is
+only a visual reference—not a universal traction limit, target, or indication
+that the vehicle has grip available. Actual tire force capability varies with
+tire, road surface, temperature, loading, direction, and vehicle state. A
+higher measured G value alone does not prove that approaching or exceeding it
+is safe or beneficial. The demo trail and persistence presets (`Short 0.5 s`,
+`Medium 2 s`, `Long 5 s`, `Max 12 s`) are synthetic; do not present them as
+recorded history unless the implementation backs them with a valid time series.
 
 The vertical axis is labeled as a signed longitudinal axis rather than
 asserting which sign means braking or acceleration; verify the source and sign
@@ -445,17 +479,81 @@ verified in-car. Use this example to discuss focused thermal displays, not as
 a direct Supra layout reference.
 [Image source and vehicle context](https://github.com/ronpyvn/nbtevo-hud-sport).
 
+### iDriveDeck — modular NBT Evo ID6 / EntryNav2 apps
+
+Checked `inotbarnacle/iDriveDeck` (`v0.7.20` screenshots in the repository's
+README, checked 2026-12-26). All captures below are **emulator screenshots**,
+and the gauge pages explicitly carry a `"Simulated telemetry"` (or
+`"Simulated timing run"`) watermark. The repository's `LICENSE.md` reserves
+reuse rights for new original code, so images are linked rather than copied
+into SupraLink. [Project README and screenshot provenance](https://github.com/inotbarnacle/iDriveDeck).
+
+![iDriveDeck BoostDeck bar layout](https://raw.githubusercontent.com/inotbarnacle/iDriveDeck/main/images/v0.7.20/boostdeck.png)
+![iDriveDeck BoostDeck circular gauges](https://raw.githubusercontent.com/inotbarnacle/iDriveDeck/main/images/v0.7.20/boostdeck-circular-gauges.png)
+
+**BoostDeck (bar vs. circular gauges) — direct visual A/B comparison:** the
+bar layout pairs large, high-contrast white numbers and units with thin
+horizontal progress bars across a 4 × 2 grid plus a tall vertical `E%` bar.
+Switching the exact same layout to circular arcs visibly shrinks every numeric
+value (`15.8 psi`, `10.5 deg`, `47.6 psi`, `2184 psi`) to fit inside the ring—a
+concrete example of why Liu and Shen's horizontal-bar preference matters on a
+short 480 px widescreen. **Tradeoff:** every card shares the same size, weight,
+and single teal accent, and neither layout labels bar endpoints or
+`Warn`/`Critical` thresholds, so critical vitals (`Oil press.`, `Coolant`,
+`Trans temp`) do not stand out from tuning metrics (`Timing`, `AFR`,
+`Rail press.`).
+
+![iDriveDeck WarmDeck](https://raw.githubusercontent.com/inotbarnacle/iDriveDeck/main/images/v0.7.20/warmdeck.png)
+
+**WarmDeck (focused warmup screen):** **Good:** three spacious cards
+(`Engine oil`, `Coolant`, `Transmission`) with explicit target labels
+underneath each bar, color shifting from cyan/teal (below target) to green (at
+or above target), and a calm status banner (`Warming up`). **Tradeoff:** there
+is no scale maximum or upper `Warn`/`Critical` marker, so it answers “am I
+warm?” cleanly but not “am I overheating?”, and the banner does not identify
+which fluid is still cold (oil, at `79.4 C` vs `Target 85 C`).
+
+![iDriveDeck SportDeck](https://raw.githubusercontent.com/inotbarnacle/iDriveDeck/main/images/v0.7.20/sportdeck.png)
+
+**SportDeck (closest comparison to SupraLink's Trackday page):** **Good:**
+groups `Power` / `Torque` / `Engine RPM` on the top row, vitals (`Oil temp`,
+`Boost`, `Oil pressure`, `Coolant`) below, and reserves the right side for a
+`G-force` plot with `Peak 0.59 g`. **Tradeoff:** the G plot is relatively
+small and unlabelled (three rings without g-values, axis labels, or a tracer
+trail), and the four vital cards are bare numbers with no range bars or
+`Warn`/`Critical` cues. Five bottom knob buttons consume substantial vertical
+height on a 480 px display during driving; SupraLink keeps infrequent actions
+in Options menus instead.
+
+![iDriveDeck ShiftDeck](https://raw.githubusercontent.com/inotbarnacle/iDriveDeck/main/images/v0.7.20/shiftdeck.png)
+![iDriveDeck LaunchDeck](https://raw.githubusercontent.com/inotbarnacle/iDriveDeck/main/images/v0.7.20/launchdeck.png)
+
+**ShiftDeck & LaunchDeck (single-task pages):** **Good:** strong hero hierarchy
+— massive centered `5260` RPM with top shift lights and flanking speed/gear on
+ShiftDeck, and a bold centered `4.78` run result over compact history cards on
+LaunchDeck. **Tradeoff:** ShiftDeck's cyan → indigo → dark-red tachometer uses
+blue/green hues differently from thermal pages and has low contrast in the
+unlit redline band; LaunchDeck omits the `s` unit on its hero number (`4.78`)
+even though `Previous 1–3` include `s`.
+
 ### Practical takeaways from the examples
 
 - Start each page with the one or two values that answer the driver's most
   likely question; make supporting values visibly secondary.
+- Avoid uniform grids where critical engine-health signals (`Oil press.`,
+  `Coolant`, `Oil temp`, `Trans temp`) look identical to secondary tuning data,
+  and avoid shrinking numbers just to fit inside circular arcs.
 - Keep repeated scales, background grids, decorative geometry, and labels
   only when they help identify a range, limit, direction, or comparison.
 - A focused one-task page can be intentionally sparse; do not fill its space
-  just because a competitor shows more data.
-- For G-load, use the acceleration-vector plot once to convey direction and
-  combined magnitude. Keep color as a non-alarm performance reference, not a
-  generic red/yellow warning ladder.
+  just because a competitor shows more data. Keep rare settings buttons out of
+  the driving viewport when a 480 px screen height is tight.
+- For G-load, use the acceleration-vector plot once with labeled rings, axes,
+  and optional tracer persistence. Keep color as a non-alert performance
+  reference (`blue ≤0.9 g`, `green ≥1.0 g`), not a generic warning ladder.
+- Always pair every hero number with its unit and use consistent color meaning
+  across sibling pages (`blue` cold/warmup, `green` operating, `amber` Warn,
+  `red` Critical).
 - Review every layout at the measured viewing distance and actual display
   scale. Small numbers in a desktop preview may be unreadable at the seat even
   when the mockup looks balanced on a laptop.
