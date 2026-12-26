@@ -118,14 +118,15 @@ const r=(x,y,w,h,fill=C.panel,stroke=C.border,rx=10)=>`<rect x="${x}" y="${y}" w
 const ln=(x1,y1,x2,y2,color=C.border,width=1,dash="")=>`<line x1="${x1}" y1="${y1}" x2="${x2}" y2="${y2}" stroke="${color}" stroke-width="${width}"${dash?` stroke-dasharray="${dash}"`:""}/>`;
 
 // Color helpers aligned to user's trackday rules (Blue cold, Green operating, Amber warn, Red critical)
+// Thresholds are inclusive (>= warn, >= crit) and match activeBandColor() below.
 function fluidColor(f,crit,warn=null){
   if(f<COLD_F)return C.blue;
-  if(f>crit)return C.red;
+  if(f>=crit)return C.red;
   if(warn!==null&&f>=warn)return C.amber;
   return C.green;
 }
 function intakeColor(f){
-  if(f>INTAKE_CRIT_F)return C.red;
+  if(f>=INTAKE_CRIT_F)return C.red;
   if(f>=INTAKE_WARN_F)return C.amber;
   return C.green;
 }
@@ -240,8 +241,9 @@ function zoneBar(x,y,w,h,val,low,high,zones,marks,mutedState=false,missingState=
   return out;
 }
 function activeBandColor(zones,val){
-  for(const z of zones){
-    if(val>=z.from&&val<=z.to)return z.fg;
+  for(let i=0;i<zones.length;i++){
+    const z=zones[i];
+    if(i===zones.length-1||val<z.to)return z.fg;
   }
   return C.blue;
 }
@@ -424,7 +426,7 @@ function oilCooling(snap){
     zoneBar(42,360,566,16,snap.oiltemp,40,310,tempZones(OIL_CRIT_F,OIL_WARN_F),[{value:COLD_F,color:C.blue},{value:OIL_WARN_F,color:C.amber},{value:OIL_CRIT_F,color:C.red}])+
     t(42,402,"Cold <176°F · Warn 257°F · Critical 275°F",16,C.muted),otCol===C.red?C.red:otCol===C.amber?C.amber:C.border);
 
-  const radCol=snap.radiator>RAD_CRIT_F?C.red:snap.radiator<140?C.blue:C.green;
+  const radCol=snap.radiator>=RAD_CRIT_F?C.red:snap.radiator<140?C.blue:C.green;
   s+=card(650,264,610,156,"RADIATOR OUTLET · DME 5890",
     readout(672,334,snap.radiator,"°F",46,radCol)+
     zoneBar(672,360,566,16,snap.radiator,40,260,[
@@ -609,7 +611,7 @@ function render(){
   const notes={
     warmup:"Cold/warmup values (<176°F blue) · G underdriving (blue)",
     normal:"On-track operating range (green) · G ≤0.9 g blue, ≥1.0 g green ref",
-    caution:page===4?"High-load G example (≥1.0 g green ref, not a caution)":page===5?"Warning example across temps + coherent oil pressure floor":"Representative limit conditions highlighted in amber/red",
+    caution:page===4?"High-load G example (≥1.0 g green ref, not a warning)":page===5?"Oil 264°F Warn · Trans 236°F Warn · Coolant 251°F Crit · Oil Press 54 PSI Crit":"Representative Warn / Critical conditions highlighted in amber/red",
     stale:"Last good value retained in muted tone with explicit STALE tag",
     missing:"Unavailable signal shown as -- with NO DATA tag (never green or zero)"
   };
