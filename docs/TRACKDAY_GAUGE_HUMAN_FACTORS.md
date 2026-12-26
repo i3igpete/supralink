@@ -415,7 +415,7 @@ license before redistributing its artwork.
 The screenshot is described by the project as an actual paired-receiver
 capture with simulated telemetry, not a windshield photograph. **Good:** a
 clear primary speed value and gear/shift cue, with little surrounding chrome.
-**Tradeoff:** RPM and boost are much smaller secondary readouts; on this
+**Bad:** RPM and boost are much smaller secondary readouts; on this
 rendered layout, those are the first elements to scrutinize for viewing
 distance and clutter. This is a windshield HUD, not the centre iDrive screen,
 so its size and visibility cannot be transferred directly to SupraLink's
@@ -427,7 +427,7 @@ so its size and visibility cannot be transferred directly to SupraLink's
 
 **Good:** large primary numbers are aligned across the top, with related
 cylinder values grouped in one panel and an obvious engine-speed readout.
-**Tradeoff:** many simultaneous signals, fine labels, background grid lines,
+**Bad:** many simultaneous signals, fine labels, background grid lines,
 small markers, and decorative geometry compete for attention. In particular,
 the centre's cylinders and boost graphic create several visually strong
 regions. Consider a calmer background and a deliberate primary/secondary
@@ -442,7 +442,7 @@ Supra's 8.8-inch widescreen. [Image source and project](https://github.com/TBK-L
 **Good:** two large quantities answer the immediate “what should I add?”
 question; E85 and 91-octane columns are clearly separated, and a compact
 secondary row gives tank, current ethanol, fuel level, and after-fill context.
-**Tradeoff:** the target is stated above the quantities while settings live in
+**Bad:** the target is stated above the quantities while settings live in
 the Options menu, so a user must know where to find configuration; “after
 fill” is a forecast, not a current measurement. The hierarchy is a useful
 example of prioritizing one task, but this refuelling calculator is not a
@@ -454,7 +454,7 @@ track telemetry layout. [Screenshot and project](https://github.com/Daemon125/Fu
 
 **Good:** the six-card composition uses large numeric values, adjacent units,
 and simple arcs for the four engine quantities; the G-meter keeps direction
-spatial. **Tradeoff:** six topics compete at once, and the central G-meter
+spatial. **Bad:** six topics compete at once, and the central G-meter
 combines a plot, total value, and lateral/longitudinal numbers. The “max”
 marker plus a printed maximum is a deliberate duplicate that may help
 peak-reading but adds ink. Decide whether those readings answer separate
@@ -469,7 +469,7 @@ remains unverified in a car. [Preview source and provenance](https://github.com/
 
 **Good:** the focused oil/coolant panels put the reading beside a long,
 simple range bar, and the unavailable sample uses dashes rather than a
-healthy-looking zero. **Tradeoff:** tick/endpoint labels and the warning
+healthy-looking zero. **Bad:** tick/endpoint labels and the warning
 gradient consume substantial area, and the unavailable-state bar retains a
 full background scale; check that the missing value cannot be mistaken for a
 valid reading. The project is for a **BMW F30** with NBT Evo and a factory
@@ -491,36 +491,37 @@ into SupraLink. [Project README and screenshot provenance](https://github.com/in
 ![iDriveDeck BoostDeck bar layout](https://raw.githubusercontent.com/inotbarnacle/iDriveDeck/main/images/v0.7.20/boostdeck.png)
 ![iDriveDeck BoostDeck circular gauges](https://raw.githubusercontent.com/inotbarnacle/iDriveDeck/main/images/v0.7.20/boostdeck-circular-gauges.png)
 
-**BoostDeck (bar vs. circular gauges) — direct visual A/B comparison:** the
-bar layout pairs large, high-contrast white numbers and units with thin
-horizontal progress bars across a 4 × 2 grid plus a tall vertical `E%` bar.
-Switching the exact same layout to circular arcs visibly shrinks every numeric
-value (`15.8 psi`, `10.5 deg`, `47.6 psi`, `2184 psi`) to fit inside the ring—a
-concrete example of why Liu and Shen's horizontal-bar preference matters on a
-short 480 px widescreen. **Tradeoff:** every card shares the same size, weight,
-and single teal accent, and neither layout labels bar endpoints or
-`Warn`/`Critical` thresholds, so critical vitals (`Oil press.`, `Coolant`,
+**BoostDeck (bar vs. circular gauges) — direct visual A/B comparison.**
+**Good:** the bar layout pairs large, high-contrast white numbers and units
+with thin horizontal progress bars across a 4 × 2 grid plus a tall vertical
+`E%` bar, making numeric values fast to scan on a short 480 px screen.
+**Bad:** switching the exact same layout to circular arcs visibly shrinks
+every numeric value (`15.8 psi`, `10.5 deg`, `47.6 psi`, `2184 psi`) to fit
+inside the ring—a concrete example of why Liu and Shen's horizontal-bar
+preference matters on a 480 px widescreen. In both layouts, every card shares
+the same size, weight, and single teal accent, and neither labels bar endpoints
+or `Warn`/`Critical` thresholds, so critical vitals (`Oil press.`, `Coolant`,
 `Trans temp`) do not stand out from tuning metrics (`Timing`, `AFR`,
 `Rail press.`).
 
 ![iDriveDeck WarmDeck](https://raw.githubusercontent.com/inotbarnacle/iDriveDeck/main/images/v0.7.20/warmdeck.png)
 
-**WarmDeck (focused warmup screen):** **Good:** three spacious cards
+**WarmDeck (focused warmup screen).** **Good:** three spacious cards
 (`Engine oil`, `Coolant`, `Transmission`) with explicit target labels
 underneath each bar, color shifting from cyan/teal (below target) to green (at
-or above target), and a calm status banner (`Warming up`). **Tradeoff:** there
-is no scale maximum or upper `Warn`/`Critical` marker, so it answers “am I
-warm?” cleanly but not “am I overheating?”, and the banner does not identify
-which fluid is still cold (oil, at `79.4 C` vs `Target 85 C`).
+or above target), and a calm status banner (`Warming up`). **Bad:** there is no
+scale maximum or upper `Warn`/`Critical` marker, so it answers “am I warm?”
+cleanly but not “am I overheating?”, and the banner does not identify which
+fluid is still cold (oil, at `79.4 C` vs `Target 85 C`).
 
 ![iDriveDeck SportDeck](https://raw.githubusercontent.com/inotbarnacle/iDriveDeck/main/images/v0.7.20/sportdeck.png)
 
-**SportDeck (closest comparison to SupraLink's Trackday page):** **Good:**
+**SportDeck (closest comparison to SupraLink's Trackday page).** **Good:**
 groups `Power` / `Torque` / `Engine RPM` on the top row, vitals (`Oil temp`,
 `Boost`, `Oil pressure`, `Coolant`) below, and reserves the right side for a
-`G-force` plot with `Peak 0.59 g`. **Tradeoff:** the G plot is relatively
-small and unlabelled (three rings without g-values, axis labels, or a tracer
-trail), and the four vital cards are bare numbers with no range bars or
+`G-force` plot with `Peak 0.59 g`. **Bad:** the G plot is relatively small
+and unlabelled (three rings without g-values, axis labels, or a tracer trail),
+and the four vital cards are bare numbers with no range bars or
 `Warn`/`Critical` cues. Five bottom knob buttons consume substantial vertical
 height on a 480 px display during driving; SupraLink keeps infrequent actions
 in Options menus instead.
@@ -528,10 +529,10 @@ in Options menus instead.
 ![iDriveDeck ShiftDeck](https://raw.githubusercontent.com/inotbarnacle/iDriveDeck/main/images/v0.7.20/shiftdeck.png)
 ![iDriveDeck LaunchDeck](https://raw.githubusercontent.com/inotbarnacle/iDriveDeck/main/images/v0.7.20/launchdeck.png)
 
-**ShiftDeck & LaunchDeck (single-task pages):** **Good:** strong hero hierarchy
+**ShiftDeck & LaunchDeck (single-task pages).** **Good:** strong hero hierarchy
 — massive centered `5260` RPM with top shift lights and flanking speed/gear on
 ShiftDeck, and a bold centered `4.78` run result over compact history cards on
-LaunchDeck. **Tradeoff:** ShiftDeck's cyan → indigo → dark-red tachometer uses
+LaunchDeck. **Bad:** ShiftDeck's cyan → indigo → dark-red tachometer uses
 blue/green hues differently from thermal pages and has low contrast in the
 unlit redline band; LaunchDeck omits the `s` unit on its hero number (`4.78`)
 even though `Previous 1–3` include `s`.
