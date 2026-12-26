@@ -206,11 +206,38 @@ their visual hierarchy:
 | Oil & Cooling | Separate oil and cooling into clear groups. Enlarge pressure and temperature values, simplify bars, and make minimum/target markers explicit. Keep pump and fan values secondary. |
 | Intake & Fuel | Use a consistent two-by-two grid for the primary air/fuel values. Pair each number with a sparse scale; show rail target distinctly from actual pressure. |
 | Ignition | Arrange six cylinders as aligned comparison cards around a shared zero. Show angle and deviation separately, and preserve the note that reported crank angles are not knock-retard measurements. |
-| G Meter | Preserve the spatial force plot, which represents direction rather than a dial reading. Strengthen numeric lateral/longitudinal values and their centered bars. |
+| G Meter | Use one spatial lateral-by-longitudinal plot for direction and magnitude; remove the extra component bars. Keep exact signed components beside it, with a blue-to-green magnitude cue around an illustrative 1.0 g reference. |
 
 The deck includes **Normal**, **Caution**, **Stale**, and **No data** examples.
 They are illustrative states, not claims about live telemetry or final warning
-thresholds.
+thresholds. On the G Meter, the Caution selector instead shows a **high-load
+example**; it does not label G-load as a caution condition.
+
+### G-meter direction and performance reference
+
+The concept uses the circle as the single directional plot: lateral load maps
+left/right, longitudinal load maps vertically, and distance from the centre
+shows combined magnitude. The separate horizontal component bars were removed
+because they repeat that plot and turn fore/aft acceleration into an unnatural
+left-to-right encoding. Exact signed lateral and longitudinal numbers remain
+beside the plot; the combined number is the exact magnitude represented by
+the point's radius.
+
+The ball and its illustrative trail progress from blue toward green as
+combined magnitude approaches **1.0 g**, and remain green beyond that
+reference. Green is not an alert, and the mockup has no G-load caution or
+critical zone. One g is only a visual reference—not a universal traction
+limit, target, or indication that the vehicle has grip available. Actual tire
+force capability varies with tire, road surface, temperature, loading,
+direction, and vehicle state. A higher measured G value alone does not prove
+that approaching or exceeding it is safe or beneficial. The demo trail is
+synthetic; do not present it as recorded history unless the implementation
+has a valid time series.
+
+The vertical axis is labeled as a signed longitudinal axis rather than
+asserting which sign means braking or acceleration; verify the source and sign
+convention before adding those labels. The plot's outer 2 g ring is just its
+display scale, not a vehicle limit.
 
 ## Related app screenshots: visual review
 
@@ -300,6 +327,9 @@ a direct Supra layout reference.
   only when they help identify a range, limit, direction, or comparison.
 - A focused one-task page can be intentionally sparse; do not fill its space
   just because a competitor shows more data.
+- For G-load, use the traction-style circle once to convey direction and
+  combined magnitude. Keep color as a non-alarm performance reference, not a
+  generic red/yellow warning ladder.
 - Review every layout at the measured viewing distance and actual display
   scale. Small numbers in a desktop preview may be unreadable at the seat even
   when the mockup looks balanced on a laptop.

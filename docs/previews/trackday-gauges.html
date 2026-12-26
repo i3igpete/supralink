@@ -45,7 +45,7 @@ svg{display:block;width:100%;height:auto;aspect-ratio:1280/480}
   <p class="note">Illustrative layout only. Sample numbers and alert conditions are synthetic; this is not production UI, a validated glance-time result, or a safety certification.</p>
 </main>
 <script>
-const C={bg:"#03090d",panel:"#0a1217",border:"#263b44",text:"#e4edf1",muted:"#a3b4bb",blue:"#37cafa",track:"#1a3039",amber:"#ffbd4a",red:"#ff5969",white:"#f7fbfc"};
+const C={bg:"#03090d",panel:"#0a1217",border:"#263b44",text:"#e4edf1",muted:"#a3b4bb",blue:"#37cafa",green:"#49b88d",track:"#1a3039",amber:"#ffbd4a",red:"#ff5969",white:"#f7fbfc"};
 const pages=[
   {name:"Overview",key:"boost",icon:"01 · Overview"},
   {name:"Oil & Cooling",key:"oilp",icon:"02 · Oil & Cooling"},
@@ -68,13 +68,15 @@ function read(key,normal,warning){
 function alertColor(key){
   if(state==="stale"&&key===activeKey())return C.muted;
   if(state!=="caution"||key!==activeKey())return C.blue;
+  if(key==="lateral")return C.blue;
   return ["oilp","coolant","oiltemp","combined"].includes(key)?C.red:C.amber;
 }
 function badge(){
   if(state==="normal")return "";
   const signal={boost:"BOOST",oilp:"OIL PRESSURE",intake:"INTAKE AIR",ign:"CYL 1",lateral:"LATERAL G"}[activeKey()];
-  const text=state==="caution"?`CAUTION EXAMPLE · ${signal}`:state==="stale"?`STALE · ${signal} · LAST GOOD`:`NO DATA · ${signal}`;
-  const col=state==="caution"?C.amber:state==="stale"?C.amber:C.muted;
+  const gLoadExample=state==="caution"&&activeKey()==="lateral";
+  const text=gLoadExample?"HIGH LOAD · 1.0 G REF":state==="caution"?`CAUTION EXAMPLE · ${signal}`:state==="stale"?`STALE · ${signal} · LAST GOOD`:`NO DATA · ${signal}`;
+  const col=gLoadExample?C.green:state==="caution"?C.amber:state==="stale"?C.amber:C.muted;
   return `${r(946,16,310,34,"#111d23",col,7)}${t(1101,39,text,15,col,700,"middle")}`;
 }
 function value(key,normal,warning,x,y,size=48,unit=""){
@@ -100,21 +102,6 @@ function bar(key,x,y,w,h,n,low,high,marks=[]){
 }
 function card(x,y,w,h,title,body){
   return r(x,y,w,h)+t(x+18,y+28,title.toUpperCase(),18,C.muted,700)+body;
-}
-function signedBar(key,x,y,w,h,normal,warning,span){
-  const center=x+w/2;
-  let out=`<rect x="${x}" y="${y}" width="${w}" height="${h}" rx="${h/2}" fill="${C.track}"/>`;
-  if(!(state==="missing"&&key===activeKey())){
-    const n=state==="caution"&&key===activeKey()?warning:normal;
-    const end=center+clamp(n/span,-1,1)*(w/2);
-    out+=`<rect x="${Math.min(center,end)}" y="${y}" width="${Math.max(2,Math.abs(end-center))}" height="${h}" rx="${h/2}" fill="${alertColor(key)}"/>`;
-  }
-  out+=ln(center,y-5,center,y+h+6,C.white,2);
-  for(const mark of [-1,-.5,.5,1]){
-    const mx=center+mark/span*(w/2);
-    out+=ln(mx,y-3,mx,y+h+4,C.amber,1);
-  }
-  return out;
 }
 function footer(){
   const names=pages.map(p=>p.name),width=1280;
@@ -236,26 +223,48 @@ function ignition(){
   return s;
 }
 function gMeter(){
-  let s=header("G METER","Direction plot is spatial; the aligned numbers and bars support quick magnitude checks");
-  s+=r(20,72,410,350)+t(42,105,"G FORCE VECTOR",16,C.muted,700);
-  const cx=225,cy=247;
-  [145,96,48].forEach(rad=>s+=`<circle cx="${cx}" cy="${cy}" r="${rad}" fill="none" stroke="${C.line||"#28414b"}" stroke-width="1.4"/>`);
-  s+=ln(cx-150,cy,cx+150,cy,"#35515c",1)+ln(cx,cy-150,cx,cy+150,"#35515c",1);
-  s+=t(cx,cy-158,"BRAKE",13,C.amber,700,"middle")+t(cx,cy+174,"ACCEL",13,C.blue,700,"middle")+t(cx-157,cy+5,"LEFT",13,C.blue,700)+t(cx+157,cy+5,"RIGHT",13,C.blue,700,"end");
-  const lv=Number(read("lateral","-0.90","-1.50")),yv=Number(read("longitudinal","-0.04","-0.95"));
-  if(state==="missing"&&activeKey()==="lateral")s+=t(cx,cy,"NO LIVE VECTOR",16,C.muted,700,"middle");
+  let s=header("G METER","One direction plot; green marks an illustrative 1.0 g reference, not a limit");
+  s+=r(20,72,560,350)+t(42,105,"LATERAL × LONGITUDINAL",16,C.muted,700);
+  const cx=300,cy=247,radius=138,scale=2;
+  [0.5,1,1.5,2].forEach(g=>{
+    const ring=radius*g/scale;
+    s+=`<circle cx="${cx}" cy="${cy}" r="${ring}" fill="none" stroke="${g===1?"#35515c":C.border}" stroke-width="${g===1?2:1.2}"/>`;
+  });
+  s+=ln(cx-radius,cy,cx+radius,cy,"#35515c",1)+ln(cx,cy-radius,cx,cy+radius,"#35515c",1);
+  s+=t(cx+8,cy-radius+18,"+g",12,C.muted,700);
+  s+=t(cx+8,cy+radius-1,"−g",12,C.muted,700);
+  s+=t(cx-radius-3,cy+5,"LEFT",12,C.muted,700,"end")+t(cx+radius+3,cy+5,"RIGHT",12,C.muted,700);
+  s+=t(cx+radius/scale+7,cy-radius/scale+4,"1.0 g ref",12,C.green,700);
+  const high=state==="caution"&&activeKey()==="lateral";
+  const sample=state==="missing"&&activeKey()==="lateral"?null:{
+    lateral:high?-1.50:-0.90,
+    longitudinal:high?-0.95:-0.04
+  };
+  const loadColor=magnitude=>{
+    if(state==="stale"&&activeKey()==="lateral")return C.muted;
+    const amount=clamp(magnitude,0,1);
+    const start=[55,202,250],end=[73,184,141];
+    return "#"+start.map((c,i)=>Math.round(c+(end[i]-c)*amount).toString(16).padStart(2,"0")).join("");
+  };
+  if(!sample)s+=t(cx,cy,"NO LIVE VECTOR",16,C.muted,700,"middle");
   else {
-    const dotx=cx+clamp(lv/1.5,-1,1)*96,doty=cy-clamp(yv/1.5,-1,1)*96;
-    s+=`<circle cx="${dotx}" cy="${doty}" r="9" fill="${alertColor("lateral")}" stroke="${C.white}" stroke-width="2"/>`;
+    const trail=high?[[-.25,-.08],[-.48,-.20],[-.72,-.36],[-1.02,-.57],[-1.28,-.78],[sample.lateral,sample.longitudinal]]:[[-.20,.01],[-.36,.01],[-.53,0],[-.69,-.01],[-.81,-.02],[sample.lateral,sample.longitudinal]];
+    const point=p=>({x:cx+clamp(p[0]/scale,-1,1)*radius,y:cy-clamp(p[1]/scale,-1,1)*radius});
+    const positions=trail.map(point);
+    for(let i=0;i<positions.length-1;i++){
+      const a=positions[i],b=positions[i+1];
+      s+=`<line x1="${a.x}" y1="${a.y}" x2="${b.x}" y2="${b.y}" stroke="${loadColor(Math.hypot(trail[i+1][0],trail[i+1][1]))}" stroke-width="5" stroke-linecap="round" opacity="${0.22+i*0.11}"/>`;
+    }
+    positions.slice(0,-1).forEach((p,i)=>s+=`<circle cx="${p.x}" cy="${p.y}" r="${4+i*.45}" fill="${loadColor(Math.hypot(trail[i][0],trail[i][1]))}" opacity="${0.35+i*.11}"/>`);
+    const dot=positions[positions.length-1],magnitude=Math.hypot(sample.lateral,sample.longitudinal);
+    s+=`<circle cx="${dot.x}" cy="${dot.y}" r="10" fill="${loadColor(magnitude)}" stroke="${C.white}" stroke-width="2"/>`;
   }
-  s+=r(455,72,805,128)+t(480,104,"LATERAL",16,C.muted,700)+value("lateral","-0.90","-1.50",680,147,42,"g");
-  s+=signedBar("lateral",870,125,350,14,-.9,-1.5,1.5)+t(870,164,"LEFT",13,C.muted)+t(1220,164,"RIGHT",13,C.muted,500,"end");
-  s+=t(480,180,"Peak 0.90 g left",14,C.muted);
-  s+=r(455,214,805,128)+t(480,246,"LONGITUDINAL",16,C.muted,700)+value("longitudinal","-0.04","-0.95",680,289,42,"g");
-  s+=signedBar("longitudinal",870,267,350,14,-.04,-.95,1.5)+t(870,306,"BRAKE",13,C.muted)+t(1220,306,"ACCEL",13,C.muted,500,"end");
-  s+=t(480,322,"Brake / acceleration direction is labeled",14,C.muted);
-  s+=r(455,356,805,66)+t(480,397,"COMBINED",15,C.muted,700)+value("combined","0.90","1.60",680,402,34,"g");
-  s+=t(925,397,"Oil in corners",14,C.muted,600)+t(1218,397,"50.8 PSI",20,C.text,700,"end");
+  const lateral=sample?sample.lateral.toFixed(2):"--",longitudinal=sample?sample.longitudinal.toFixed(2):"--";
+  const combined=sample?Math.hypot(sample.lateral,sample.longitudinal).toFixed(2):"--";
+  const numberColor=state==="stale"?C.muted:C.text;
+  s+=card(600,72,660,104,"LATERAL",t(620,151,lateral,42,numberColor,700)+t(756,151,"g",20,C.muted,600)+t(842,137,"Left / right component",16,C.muted,500));
+  s+=card(600,190,660,104,"LONGITUDINAL",t(620,269,longitudinal,42,numberColor,700)+t(756,269,"g",20,C.muted,600)+t(842,255,"Signed axis shown vertically",16,C.muted,500));
+  s+=card(600,308,660,114,"COMBINED LOAD",t(620,390,combined,42,numberColor,700)+t(756,390,"g",20,C.muted,600)+t(842,374,"Blue → green near 1.0 g; reference only",15,C.muted,500));
   return s;
 }
 const makers=[overview,oilCooling,intakeFuel,ignition,gMeter];
@@ -263,7 +272,7 @@ function render(){
   const content=makers[page]()+footer();
   document.querySelector(".stage").innerHTML=`<svg viewBox="0 0 1280 480" role="img" aria-label="${esc(pages[page].name)} trackday gauge concept">${r(0,0,1280,480,C.bg,"none",0)}${content}</svg>`;
   document.querySelector("#page-name").textContent=`${pages[page].name} · Concept`;
-  document.querySelector("#state-note").textContent=state==="normal"?"Nominal synthetic values":state==="caution"?"One representative limit condition is highlighted":state==="stale"?"Last good value retained and explicitly tagged":"Unavailable value replaced with --";
+  document.querySelector("#state-note").textContent=state==="normal"?"Nominal synthetic values":state==="caution"&&activeKey()==="lateral"?"High-load example; no G-load caution threshold is implied":state==="caution"?"One representative limit condition is highlighted":state==="stale"?"Last good value retained and explicitly tagged":"Unavailable value replaced with --";
   document.querySelectorAll("nav button").forEach((b,i)=>b.setAttribute("aria-current",i===page?"page":"false"));
 }
 const nav=document.querySelector("nav");
