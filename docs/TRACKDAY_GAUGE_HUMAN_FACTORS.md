@@ -66,6 +66,33 @@ MIL-STD-1472H §§5.17.18.2 and 5.17.18.6. Other instrument-display provisions
 have not been reviewed, and this is not a compliance assessment. Review the
 applicable clauses in the controlling edition before claiming conformance.
 
+**Wickens and Carswell (1995)** formalize the **Proximity Compatibility
+Principle (PCP)** (*Human Factors*, 37(3), 473–494): information sources that
+must be combined or compared for a common mental task (*high task proximity*)
+should be placed close together in perceptual space (*high display proximity*),
+whereas independent sources (*low task proximity*) should remain perceptually
+distinct to prevent crowding and interference. The paper identifies four
+underlying mechanisms: *information access cost (IAC)* interacting with working
+memory, *emergent features* from homogeneous analog codes, *object
+integrality* (especially low-cost parallel reading of heterogeneous features
+like bar length + color within one object), and *clutter/overlap confusion*
+when elements compete or sit within ~1° of visual angle. It also reinforces
+*visual momentum* (Woods, 1984) across related screens. Note that PCP is an
+aviation/process-control framework—not an automotive glance-time standard—so
+apply it as layout logic validated on the actual car display.
+
+**SAE J1757-1 (AUG2021 PropDft, superseding MAY2015)** (*Standard Metrology
+for Vehicular Displays*) specifies optical measurement methods and terminology
+for automotive flat-panel displays under representative ambient light, with
+emphasis on **High Ambient Contrast Ratio (HACR)**. It defines **methods, not
+mandatory compliance pass/fail limits**, and explicitly **excludes polarized
+sunglasses** in this revision (§1, p. 1). Its key lesson for UI design is
+physical: ambient reflection adds luminance to both foreground and background
+(`CR = (L_dark,w + L_amb,w) / (L_dark,k + L_amb,k)`), causing dark-room
+contrast to collapse under diffuse skylight (`5 klx`, `10 klx` with white
+cloth in the critical light source cone) and direct sunlight (`45 klx`;
+worst-case desert convertible up to `108,000 lx`, Appendix A, p. 31).
+
 ## Recommendations for SupraLink
 
 ### 1. Keep a stable information hierarchy
@@ -195,6 +222,92 @@ The 2020 base model's 6.5-inch, 800 × 480 unit is a different display, about
 **143.5 PPI** by the same nominal calculation. At 700 mm, the corresponding
 minimum/preferred glyph heights are 12/18 px; at 800 mm they are 14/21 px.
 Confirm the installed unit and do not apply the 8.8-inch PPI figure to it.
+
+### 7. Apply proximity compatibility and visual momentum (Wickens & Carswell, 1995)
+
+- **Match display proximity to task proximity (pp. 473–476, 491).** Group
+  channels that must be checked together for *Boolean* ("are all four Trackday
+  vitals safe?") or *computational* integration (`Coolant − Radiator ΔT`,
+  `Oil Pressure` vs modeled floor, `CYL 1–6` vs median). Keep independent
+  coaching information (e.g., the G-meter vector plot) perceptually separate
+  in shape, location, and non-alert color coding.
+- **Cut Information Access Cost (IAC) & keep legends local (pp. 479–480, 487,
+  489).** Grouping signals that must be *integrated* matters more than grouping
+  signals that are merely viewed frequently (Andre & Wickens, 1991). Keep
+  units, `Warn`/`Critical` ticks, modeled-floor provenance, and `STALE` /
+  `NO DATA` badges **inside the card** they describe rather than in distant
+  banners or separate screens (Milroy & Poulton, 1978).
+- **Use emergent features only when mapped to task meaning (pp. 480–482,
+  485–486).** Homogeneous aligned bars on a shared zero line (like `04 ·
+  Ignition`) let outliers pop out perceptually. A 2D `x,y` dot on the G-meter
+  (*dimensional integrality*) speeds reading combined magnitude/direction, so
+  pair it with explicit signed `LAT`/`LONG` digits for single-axis checks
+  (Goettl et al., 1991).
+- **Prefer heterogeneous object integration without cue conflicts (pp. 482–483,
+  490).** Combining *bar length + semantic color + numeric value + badge* in
+  one card enables low-cost parallel reading. Keep every cue in the same card
+  consistent — avoid Stroop-like conflicts (e.g., green wheel icons on an amber
+  `86 °C` tire, or an `"OK"` banner over amber tiles). Do not ask drivers to
+  perform arithmetic across heterogeneous codes.
+- **Preserve visual momentum across sibling pages (p. 483, citing Woods,
+  1984).** Keep identical axis orientations, left→right bar direction, units,
+  and `Blue/Green/Amber/Red` meanings across `Overview`, `Oil & Cooling`,
+  `G Meter`, and `Trackday` so drivers never mentally re-map a screen switch.
+- **Reduce target-distractor similarity (pp. 484–485, 489).** Elements packed
+  within ~1° of visual angle without clear segregation hurt both focused and
+  integrated reading. Reserving unique colors (`Amber`/`Red`) strictly for
+  `Warn`/`Critical` accelerates detection — which is why decorative amber,
+  orange, or red themes severely degrade warning salience.
+
+### 8. Design for cabin ambient optics and validate on-car (SAE J1757-1)
+
+- **Design for daylight contrast collapse, not dark monitors (§3.7, §4.1, Table
+  1A, Table E1, pp. 4, 11–12, 23–24, 35).** In Table E1's 455 mm diffuse
+  "white shirt" reflection test, even a `788 cd/m²` display (`ζ = 0.065`)
+  drops from `17.6:1` at `2.8 klx` to `10.3:1` at `5 klx`, `5.6:1` at `10 klx`,
+  `2.0:1` at `45 klx`, and `1.5:1` at `85 klx`. Do not rely on hairline 1 px
+  borders, faint gray ticks, or dim background tints to carry critical meaning.
+- **Assume specular glare hits the panel (§3.9–3.12, §3.39, §4.1.2.2,
+  pp. 5–6, 17–18).** Run the mirror test from the driver's eye ellipse (`±5°`
+  margin for haze) to identify windows, sunroof, or sunlit white clothing
+  inside the **Vehicle Critical Specular Surface (VCSS)**. Thick, bright
+  glyphs and solid bar fills survive localized glare patches better than thin
+  fonts or tiny embedded units.
+- **Keep display-to-surround luminance balance within `10:1` to `1:10` (§5.4,
+  Fig. 9, Eq. 30, p. 27).** Ratios near `100:1` or `1:100` impair performance.
+  Use dark panels at night (avoid full-white backgrounds) and sufficiently
+  bright foregrounds during bright midday driving.
+- **Account for non-linear brightness & color separation (§3.22, §3.31, §6,
+  pp. 7, 10, 27–28).** Perceived brightness scales roughly as the cube root of
+  luminance (linear only in low light). Separate critical states with *both*
+  luminance and chromaticity far beyond `1 JND` (target `≥10 JND` clearly
+  observable, and more than `Δu'v' = 0.04` when cards do not touch) — do not
+  depend on subtle dark-gray vs dark-red differences.
+- **Mind panel non-uniformity & burn-in (§3.27, §5.1–5.3, pp. 9–10, 24–26).**
+  A gradual `10–20%` brightness variation across the panel is usually invisible,
+  but a `2%` local spot stands out. Avoid holding full-brightness static white
+  rectangles for long periods to reduce differential aging / crosstalk.
+- **Terminology hygiene (§3.17, §3.30, §3.33, p. 10).** `1280 × 480` is
+  *display addressability* (`P_h × P_v`), not resolution (PPI); keep glyph-size
+  calculations anchored to physical pixel pitch (~`0.164 mm` on the 8.8″ panel)
+  and eye-to-screen distance.
+
+#### Parked-car optical validation checklist
+
+1. **Night (`~10 lx`):** confirm zero harsh glare against the dark cockpit and
+   clear distinction between `Blue`, `Green`, `Amber`, `Red`, and `Muted`.
+2. **Twilight (`~250 lx`, night dimming on):** verify foregrounds stay crisp
+   before ambient light drops completely.
+3. **Diffuse daylight (`~5–10 klx`):** check every color-on-dark pair
+   (`Blue`/`Green`/`Amber`/`Red`/`Muted` on panel background — not just
+   white-on-black) and inspect for white-shirt reflections in the VCSS.
+4. **Direct sunlight (`~45 klx`):** confirm hero digits, units, and bar fills
+   remain readable even across a glare streak.
+5. **Off-axis driver eye cone:** test from the real seat position (center
+   screen sits right of the driver's eye line; SAE J1757-1 defaults to `20°`
+   off-normal and recommends checking horizontal/vertical extremes).
+6. **Polarized sunglasses:** check manually on-car — explicitly outside SAE
+   J1757-1's scope (§1, p. 1).
 
 ## Concept-deck changes
 
@@ -773,6 +886,20 @@ G-meter with selectable themes (`介面樣式`), distinct from stock
   and 5.17.18.6 (character and embedded-symbol visual angle).
   [Supplied standard](https://everyspec.com/MIL-STD/MIL-STD-1400-1499/MIL-STD-1472H_57041/).
   Use the standard edition as the authority; no compliance assessment is made here.
+- Wickens, C. D. and Carswell, C. M. (1995). “The Proximity Compatibility
+  Principle: Its Psychological Foundation and Relevance to Display Design.”
+  *Human Factors*, 37(3), 473–494. Key mechanisms: IAC/working memory
+  (pp. 479–480), emergent features (pp. 480–482), heterogeneous object
+  integration (pp. 482–483), visual momentum (p. 483), clutter/overlap
+  (pp. 484–485), and lower- vs. higher-order variables (p. 491).
+- SAE International (2021). *SAE J1757-1 (AUG2021 PropDft, superseding
+  MAY2015): Standard Metrology for Vehicular Displays*. Scope and polarized-
+  sunglasses exclusion (§1, p. 1), contrast & ambient formulas (§3.7, §4.1,
+  Table 1A, Eq. 25/28), VCSS mirror test (§4.1.2.2, pp. 17–18), luminance
+  non-uniformity & burn-in (§3.27, §5.1–5.3), `10:1` luminance balance
+  (§5.4, p. 27), perceived brightness & JND (§3.22, §3.31, §6), and Table E1
+  white-shirt reflection measurements (p. 35). Metrology standard, not a
+  compliance threshold specification.
 - Toyota GR Supra display size/resolution context: [GR Deck project README](https://github.com/TBK-Labs/gr-deck#readme)
   describes the 8.8-inch 1280 × 480 screen and the 2020 base-model 6.5-inch
   800 × 480 exception. Confirm the installed vehicle's actual unit.
