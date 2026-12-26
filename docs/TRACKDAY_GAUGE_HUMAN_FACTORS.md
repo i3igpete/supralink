@@ -206,7 +206,7 @@ their visual hierarchy:
 | Oil & Cooling | Separate oil and cooling into clear groups. Enlarge pressure and temperature values, simplify bars, and make minimum/target markers explicit. Keep pump and fan values secondary. |
 | Intake & Fuel | Use a consistent two-by-two grid for the primary air/fuel values. Pair each number with a sparse scale; show rail target distinctly from actual pressure. |
 | Ignition | Arrange six cylinders as aligned comparison cards around a shared zero. Show angle and deviation separately, and preserve the note that reported crank angles are not knock-retard measurements. |
-| G Meter | Use one spatial lateral-by-longitudinal plot for direction and magnitude; remove the extra component bars. Keep exact signed components beside it, with a blue-to-green magnitude cue around an illustrative 1.0 g reference. |
+| G Meter | For track coaching, use one lateral/longitudinal vector plot with exact signed components and a derived combined magnitude; remove duplicate per-axis bars and the peak caption. Color approaches green at an illustrative 1.0 g reference, not a warning limit. Treat turn oil pressure as a separate engine-health question. |
 
 The deck includes **Normal**, **Caution**, **Stale**, and **No data** examples.
 They are illustrative states, not claims about live telemetry or final warning
@@ -238,6 +238,132 @@ The vertical axis is labeled as a signed longitudinal axis rather than
 asserting which sign means braking or acceleration; verify the source and sign
 convention before adding those labels. The plot's outer 2 g ring is just its
 display scale, not a vehicle limit.
+
+## Trackday mockup behavior and signal-semantics review
+
+Reviewed the interactive deck at its 1280 × 480 viewBox and exercised all five
+pages with each sample-state selector option on 2026-12-26. This is a code and
+mockup review only; it does not validate the displayed values against a car.
+
+### Mockup consistency review and status
+
+- **G vector and combined G disagreed in the reviewed version.** The updated
+  concept derives the combined value from the same paired components displayed
+  in the vector (0.90 g normal, 1.78 g in the illustrative high-load case) and
+  shows `--` for all dependent values when the vector is unavailable. It has
+  removed the peak caption and fixed oil-in-corners text from this coaching
+  concept rather than implying those values update with the vector.
+- **The ignition caution example changes only one side of a comparison.** It
+  changes cylinder 1's deviation from −0.5° to +5.2° while leaving its reported
+  angle at 10.2° and the other five angles unchanged. Those angles have a
+  median of 10.7°, so cylinder 1 remains −0.5° from the median; the shown
+  +5.2° cannot result from the displayed values. Generate the raw angle set,
+  median, and deviations together for each sample state. For example, changing
+  cylinder 1 to 15.9° while the other five remain unchanged gives a median of
+  10.9° and a +5.0° deviation (or choose a coherent set for the intended
+  threshold).
+- **The G Meter was only partly state-driven in the reviewed version.** The
+  updated concept uses one paired sample for both signed components, the
+  plotted vector, and its derived combined magnitude; it suppresses all three
+  numeric values as well as the dot when the vector is missing.
+- **Longitudinal sign interpretation remains unverified.** The updated plot
+  shows a signed vertical axis and does not label either sign as braking or
+  acceleration. Verify both axes' sign conventions against known maneuvers and
+  the target vehicle's source data before presenting the directional labels as
+  vehicle behavior.
+- **Stale and unavailable ignition states need more precise wording.** In the
+  stale example the top badge identifies cylinder 1 as last-good, but its
+  deviation still renders in the normal blue style. In the no-data example the
+  reported angle remains visible while its deviation becomes `--`; the badge
+  says `NO DATA · CYL 1`, which can imply the angle itself is missing. Use a
+  local stale treatment and distinguish “angle unavailable” from “comparison
+  not currently valid” (for example, `AWAITING COMPARISON`). The other pages
+  make their selected stale value less prominent, but a page-level badge is
+  still separated from the actual value; test whether drivers can unambiguously
+  associate them at native size.
+- **The pressure reference is drawn as a fixed minimum.** Both oil pages say
+  “Min 22 PSI,” while the documented warning logic calculates its minimum from
+  RPM and oil temperature. More importantly, the source catalog says DME
+  `4436` is decoded from hPa as PSI without removing atmospheric pressure,
+  whereas the current 22 PSI floor is described as 1.5 bar and appears to be
+  gauge pressure. Until this absolute-versus-gauge mismatch is resolved, do not
+  present 22 PSI as a validated actionable limit. If the intent is a dynamic
+  minimum, pair the sample with fresh RPM and oil temperature, show the actual
+  applicable minimum, and make its provenance clear.
+- **“Caution example” includes critical-looking values.** The selector labels
+  the state Caution, but it raises oil pressure to 17 PSI against the 22 PSI
+  marker, oil temperature to 260°F against 257°F, and coolant to 240°F against
+  239°F; these are all rendered red. Rename the state to “Warning examples,”
+  or use values and colors that truly represent a caution band and include a
+  separate critical example. Treat limits as illustrative until supported by
+  vehicle-specific evidence.
+
+### Ignition: signed deviation is not a knock-retard measurement
+
+The deck correctly says the reported angles are not knock-retard measurements,
+but the number sign and unit need to reinforce that distinction. In the local
+decoder, the six cylinder angle DIDs are signed words scaled by 0.1, while the
+output, actual, and target angle DIDs are signed bytes scaled by 0.75. The
+diagnostic catalog describes these as degrees of crank angle (`° KW`, German
+*Kurbelwinkel*); that label is not intuitive English and can be mistaken for
+kilowatts. Prefer `° crank` or `°CA`, with a one-time explanation if needed.
+Keep these source families distinct and document each label's meaning rather
+than implying one universal “ignition timing” channel.
+
+For the cylinder comparison, a negative deviation means that cylinder's
+reported angle is below the six-cylinder median; a positive deviation means it
+is above. Neither sign by itself establishes knock, harmful retard, or a
+driver action. SupraLink's existing comparison warning uses the **absolute**
+deviation from the median (3° caution, 6° critical), while drive history stores
+the most negative qualifying deviation as a retard-like outlier. Preserve that
+distinction in labels and logic. Do not color every negative number as bad or
+call the relative cylinder deviation a knock correction. The sample should
+show the median/reference clearly and only claim a warning under the
+implemented qualification rules; its current positive +5.2° caution case is
+also a reminder that the current color rule is magnitude-based.
+
+### G Meter: keep the vector legible and avoid implying a grip limit
+
+The reviewed version used a two-axis circle plot, duplicate component bars,
+numeric components, a combined-G number, and a peak caption. The updated
+track-coaching concept keeps one lateral-versus-longitudinal vector plot,
+signed numeric components, and a combined magnitude calculated from the same
+sample. The bars were removed because they repeated the plotted components
+and encoded fore/aft movement along a horizontal axis. Signed bars are a valid
+alternative when their endpoints are clearly labeled; they should replace,
+not duplicate, the vector plot.
+
+Call this a **lateral/longitudinal G plot** or **acceleration vector**, not a
+traction circle. The rings show a display scale only; the concept has no
+measured tire-force envelope, slip, or calibrated friction boundary. The
+blue-to-green progression is an illustrative magnitude reference. Green is
+not a caution state, and 1.0 g is not a tire-grip limit, a safe target, or
+proof that more grip remains. The sample trail is synthetic, not recorded
+vehicle history.
+
+The chosen concept is for track coaching. It omits the old fixed
+oil-in-corners readout because that text was not derived from the vector; if
+engine-health monitoring is also a goal, decide separately whether a
+freshness-qualified, evidence-backed turn oil-pressure minimum belongs on this
+page. A G trace alone is not an engine-safety warning.
+
+### Size and scope of the state examples
+
+The deck's text helper enforces a minimum SVG `font-size` of 16 viewBox units,
+but that is not the same as 16-pixel capital glyph height. Several labels ask
+for 11–15 units and are silently raised to 16; measure actual glyph height at
+native display size and the assumed viewing distance using §6, rather than
+counting the font-size value as proof of legibility. The browser screenshot is
+rendered larger than the head unit in a desktop viewport.
+
+The selector demonstrates a representative state for one primary signal on
+the selected page; it does not simulate full-page signal loss or a consistent
+vehicle snapshot. Values such as pedal position, tires, fan/pump status, rail
+pressure, fuel flow, and turn pressure are fixed synthetic text. That is fine
+for a static composition study, but not evidence that a warning propagates
+through dependent values, that the sample channels share a timestamp, or that
+the states are realistic. Add coherent per-page fixtures before treating the
+deck as a functional telemetry demo.
 
 ## Related app screenshots: visual review
 
@@ -327,7 +453,7 @@ a direct Supra layout reference.
   only when they help identify a range, limit, direction, or comparison.
 - A focused one-task page can be intentionally sparse; do not fill its space
   just because a competitor shows more data.
-- For G-load, use the traction-style circle once to convey direction and
+- For G-load, use the acceleration-vector plot once to convey direction and
   combined magnitude. Keep color as a non-alarm performance reference, not a
   generic red/yellow warning ladder.
 - Review every layout at the measured viewing distance and actual display
