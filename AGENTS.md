@@ -1,5 +1,7 @@
 # SupraLink
 
+Start with [the living project context](docs/PROJECT_CONTEXT.md) for the repository layout, runtime architecture, upstream relationship, and evidence boundaries.
+
 Use the smallest set of available skills that covers the request. Search the knowledge index, existing docs and relevant implementation before external research. For trivial edits proceed directly. Use project and global skills together when their evidence or workflows complement each other.
 
 | Request or symptom | Start with | Add when relevant |
