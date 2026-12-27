@@ -7,26 +7,88 @@ all-in-one Trackday page concept. It accompanies the
 mockups are design studies, not production artwork, a safety certification, or
 evidence of on-car validation.
 
-## Design intent
+## Design principles (quick reference for agents)
 
-Let a driver recognize the important state with a brief glance, without needing
-to decode a decorative dial or hunt among competing values. Match each graphic
-to its question:
+Read this list first before editing mockups or production dashboard code. Detailed
+evidence, citations, signal caveats, and screenshot reviews follow below.
 
-- **Exact value:** show a large number and its unit.
-- **Trend, range, or threshold:** pair it with one simple bar or semicircular
-  scale. The graphic should add a quick sense of position or direction, not
-  repeat the number with a second competing pointer.
-- **Comparison:** align values on the same scale and baseline. Use a shared
-  zero when showing signed deviation or direction.
-- **Warning:** make the affected reading and its limit immediately apparent;
-  do not make the driver infer urgency from color alone.
+1. **Design Principle 1 — Match gauge form to the driver's question (bars/semicircles over full circles).**
+   - **Source reasoning:** Liu & Shen (2025) found horizontal bars and semicircles outperformed full circular dials in timed reading; adding a pointer on top of a progress bar did not improve accuracy further. NHTSA DOT HS 812 360 matches analog/graded forms to range/trend and digits to exact values.
+   - **iDrive implementation:** Default to a **prominent numeric readout + one simple horizontal bar** (or semicircle where footprint favors it, e.g., Overview boost). Avoid ~260–270° circular dials for quick-check engine vitals. Use sparse ticks (endpoints + key limits only) and do not layer a redundant needle on top of a filled bar.
 
-The proposed default is a restrained hybrid: a prominent number plus one
-supporting progress bar or semicircle where range context matters. Prefer the
-horizontal bar where it fits the page and task; use a semicircle when its
-spatial footprint and visual hierarchy are useful. Avoid full circular dials
-as a default for values that require quick estimation.
+2. **Design Principle 2 — Size glyphs and units for real driver viewing distance, not desktop previews.**
+   - **Source reasoning:** MIL-STD-1472H §§5.17.18.2 / 5.17.18.6 require ≥2.9 mrad (10 arcmin) minimum and 4.5 mrad (15.5 arcmin) preferred visible character/symbol height. SAE J1757-1 (§3.17, §3.33) notes `1280 × 480` is *addressability*, not PPI.
+   - **iDrive implementation:** On the 8.8″ `1280 × 480` panel (~155.3 PPI, ~0.164 mm pitch), target **15 px min / 23 px preferred actual capital-glyph height** at 800 mm (see table below). Keep thick, high-contrast digits **and** adjacent units (`°F`, `°C`, `PSI`, `°CA`, `g`, `λ`, `s`) — never tuck tiny units inside rings where daylight glare erases them.
+
+3. **Design Principle 3 — Group integrated signals tightly; separate independent tasks.**
+   - **Source reasoning:** Wickens & Carswell (1995) Proximity Compatibility Principle (PCP, pp. 473–476, 491): high display proximity helps *Boolean* ("are all vitals safe?") and *computational* (`Coolant − Radiator ΔT`, `Oil Pressure` vs floor) integration; low display proximity protects independent reading.
+   - **iDrive implementation:** On `06 · Trackday`, group the 4 critical vitals (`Oil Temp`, `Coolant Temp`, `Trans Temp`, `Oil Pressure` / `Diff Temp`) in one uniform 2×2 grid. Keep the **G-meter coaching plot** clearly separated on the left with a distinct shape and non-alert color scale.
+
+4. **Design Principle 4 — Minimize Information Access Cost (IAC) by keeping legends and status local.**
+   - **Source reasoning:** Wickens & Carswell (1995, pp. 479–480, 487, 489; citing Milroy & Poulton, 1978 & Andre & Wickens, 1991): scanning distant panels/banners competes with working memory, especially during integration.
+   - **iDrive implementation:** Place units, `Warn`/`Crit` ticks, modeled-floor RPM context, and **`STALE` / `NO DATA` / `NO SOURCE`** badges **inside the affected card**. When a global alert banner appears (like `supra-live`), **also highlight the triggering tile directly** so the eye never hunts for it.
+
+5. **Design Principle 5 — Use emergent features and dimensional integrality only when mapped to task meaning.**
+   - **Source reasoning:** Wickens & Carswell (1995, pp. 480–482, 485–486): homogeneous aligned codes produce perceptual *alignment/symmetry* outliers automatically; a 2D `x,y` point speeds combined reading while exact axis numbers protect focused checks (Goettl et al., 1991).
+   - **iDrive implementation:** On `04 · Ignition`, align all 6 cylinder bars on identical scales around one shared zero (`°CA`, never `°KW`). On `05 · G Meter` & `06 · Trackday`, keep the single 2D acceleration-vector plot (`0.5 / 1.0 / 1.5 / 2.0 g` rings + `L`/`R`/`+g`/`−g` labels + optional tracer persistence) paired with signed `LAT`, `LONG`, and derived `TOTAL` readouts (clamp `-0.00` → `0.00`).
+
+6. **Design Principle 6 — Combine heterogeneous cues inside one card with zero cue conflicts.**
+   - **Source reasoning:** Wickens & Carswell (1995, pp. 482–483, 490; Stroop effect, MacLeod, 1991): combining *length + semantic color + number + badge* inside one object allows low-cost parallel reading — provided cues agree.
+   - **iDrive implementation:** Card border, numeric color, bar fill, icon color, and status banners must **always** match the reading's actual state. Never show `"OK - ALL SYSTEMS NORMAL"` over amber tiles (`CalgonDD Boost`), green wheel outlines on hot/cold tires (`CalgonDD Tyres`), or normal bars filled solid red (`Sport HUD`).
+
+7. **Design Principle 7 — Enforce strict, state-driven color semantics (≤4 hues, zero decorative orange/red).**
+   - **Source reasoning:** NHTSA DOT HS 812 360 caps codes at ≤4 with conventional warning meanings and redundant non-color cues. Wickens & Carswell (1995, pp. 484–485) show unique colors speed search (*low target-distractor similarity*). Real photos (`iDriveDeck` night amber, `pondntw` carbon red, `SupraMKV #71` red skin, `supra-live` red boost channel) prove decorative amber/red destroys alert pop.
+   - **iDrive implementation:** Reserve colors strictly for state across every page — no decorative red/amber themes:
+     - **Blue:** cold/warmup (`<176°F / 80°C`) & G-load underdriving (`≤0.90 g`).
+     - **Green:** normal operating range & G-load `≥1.00 g` ref (explicitly non-alert).
+     - **Amber (`Warn`):** approaching limit (pair with `Warn` label/threshold).
+     - **Red (`Critical`):** limit exceeded (pair with `Crit`/`Critical` label/threshold).
+     - **Muted gray + badge:** `STALE` / `NO DATA` / `NO SOURCE`.
+     Standardize terminology on **`Warn`** and **`Critical`** (not `Caut` / `Hot`).
+
+8. **Design Principle 8 — Preserve visual momentum across sibling pages and units.**
+   - **Source reasoning:** Wickens & Carswell (1995, p. 483; citing Woods, 1984 & Aretz, 1991): consistent spatial mapping eliminates mental transformations when switching views.
+   - **iDrive implementation:** Keep identical units, left→right bar direction, `Blue/Green/Amber/Red` meaning, and G-meter ring scale/axis orientation across `Overview`, `Oil & Cooling`, `G Meter`, and `Trackday`. Preserve existing controller/swipe navigation and familiar page names.
+
+9. **Design Principle 9 — Eliminate clutter, decorative textures, and permanent settings rows.**
+   - **Source reasoning:** Wickens & Carswell (1995, pp. 484–485, 489): elements within ~1° of visual angle without clear segregation degrade *both* focused and integrated reading. Every extra bezel/button competes on a short 480 px screen.
+   - **iDrive implementation:** Use flat dark panels with calm spacing. Skip skeuomorphic bezels, gears, piston animations, carbon weaves, and background grids on driving screens (reserve rich schematics for parked/paddock views like `SYSTEM`). Keep infrequent controls (units, reset peaks, settings) in **Options menus**, not permanent bottom/side button rows.
+
+10. **Design Principle 10 — Separate live, interpolated, stale, estimated, and unavailable data.**
+    - **Source reasoning:** Human-factors honesty & SupraLink polling rules (`docs/DASHBOARD_POLLING.md`): a held or interpolated value must never masquerade as a fresh ECU sample, and missing data must never look like zero.
+    - **iDrive implementation:** Tag held values **`STALE`** in muted gray; show **`--`** with **`NO DATA`** / **`NO SOURCE`** and blank/mute the fill track (never leave a bright scale under `--`, as in `Sport HUD`). Label forecasts/estimates clearly. Keep a compact transport/cadence indicator where helpful (e.g., `• MOST` / `• DME 24 HZ`). If animating a needle/bar between samples (`supra-live`), never interpolate numeric readouts, warning checks, peaks, or logs.
+
+11. **Design Principle 11 — Design for daylight contrast collapse and specular glare, not dark monitors.**
+    - **Source reasoning:** SAE J1757-1 (§3.7, §4.1, Table 1A, Table E1, pp. 4, 11–12, 23–24, 35): ambient reflections collapse contrast ratio (`CR`) from `17.6:1` (`2.8 klx`) down to `5.6:1` (`10 klx`) and `2.0:1` (`45 klx` direct sun) under a 455 mm diffuse white-shirt reflection; windows/clothing form the VCSS (§4.1.2.2).
+    - **iDrive implementation:** Never rely on hairline 1 px borders, faint gray ticks, or subtle dim zone fills alone to carry limits or state. Use thick, bright glyphs and solid active bar fills that survive glare streaks across the panel. Verify *every* color-on-dark pair (`Blue`/`Green`/`Amber`/`Red`/`Muted`), not only white-on-black.
+
+12. **Design Principle 12 — Manage luminance balance, non-linear brightness, and off-axis / sunglass viewing.**
+    - **Source reasoning:** SAE J1757-1 (§3.22, §3.31, §5.1–5.4, §6, pp. 7, 9–10, 24–28): keep display-to-surround luminance balance within **`10:1` to `1:10`**; perceived brightness scales ~cube root of luminance (dark RGB steps collapse); target clearly observable separation (`≥10 JND`, `> Δu'v' = 0.04` when cards don't touch); check `20°+` off-axis viewing cone extremes and static burn-in.
+    - **iDrive implementation:** Keep dark backgrounds at night (no blinding full-white screens), avoid dim dark-red accents on black, separate states with *both* brightness and hue shifts, and validate with the 6-step parked-car checklist below (including polarized sunglasses, which SAE J1757-1 excludes).
+
+### Character-height reference (MIL-STD-1472H §§5.17.18.2, 5.17.18.6)
+
+For the Supra's commonly described 8.8″ `1280 × 480` panel (~155.3 PPI, pixel
+pitch ~0.164 mm; active area ~209 × 78 mm). Use **actual visible capital-letter
+height**, not CSS `font-size`.
+
+| Assumed eye-to-display distance | 2.9 mrad minimum | 4.5 mrad preferred |
+| --- | ---: | ---: |
+| 600 mm | 1.74 mm · 11 px | 2.70 mm · 17 px |
+| 700 mm | 2.03 mm · 13 px | 3.15 mm · 20 px |
+| 800 mm | 2.32 mm · 15 px | 3.60 mm · 23 px |
+
+*(2020 base model 6.5″ `800 × 480` unit is ~143.5 PPI: 12/18 px at 700 mm,
+14/21 px at 800 mm. Confirm installed unit before applying the 8.8″ figure.)*
+
+### Parked-car optical validation checklist (SAE J1757-1)
+
+1. **Night (`~10 lx`):** zero harsh cockpit glare; `Blue`/`Green`/`Amber`/`Red`/`Muted` distinct.
+2. **Twilight (`~250 lx`, night dimming on):** foregrounds stay crisp during transition.
+3. **Diffuse daylight (`~5–10 klx`):** check every color-on-dark pair and white-shirt VCSS reflections.
+4. **Direct sunlight (`~45 klx`):** confirm hero digits, units, and bar fills survive a glare streak.
+5. **Off-axis driver eye cone:** test from real seat position (center screen sits right of driver; default `20°` off-normal + extremes).
+6. **Polarized sunglasses:** test manually on-car (excluded from SAE J1757-1 §1).
 
 ## Evidence and how far it applies
 
@@ -53,261 +115,21 @@ cautiously.
 
 The **NHTSA Human Factors Design Guidance for Driver-Vehicle Interfaces**
 (DOT HS 812 360, 2016) recommends choosing a display form that fits the
-information and use. It discusses analog/graded displays for continuous
-information and trends, and digital readouts for specific values; its
-examples do not establish a universal gauge shape. It recommends simple,
-legible displays, careful glance demand, and treating color as supplementary
-to other cues. Its guidance recommends no more than four color codes and
-conventional meanings when color is used (red/danger, yellow/caution,
-green/normal). It is guidance, not a compliance standard.
+information and use, keeping glance demand low, treating color as supplementary
+to other cues, and using ≤4 color codes with conventional meanings. It is
+guidance, not a compliance standard.
 
-**Scope note:** The character and symbol sizing guidance in §6 below refers to
-MIL-STD-1472H §§5.17.18.2 and 5.17.18.6. Other instrument-display provisions
-have not been reviewed, and this is not a compliance assessment. Review the
-applicable clauses in the controlling edition before claiming conformance.
+**MIL-STD-1472H §§5.17.18.2 / 5.17.18.6** provide character/symbol visual-angle
+sizing criteria (not minimum gauge diameters or card counts). Other provisions
+have not been reviewed; this is not a compliance assessment.
 
-**Wickens and Carswell (1995)** formalize the **Proximity Compatibility
-Principle (PCP)** (*Human Factors*, 37(3), 473–494): information sources that
-must be combined or compared for a common mental task (*high task proximity*)
-should be placed close together in perceptual space (*high display proximity*),
-whereas independent sources (*low task proximity*) should remain perceptually
-distinct to prevent crowding and interference. The paper identifies four
-underlying mechanisms: *information access cost (IAC)* interacting with working
-memory, *emergent features* from homogeneous analog codes, *object
-integrality* (especially low-cost parallel reading of heterogeneous features
-like bar length + color within one object), and *clutter/overlap confusion*
-when elements compete or sit within ~1° of visual angle. It also reinforces
-*visual momentum* (Woods, 1984) across related screens. Note that PCP is an
-aviation/process-control framework—not an automotive glance-time standard—so
-apply it as layout logic validated on the actual car display.
+**Wickens and Carswell (1995)** (*Human Factors*, 37(3), 473–494) formalize the
+**Proximity Compatibility Principle (PCP)** from aviation/process-control
+research—applied here as layout logic to be validated on-car.
 
-**SAE J1757-1 (AUG2021 PropDft, superseding MAY2015)** (*Standard Metrology
-for Vehicular Displays*) specifies optical measurement methods and terminology
-for automotive flat-panel displays under representative ambient light, with
-emphasis on **High Ambient Contrast Ratio (HACR)**. It defines **methods, not
-mandatory compliance pass/fail limits**, and explicitly **excludes polarized
-sunglasses** in this revision (§1, p. 1). Its key lesson for UI design is
-physical: ambient reflection adds luminance to both foreground and background
-(`CR = (L_dark,w + L_amb,w) / (L_dark,k + L_amb,k)`), causing dark-room
-contrast to collapse under diffuse skylight (`5 klx`, `10 klx` with white
-cloth in the critical light source cone) and direct sunlight (`45 klx`;
-worst-case desert convertible up to `108,000 lx`, Appendix A, p. 31).
-
-## Recommendations for SupraLink
-
-### 1. Keep a stable information hierarchy
-
-- Reserve the strongest visual emphasis for the values most useful on that
-  page. On Overview, keep RPM/shift state and boost prominent; show oil
-  pressure, key temperatures, and tire state without giving every tile equal
-  weight.
-- Keep related values together: a value, unit, range graphic, and any relevant
-  threshold should form one group. Put supporting values (such as fan request
-  and pump current) below or beside the primary engine-health readings.
-- Preserve familiar units, page names, controller/swipe navigation, and
-  current warning settings. Do not silently change telemetry meaning or
-  source freshness in a visual redesign.
-- Avoid visual embellishment that does not carry information: repeated
-  borders, unnecessary ticks, decorative gradients, and multiple competing
-  indicators.
-
-### 2. Make the numerical readout unambiguous
-
-- Use a large, high-contrast value with its unit adjacent. Keep decimal
-  precision proportional to the sensor's real resolution and the decision the
-  driver needs to make.
-- Use the bar or arc for approximate position and zone recognition; use the
-  number for the exact value. These are complementary encodings, not a
-  substitute for legible text.
-- Label scale endpoints and only the intermediate references that affect
-  interpretation (for example zero, a configured warning limit, or an
-  operating target). Avoid dense, fine-grained tick marks.
-- Keep a consistent mapping: greater values move in the same direction across
-  pages, and signed quantities have a clearly marked zero.
-
-### 3. Use warnings selectively and redundantly
-
-- Use neutral text and a restrained accent in normal operation. Reserve amber
-  for caution and red for critical conditions, following the configured
-  limits and conventional meanings.
-- Pair a warning color with a text label, symbol, position, or distinct shape;
-  never rely on color alone. Keep the displayed threshold or comparison
-  visible when it helps explain why a value is highlighted.
-- Do not make all normal values bright or all bars multi-colored. A limited
-  palette preserves warning salience and is more robust to color-vision
-  differences and changing lighting.
-- Keep flashing or animation for urgent, actionable conditions. Do not animate
-  ordinary telemetry.
-
-### 4. Treat stale and unavailable data as different states
-
-- A stale sample may remain visible only if it is unmistakably tagged
-  **STALE**; retain its last good value without implying it is live.
-- An unavailable or invalid sample should show `--` with a **NO DATA** or
-  equivalent label. Never turn missing data into zero, an empty-looking
-  normal bar, or a healthy green state.
-- Do not let a stale or unavailable value inherit the normal-value color.
-  Keep alert state, sample age, and the value's validity visually distinct.
-- Test a single failed channel as well as a whole-link failure. The rest of the
-  page should remain readable without disguising which signals are missing.
-
-### 5. Fit the real display and glance use
-
-- Design and inspect at the actual 1280 × 480 content size, not only scaled
-  desktop previews. Prefer fewer, larger labels to fine text and cramped
-  legends.
-- Check wide and narrow values, both unit systems, warning limits, stale and
-  unavailable samples, day/night brightness, glare, and the native page
-  transitions.
-- A 2-second chart presentation in Liu and Shen is an experimental condition,
-  not a recommended glance duration or a pass/fail threshold. Evaluate actual
-  glance demand in a representative simulator or parked-car usability study;
-  do not claim safe driving performance from these mockups.
-- Gather feedback from drivers with varied ages and visual abilities. Measure
-  correct recognition as well as response time and whether the gauge draws
-  attention away from driving.
-
-### 6. Check clutter at the driver's viewing distance
-
-Clutter is not simply “too many gauges.” It is information or decoration that
-competes with the task, obscures relationships, or forces extra visual search.
-Keep a page's primary decisions obvious, group related values, and remove
-duplicate encodings unless the second encoding answers a different question.
-A digital value plus a scale can be useful; a number, arc, pointer, dense tick
-marks, extra peak marker, and repeated limit labels for the same value may be
-unnecessary.
-
-MIL-STD-1472H §5.17.18.2 specifies that alphanumeric characters and pictorial
-symbols, measured at the greatest anticipated viewing distance, **shall**
-subtend at least 2.9 mrad (10 arcmin) and **should** subtend at least 4.5 mrad
-(about 15.5 arcmin). Section 5.17.18.6 applies the 2.9 mrad minimum to text or
-graphics embedded in a symbol. These are character/symbol height criteria;
-they do **not** specify a minimum gauge diameter, card size, or number of
-gauges. Treat the “should” dimension as a preferred design target, not the
-mandatory minimum. Verify the applicable standard clauses against the edition
-and amendment actually being used before claiming compliance.
-
-For the Supra's commonly described 8.8-inch, 1280 × 480 widescreen, the
-nominal pixel density is about **155.3 PPI** (pixel pitch about **0.164 mm**).
-Assuming the full active area follows the 8:3 pixel aspect ratio, that is
-approximately **8.24 × 3.09 inches** (209 × 78 mm) diagonally spanning 8.8
-inches. This gives a first-pass estimate for *actual visible character or
-symbol height*:
-
-| Assumed eye-to-display distance | 2.9 mrad minimum | 4.5 mrad preferred |
-| --- | ---: | ---: |
-| 600 mm | 1.74 mm · 11 px | 2.70 mm · 17 px |
-| 700 mm | 2.03 mm · 13 px | 3.15 mm · 20 px |
-| 800 mm | 2.32 mm · 15 px | 3.60 mm · 23 px |
-
-Calculation: `height = 2 × distance × tan(angle / 2)`; convert millimetres to
-pixels using the nominal pixel pitch and round up. Use the **actual glyph
-height** (for example, capital-letter height), not the CSS/font-size setting
-or the full line box. The 600–800 mm distances are provisional assumptions,
-not measurements from a Supra driver's eye point. Until measured, 700 mm is a
-reasonable working case and 800 mm a useful conservative check. These
-dimensions are estimates: the 8.8-inch diagonal and resolution are published
-project specifications, not a measurement of every car's active panel, and
-viewing distance varies with seat and posture. At 800 mm, use at least 15 px
-glyph height as the calculated minimum and about 23 px as the preferred
-target; measure the installed unit from the driver's normal eye point and
-check the rendered output at native scale.
-
-The result is not a universal “minimum gauge size.” The bar or arc must also
-be long enough to distinguish meaningful positions and threshold regions;
-the supplied visual-reading study does not give a vehicle-specific pixel
-minimum for those. Use fewer, larger scale marks where possible, then test
-recognition with real drivers under representative lighting and vibration.
-The 2020 base model's 6.5-inch, 800 × 480 unit is a different display, about
-**143.5 PPI** by the same nominal calculation. At 700 mm, the corresponding
-minimum/preferred glyph heights are 12/18 px; at 800 mm they are 14/21 px.
-Confirm the installed unit and do not apply the 8.8-inch PPI figure to it.
-
-### 7. Apply proximity compatibility and visual momentum (Wickens & Carswell, 1995)
-
-- **Match display proximity to task proximity (pp. 473–476, 491).** Group
-  channels that must be checked together for *Boolean* ("are all four Trackday
-  vitals safe?") or *computational* integration (`Coolant − Radiator ΔT`,
-  `Oil Pressure` vs modeled floor, `CYL 1–6` vs median). Keep independent
-  coaching information (e.g., the G-meter vector plot) perceptually separate
-  in shape, location, and non-alert color coding.
-- **Cut Information Access Cost (IAC) & keep legends local (pp. 479–480, 487,
-  489).** Grouping signals that must be *integrated* matters more than grouping
-  signals that are merely viewed frequently (Andre & Wickens, 1991). Keep
-  units, `Warn`/`Critical` ticks, modeled-floor provenance, and `STALE` /
-  `NO DATA` badges **inside the card** they describe rather than in distant
-  banners or separate screens (Milroy & Poulton, 1978).
-- **Use emergent features only when mapped to task meaning (pp. 480–482,
-  485–486).** Homogeneous aligned bars on a shared zero line (like `04 ·
-  Ignition`) let outliers pop out perceptually. A 2D `x,y` dot on the G-meter
-  (*dimensional integrality*) speeds reading combined magnitude/direction, so
-  pair it with explicit signed `LAT`/`LONG` digits for single-axis checks
-  (Goettl et al., 1991).
-- **Prefer heterogeneous object integration without cue conflicts (pp. 482–483,
-  490).** Combining *bar length + semantic color + numeric value + badge* in
-  one card enables low-cost parallel reading. Keep every cue in the same card
-  consistent — avoid Stroop-like conflicts (e.g., green wheel icons on an amber
-  `86 °C` tire, or an `"OK"` banner over amber tiles). Do not ask drivers to
-  perform arithmetic across heterogeneous codes.
-- **Preserve visual momentum across sibling pages (p. 483, citing Woods,
-  1984).** Keep identical axis orientations, left→right bar direction, units,
-  and `Blue/Green/Amber/Red` meanings across `Overview`, `Oil & Cooling`,
-  `G Meter`, and `Trackday` so drivers never mentally re-map a screen switch.
-- **Reduce target-distractor similarity (pp. 484–485, 489).** Elements packed
-  within ~1° of visual angle without clear segregation hurt both focused and
-  integrated reading. Reserving unique colors (`Amber`/`Red`) strictly for
-  `Warn`/`Critical` accelerates detection — which is why decorative amber,
-  orange, or red themes severely degrade warning salience.
-
-### 8. Design for cabin ambient optics and validate on-car (SAE J1757-1)
-
-- **Design for daylight contrast collapse, not dark monitors (§3.7, §4.1, Table
-  1A, Table E1, pp. 4, 11–12, 23–24, 35).** In Table E1's 455 mm diffuse
-  "white shirt" reflection test, even a `788 cd/m²` display (`ζ = 0.065`)
-  drops from `17.6:1` at `2.8 klx` to `10.3:1` at `5 klx`, `5.6:1` at `10 klx`,
-  `2.0:1` at `45 klx`, and `1.5:1` at `85 klx`. Do not rely on hairline 1 px
-  borders, faint gray ticks, or dim background tints to carry critical meaning.
-- **Assume specular glare hits the panel (§3.9–3.12, §3.39, §4.1.2.2,
-  pp. 5–6, 17–18).** Run the mirror test from the driver's eye ellipse (`±5°`
-  margin for haze) to identify windows, sunroof, or sunlit white clothing
-  inside the **Vehicle Critical Specular Surface (VCSS)**. Thick, bright
-  glyphs and solid bar fills survive localized glare patches better than thin
-  fonts or tiny embedded units.
-- **Keep display-to-surround luminance balance within `10:1` to `1:10` (§5.4,
-  Fig. 9, Eq. 30, p. 27).** Ratios near `100:1` or `1:100` impair performance.
-  Use dark panels at night (avoid full-white backgrounds) and sufficiently
-  bright foregrounds during bright midday driving.
-- **Account for non-linear brightness & color separation (§3.22, §3.31, §6,
-  pp. 7, 10, 27–28).** Perceived brightness scales roughly as the cube root of
-  luminance (linear only in low light). Separate critical states with *both*
-  luminance and chromaticity far beyond `1 JND` (target `≥10 JND` clearly
-  observable, and more than `Δu'v' = 0.04` when cards do not touch) — do not
-  depend on subtle dark-gray vs dark-red differences.
-- **Mind panel non-uniformity & burn-in (§3.27, §5.1–5.3, pp. 9–10, 24–26).**
-  A gradual `10–20%` brightness variation across the panel is usually invisible,
-  but a `2%` local spot stands out. Avoid holding full-brightness static white
-  rectangles for long periods to reduce differential aging / crosstalk.
-- **Terminology hygiene (§3.17, §3.30, §3.33, p. 10).** `1280 × 480` is
-  *display addressability* (`P_h × P_v`), not resolution (PPI); keep glyph-size
-  calculations anchored to physical pixel pitch (~`0.164 mm` on the 8.8″ panel)
-  and eye-to-screen distance.
-
-#### Parked-car optical validation checklist
-
-1. **Night (`~10 lx`):** confirm zero harsh glare against the dark cockpit and
-   clear distinction between `Blue`, `Green`, `Amber`, `Red`, and `Muted`.
-2. **Twilight (`~250 lx`, night dimming on):** verify foregrounds stay crisp
-   before ambient light drops completely.
-3. **Diffuse daylight (`~5–10 klx`):** check every color-on-dark pair
-   (`Blue`/`Green`/`Amber`/`Red`/`Muted` on panel background — not just
-   white-on-black) and inspect for white-shirt reflections in the VCSS.
-4. **Direct sunlight (`~45 klx`):** confirm hero digits, units, and bar fills
-   remain readable even across a glare streak.
-5. **Off-axis driver eye cone:** test from the real seat position (center
-   screen sits right of the driver's eye line; SAE J1757-1 defaults to `20°`
-   off-normal and recommends checking horizontal/vertical extremes).
-6. **Polarized sunglasses:** check manually on-car — explicitly outside SAE
-   J1757-1's scope (§1, p. 1).
+**SAE J1757-1 (AUG2021 PropDft, superseding MAY2015)** defines optical
+measurement methods and terminology for automotive displays (**methods, not
+mandatory pass/fail thresholds**; excludes polarized sunglasses).
 
 ## Concept-deck changes
 
@@ -842,14 +664,65 @@ G-meter with selectable themes (`介面樣式`), distinct from stock
   stripes and colored button borders add decorative chrome; same 5 permanent
   bottom buttons and small bare-number strip as the daylight photo.
 
-### Consolidated Good / Bad comparison matrix (Pass 2 — all 11 sample sets)
+### jza80aaa/supra-live — GR Supra 1280 × 480 suite (`v0.8.6`)
 
-Cross-checked against **Liu & Shen (2025)** (form), **NHTSA DOT HS 812 360**
-(≤4 color codes, redundancy), **MIL-STD-1472H** (glyph height), **Wickens &
-Carswell (1995)** (PCP: proximity, IAC, emergent features, cue conflicts,
-visual momentum), and **SAE J1757-1 (2021)** (daylight `CR`, VCSS glare,
-`10:1` balance, non-linear brightness / `Δu'v'`). Use this matrix as the gate
-before revising `docs/previews/trackday-gauges.html`.
+Checked `jza80aaa/supra-live` (`images/`, checked 2026-12-27). The README
+explicitly states all screenshots and videos are **PC-rendered simulated data**
+and that on-car operation and recovery of `v0.8.6` remain unverified. No
+repository-wide open-source license is declared (see `THIRD-PARTY-NOTICES.md`),
+so images are linked rather than copied. Notably, its needle animation
+interpolates *only* visual motion between samples—numeric readouts, warning
+checks, peaks, and USB logs stay uninterpolated (aligned with Principle 10).
+[Project README and provenance](https://github.com/jza80aaa/supra-live).
+
+![Supra Live DRIVE A center](https://raw.githubusercontent.com/jza80aaa/supra-live/main/images/center.png)
+![Supra Live DRIVE B graph](https://raw.githubusercontent.com/jza80aaa/supra-live/main/images/graph.png)
+![Supra Live DRIVE C twin](https://raw.githubusercontent.com/jza80aaa/supra-live/main/images/twin.png)
+![Supra Live DRIVE D chrono](https://raw.githubusercontent.com/jza80aaa/supra-live/main/images/chrono.png)
+![Supra Live caution alert](https://raw.githubusercontent.com/jza80aaa/supra-live/main/images/caution.png)
+![Supra Live critical alert](https://raw.githubusercontent.com/jza80aaa/supra-live/main/images/critical.png)
+![Supra Live SYSTEM engine schematic](https://raw.githubusercontent.com/jza80aaa/supra-live/main/images/engine.png)
+
+- **`DRIVE A` (`center.png`).** **Good:** crisp transport/source indicator
+  (`HSFZ · MOST · CDS · DoIP`), high-proximity pairing of `LAMBDA`/`FUEL RAIL`
+  with target (`目標`), delta (`差`), `PEAK`, and dashed target line inside
+  10 s sparklines (PCP Principle 4), plus dark cockpit balance (Principle 12).
+  **Bad:** high overall density (15+ values + 2 graphs + 3 temp strips + analog
+  tach); ~270° chrome-bezel dial shrinks RPM digits (Principle 1); thin
+  `MIN`/`MAX`/axis ticks (`−10`, `−6.7`) fade in daylight (Principle 11).
+- **`DRIVE B` (`graph.png`).** **Good:** textbook PCP alignment — 3 synced
+  `−10 s .. 0 s` sparklines share time axes, target lines, and right-aligned
+  `目標`/`差`/`PEAK` columns. **Bad:** uses **red** for normal `BOOST`
+  (`1.03 bar(g)` below `1.08` target), colliding with `CRITICAL` red
+  (Principle 7); too dense for mid-corner glances (better for paddock logs).
+- **`DRIVE C` (`twin.png`).** **Good:** symmetrical `BOOST` + `RPM` dials with
+  a cyan target bug on the boost ring. **Bad:** huge bezels eat ~60% of width
+  while burying temps in tiny bare text; the `BOOST` needle directly covers
+  its own `1.0` scale label (overlap confusion, Principle 9).
+- **`DRIVE D` (`chrono.png`).** **Good:** explicitly labels **`OIL PRESS 3.20
+  bar abs`** (corroborating our `DME 4436` abs-vs-gauge caveat!). **Bad:**
+  severe clutter/target-distractor similarity (Principle 9) — faux stitching,
+  chrome bezels, spinning gears, and pistons behind dials compete for vision;
+  tiny triple sub-dial packs `OIL`/`WTR`/`FUEL`/`SOC` with unreadable `130`
+  limits (Principle 2).
+- **Alerts (`caution.png` & `critical.png`).** **Good:** strong redundant
+  color + text + threshold + full-screen frame (`BOOST WARNING · 注意 1.15
+  bar(g) 以上` amber; `BOOST CRITICAL · 警告 1.65 bar(g) 以上` red). **Bad:**
+  **classic IAC miss (Principle 4)** — the actual **`ブースト` (`1.30` /
+  `1.77 bar(g)`) tile stays plain white** with no local amber/red highlight,
+  forcing the driver to hunt from the bottom banner back to the card; red
+  `DRIVE` tab and tach needle compete with `CRITICAL` red (Principle 7).
+- **`SYSTEM` (`engine.png`, parked view).** **Good:** strong educational
+  paddock schematic linking highlighted `04` cylinder across diagram and data
+  table, honestly labeled `模式表示`. **Bad:** uses `°KW` instead of `°CA`
+  (Principle 5) and is strictly parked-only density.
+
+### Consolidated Good / Bad comparison matrix (Pass 2 — all 12 sample sets)
+
+Cross-checked against **Liu & Shen (2025)**, **NHTSA DOT HS 812 360**,
+**MIL-STD-1472H**, **Wickens & Carswell (1995)**, and **SAE J1757-1 (2021)**.
+Use this matrix alongside the **12 Design principles** at the top before
+revising `docs/previews/trackday-gauges.html`.
 
 | Sample set (provenance) | Good (principles met) | Bad (principles violated) |
 | --- | --- | --- |
@@ -864,31 +737,7 @@ before revising `docs/previews/trackday-gauges.html`.
 | **NBTFoundry/nf-gauges** (test build, not on-car) | Calmest contrast; `• DME 24 HZ` link pill; aligned 6-cyl zero line | Zero chromaticity jump (`Δu'v' = 0`) on white bars; ~260° arcs; omitted units |
 | **pondntw/id6-deck-mods** (rendered preview) | Upgrades vitals to bars; adds `LAT`/`LONG`, warmup timer, RPM guide | Bright orange-red on all healthy items destroys `Warn`/`Crit`; dim red headers |
 | **SupraMKV `#71`** (real A90 GR Supra 8.8″ photos) | Bold hero digits survive sun; labeled G rings + `CDS` source; `--` key-off | Decorative red/blue skins break visual momentum; tiny `°C` units; `-0.00 g`; `1.0 bar @ 0 rpm` caveat |
-
-### Locked design rules derived from Pass 2 (gate for next mockup edit)
-
-1. **Bold, high-contrast digits & units (`≥16 px` nominal glyph check):** thin
-   fonts and tiny embedded `°C`/`PSI`/`g` units disappear in real Supra sun glare.
-2. **Strict state-driven palette (`≤4` semantic hues, zero decorative orange/red):**
-   `Blue` cold/warmup (`<176°F`) & G `≤0.90 g` · `Green` operating & G `≥1.00 g`
-   ref · `Amber` `Warn` · `Red` `Critical` · `Muted` + local badge for
-   `STALE`/`NO DATA`/`NO SOURCE`. No user-selectable red/amber themes.
-3. **Zero cue conflicts across the same object or screen:** wheel/icon colors,
-   card borders, status banners, and bar fills must agree with the numeric state.
-4. **High proximity for integration, clear separation for coaching:** keep the
-   4 Trackday vitals in one homogeneous 2×2 grid; keep the G-meter vector plot
-   spatially and visually distinct with labeled `0.5/1.0/1.5/2.0 g` rings,
-   `L`/`R`/`+g`/`−g` labels, and signed `LAT`/`LONG`/`TOTAL` readouts.
-5. **Local legends, explicit units, and clean unavailable states:** keep
-   `Warn`/`Crit` numeric markers, modeled-floor RPM context, and `STALE`/`NO DATA`
-   badges inside each card; clamp `-0.00` to `0.00`; blank/mute the fill track on
-   `NO DATA`/`NO SOURCE` (never leave a bright scale under `--`).
-6. **Survive daylight contrast collapse (SAE J1757-1):** avoid relying on faint
-   gray ticks, hairline 1 px borders, dark-red accents, or ultra-dim background
-   tints alone to convey limits or state.
-7. **Calm chrome, zero permanent settings rows:** keep infrequent controls out
-   of the 480 px driving viewport; preserve identical page semantics and axis
-   orientation across sibling pages (*visual momentum*).
+| **jza80aaa/supra-live** (`v0.8.6`, PC sim) | Source pill (`MOST`); target+delta sparklines; raw-only alerts/logs; `bar abs` label | Alert banner leaves tile white; red normal boost collides with `CRITICAL`; `CHRONO` clutter; `1.0` overlapped |
 
 ### Practical takeaways from the examples
 
