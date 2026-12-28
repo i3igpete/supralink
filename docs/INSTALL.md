@@ -32,7 +32,7 @@ Check these points first:
 | **You need** | An Android 13 phone or newer with the NBTApps app, and the NBTApps Agent 1.6.0 or later on the head unit | A Windows PC (x64 or ARM64), an ENET cable, [Bavarian SSH Client](https://ssh.bavarian-aa.uk/) and an authorized head-unit password or SSH key |
 | **Connection** | Wireless | ENET cable to the car's OBD port |
 | **Compatibility report** | No. The package only checks the display size and looks for an older SupraLink. | Yes, with the firmware, display and framework fingerprints |
-| **Updates and removal** | In the NBTApps app | Updates with the installer. Removal by hand, see below. |
+| **Updates and removal** | In the NBTApps app | In the Windows installer. See [Removing SupraLink](#removing-supralink). |
 | **Available** | Check the community catalogue for availability | [GitHub Releases](https://github.com/kchan438/supralink/releases) |
 
 Use one way for a car and stay with it. The Windows installer refuses to change a SupraLink that NBTApps installed.
@@ -158,7 +158,7 @@ If something does not work, see [Troubleshooting](#troubleshooting). If it works
 
 **Installed with NBTApps.** Remove SupraLink in the NBTApps app. This also deletes its settings.
 
-**Installed with the Windows installer.** Use a Windows installer that includes **Uninstall SupraLink**. You can remove the dashboard without downloading a release or checking the diagnostic gateway. These steps still need validation on a parked T24081I.
+**Installed with the Windows installer.** Use a Windows installer that includes **Uninstall SupraLink**. Removal needs no dashboard download or gateway compatibility check. Automatic discovery can still query the gateway to locate the head unit. You can also enter the head unit IP directly in **Connection settings**. These steps still need validation on a parked T24081I.
 
 1. Park, wake iDrive and [connect over ENET and enable SSH with Bavarian SSH Client](#2-connect-at-the-car).
 2. Under **Vehicle connection**, choose **Uninstall SupraLink**. Confirm the head unit and sign in if prompted. This first check makes no changes.

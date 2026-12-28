@@ -2,12 +2,17 @@ package main
 
 import (
 	"bytes"
+	"context"
 	"errors"
 	"fmt"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
+
+	"golang.org/x/crypto/ssh"
 )
 
 // Run the decision and confirmation paths on Windows too. Real shell tests
@@ -89,6 +94,9 @@ func (f *removalFixture) run(cmd string, input []byte, limit int) ([]byte, error
 		if f.fault == "disconnect" {
 			return nil, errors.New("lost connection")
 		}
+		if f.fault == "rollback" {
+			return nil, fmt.Errorf("%w: Rollback needs inspection. The install lock and backups were kept.", &ssh.ExitError{})
+		}
 		if f.fault == "missing receipt" {
 			return nil, nil
 		}
@@ -102,7 +110,7 @@ func (f *removalFixture) run(cmd string, input []byte, limit int) ([]byte, error
 	return nil, fmt.Errorf("unexpected command %q", cmd)
 }
 
-func (f *removalFixture) runRemoval(prefix []byte, approve func() ([]byte, error)) ([]byte, error) {
+func (f *removalFixture) runLocked(prefix []byte, approve func() ([]byte, error)) ([]byte, error) {
 	if f.fault == "locked" || f.fault == "start" {
 		return nil, errors.New("cannot start")
 	}
@@ -114,13 +122,160 @@ func (f *removalFixture) runRemoval(prefix []byte, approve func() ([]byte, error
 	return f.run("/bin/sh -s", append(prefix, body...), 2048)
 }
 
-func (f shellFixture) runRemoval(prefix []byte, approve func() ([]byte, error)) ([]byte, error) {
-	body, err := approve()
+func (f shellFixture) runLocked(prefix []byte, approve func() ([]byte, error)) ([]byte, error) {
+	return f.exchange(prefix, approve, "")
+}
+
+// Run the shipping two-write protocol with a real sh and a host fileops helper.
+// Never give the shell the second half until it has acknowledged the lock.
+func (f shellFixture) exchange(prefix []byte, approve func() ([]byte, error), fault string) ([]byte, error) {
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	cmd := exec.CommandContext(ctx, "/bin/sh", "-s")
+	in, err := cmd.StdinPipe()
 	if err != nil {
 		return nil, err
 	}
-	data, err := f.run("/bin/sh -s", append(prefix, body...), 2048)
-	return bytes.TrimPrefix(data, []byte(readyLine)), err
+	out, err := cmd.StdoutPipe()
+	if err != nil {
+		return nil, err
+	}
+	var stderr bytes.Buffer
+	cmd.Stderr = &stderr
+	if err := cmd.Start(); err != nil {
+		return nil, err
+	}
+	local := func(data []byte) []byte {
+		data = bytes.ReplaceAll(data, []byte(root), []byte(f.dir))
+		return bytes.ReplaceAll(data, []byte(`"$ops"`), []byte(hostFileOps))
+	}
+	setup := missingUtilities
+	if fault == "lost stdout" {
+		_ = out.Close()
+	}
+	if fault == "HUP during mkdir" {
+		setup += "mkdir() { command mkdir \"$@\" && kill -HUP $$; }\n"
+	}
+	reply, sendErr := exchangeRemoval(in, out, append([]byte(setup), local(prefix)...), func() ([]byte, error) {
+		if _, err := os.Stat(filepath.Join(f.dir, filepath.Base(installLock))); err != nil {
+			return nil, fmt.Errorf("approval without lock: %w", err)
+		}
+		body, err := approve()
+		if err != nil {
+			return nil, err
+		}
+		body = local(body)
+		switch fault {
+		case "disconnect":
+			_ = in.Close()
+		case "truncated":
+			body = bytes.TrimSuffix(body, []byte("}\n"))
+		}
+		return body, nil
+	})
+	waitErr := cmd.Wait()
+	if ctx.Err() != nil {
+		return nil, ctx.Err()
+	}
+	if waitErr != nil {
+		waitErr = fmt.Errorf("%w: %s", waitErr, stderr.String())
+	}
+	return reply, errors.Join(sendErr, waitErr)
+}
+
+func TestRemovalInteractiveInterruptions(t *testing.T) {
+	for _, fault := range []string{"HUP during mkdir", "lost stdout", "rejected", "disconnect", "truncated", "busy"} {
+		t.Run(fault, func(t *testing.T) {
+			dir := shellFixtureDir(t)
+			tx := "GaugeDeck-1111111111111111"
+			if err := os.Mkdir(filepath.Join(dir, tx), 0700); err != nil {
+				t.Fatal(err)
+			}
+			live := writePlugin(t, dir, "SupraLink", "130", map[string][]byte{
+				"SupraLink.xml": []byte("layout"), "libSupraLink.so": []byte("plugin"),
+			})
+			lock := filepath.Join(dir, filepath.Base(installLock))
+			if fault == "busy" {
+				if err := os.Mkdir(lock, 0700); err != nil {
+					t.Fatal(err)
+				}
+			}
+			prefix, body := transactionParts(root+"/"+tx, nil, true, false)
+			asked := false
+			result, err := (shellFixture{dir: dir}).exchange(append(prefix, lockReady...), func() ([]byte, error) {
+				asked = true
+				if fault == "rejected" {
+					return nil, errors.New("preview changed")
+				}
+				return approvedTransaction([]string{"SupraLink:"}, body), nil
+			}, fault)
+			wantApproval := fault == "rejected" || fault == "disconnect" || fault == "truncated"
+			if err == nil || errors.Is(err, context.DeadlineExceeded) || len(result) != 0 || asked != wantApproval {
+				t.Errorf("approved=%v reply=%q err=%v", asked, result, err)
+			}
+			if _, err := os.Stat(lock); (fault == "busy" && err != nil) || (fault != "busy" && !os.IsNotExist(err)) {
+				t.Errorf("wrong lock state: %v", err)
+			}
+			if _, err := os.Stat(filepath.Join(live, "SupraLink.manifest")); err != nil {
+				t.Fatal(err)
+			}
+		})
+	}
+}
+
+func TestRemovalPrefersMatchingReleaseMarker(t *testing.T) {
+	hash := digest([]byte("untagged plugin"))
+	pluginVersions[hash] = "v1.2.2"
+	defer delete(pluginVersions, hash)
+	for fault, want := range map[string]string{"version": "v1.2.3", "stale version": "v1.2.2"} {
+		target, err := inspectRemoval(&removalFixture{slot: "SupraLink", label: "SupraLink", fault: fault})
+		if err != nil || target.version != want {
+			t.Errorf("%s: got %q, want %q, err=%v", fault, target.version, want, err)
+		}
+	}
+}
+
+func TestReinstallRechecksOwnershipAfterStaging(t *testing.T) {
+	for _, fault := range []string{"managed", "replacement"} {
+		t.Run(fault, func(t *testing.T) {
+			dir := shellFixtureDir(t)
+			saved := nbtappsPackage
+			nbtappsPackage = filepath.Join(dir, "managed")
+			defer func() { nbtappsPackage = saved }()
+			live := writePlugin(t, dir, "BoostDeck", "100", map[string][]byte{
+				"BoostDeck.xml":   []byte(`<pluginApps><pluginApp text="SupraLink"/></pluginApps>`),
+				"libBoostDeck.so": []byte("_ZTV9SupraLink\x00"),
+			})
+			changed := false
+			progress := func(percent int, _ string) {
+				if percent != 75 {
+					return
+				}
+				changed = true
+				var err error
+				if fault == "managed" {
+					err = os.Mkdir(nbtappsPackage, 0700)
+				} else {
+					err = os.WriteFile(filepath.Join(live, "libBoostDeck.so"), []byte("stock"), 0600)
+				}
+				if err != nil {
+					t.Fatal(err)
+				}
+			}
+			_, err := installWithProgress(shellFixture{dir: dir}, bundled, "169.254.21.3", panel{1280, 480}, false, progress, apps[0])
+			if !changed || err == nil {
+				t.Fatalf("changed=%v err=%v", changed, err)
+			}
+			if _, err := os.Stat(filepath.Join(live, "libBoostDeck.so")); err != nil {
+				t.Fatal(err)
+			}
+			for _, path := range []string{"Plugins/SupraLink", "GaugeDeck-install-lock"} {
+				if _, err := os.Stat(filepath.Join(dir, path)); !os.IsNotExist(err) {
+					t.Fatalf("%s: %v", path, err)
+				}
+			}
+		})
+	}
 }
 
 type removalInput struct {
@@ -210,7 +365,7 @@ func TestRemovalReleaseMarker(t *testing.T) {
 }
 
 func TestRemovalRecheckAndVerification(t *testing.T) {
-	for _, fault := range []string{"", "changed", "managed", "locked", "start", "disconnect", "readback", "missing receipt"} {
+	for _, fault := range []string{"", "changed", "managed", "locked", "start", "disconnect", "readback", "missing receipt", "rollback"} {
 		t.Run(fault, func(t *testing.T) {
 			f := &removalFixture{slot: "SupraLink", label: "SupraLink"}
 			preview := removeSupraLink(f, request{CheckOnly: true})

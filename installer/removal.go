@@ -11,8 +11,6 @@ import (
 	"regexp"
 	"strings"
 	"time"
-
-	"golang.org/x/crypto/ssh"
 )
 
 // Earlier Windows installers did not write release metadata. These SHA-256
@@ -114,7 +112,9 @@ func inspectRemoval(r remoteRunner) (removalTarget, error) {
 		}
 		hash := digest(lib)
 		version := pluginVersions[hash]
-		if version == "" && slot == "SupraLink" {
+		// Two releases can share a library. Prefer the installed release tag
+		// when its digest still matches, falling back to the historical map.
+		if slot == "SupraLink" {
 			marker := dir + "/supralink-release.txt"
 			data, err := r.run("test ! -L "+marker+" && { test ! -e "+marker+" || { test -f "+marker+" && cat "+marker+"; }; }", nil, 256)
 			if err != nil {
@@ -140,14 +140,14 @@ func inspectRemoval(r remoteRunner) (removalTarget, error) {
 // The HMI owns the lock from mkdir through cleanup. Its shell reads only
 // the preamble until the exact preview has been checked under that lock.
 // EOF, HUP or a rejected preview runs cleanup without moving the plugin.
-type removalRunner interface {
+type lockedRunner interface {
 	remoteRunner
-	runRemoval(prefix []byte, approve func() ([]byte, error)) ([]byte, error)
+	runLocked(prefix []byte, approve func() ([]byte, error)) ([]byte, error)
 }
 
 const readyLine = "locked\n"
 
-func (r remote) runRemoval(prefix []byte, approve func() ([]byte, error)) ([]byte, error) {
+func (r remote) runLocked(prefix []byte, approve func() ([]byte, error)) ([]byte, error) {
 	_ = r.socket.SetDeadline(time.Now().Add(8 * time.Second))
 	session, err := r.client.NewSession()
 	if err != nil {
@@ -194,7 +194,7 @@ func exchangeRemoval(input io.WriteCloser, output io.Reader, prefix []byte, appr
 	}
 	var ready [len(readyLine)]byte
 	if _, err := io.ReadFull(output, ready[:]); err != nil || string(ready[:]) != readyLine {
-		return nil, errors.New("The HMI did not confirm the removal lock")
+		return nil, errors.New("The HMI did not confirm the installer lock")
 	}
 	body, err := approve()
 	if err != nil {
@@ -210,7 +210,7 @@ func exchangeRemoval(input io.WriteCloser, output io.Reader, prefix []byte, appr
 	return io.ReadAll(io.LimitReader(output, 2048))
 }
 
-func removeSupraLink(r removalRunner, in request) (out outcome) {
+func removeSupraLink(r lockedRunner, in request) (out outcome) {
 	progress := in.progress
 	if progress == nil {
 		progress = func(int, string) {}
@@ -259,10 +259,9 @@ func removeSupraLink(r removalRunner, in request) (out outcome) {
 	}
 	progress(40, "Rechecking the confirmed installation")
 	prefix, body := transactionParts(tx, nil, true, in.KeepSettings)
-	prefix = append(prefix, "echo locked\n"...)
 	var target removalTarget
 	approved := false
-	moved, err := r.runRemoval(prefix, func() ([]byte, error) {
+	moved, err := r.runLocked(append(prefix, lockReady...), func() ([]byte, error) {
 		checked, err := inspectRemoval(r)
 		if err != nil {
 			return nil, err
@@ -272,15 +271,12 @@ func removeSupraLink(r removalRunner, in request) (out outcome) {
 		}
 		target = checked
 		progress(65, "Backing up SupraLink and verifying removal")
-		// A truncated second write must never run a partial transaction.
-		script := append([]byte("{\napps='"+target.slot+":'\n"), body...)
 		approved = true
-		return append(script, "}\n"...), nil
+		return approvedTransaction([]string{target.slot + ":"}, body), nil
 	})
 	if err != nil {
 		result := fail(err)
-		var exit *ssh.ExitError
-		if approved && (!errors.As(err, &exit) || exit.Signal() != "" || strings.Contains(err.Error(), "Could not release the install lock")) {
+		if approved && transactionUnconfirmed(err) {
 			result.State = "unconfirmed"
 		}
 		result.Message += " If the installer remains locked, inspect " + installLock + " before retrying."

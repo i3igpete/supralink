@@ -559,15 +559,15 @@ func (e *blockedInstall) Error() string {
 	return "The install lock already exists.\n\n" + e.report
 }
 
-func install(r remoteRunner, source fs.FS, gateway string, screen panel, recoverLock bool, selection ...plugin) (string, error) {
+func install(r lockedRunner, source fs.FS, gateway string, screen panel, recoverLock bool, selection ...plugin) (string, error) {
 	return installWithProgress(r, source, gateway, screen, recoverLock, nil, selection...)
 }
 
-func installWithProgress(r remoteRunner, source fs.FS, gateway string, screen panel, recoverLock bool, progress func(int, string), selection ...plugin) (string, error) {
+func installWithProgress(r lockedRunner, source fs.FS, gateway string, screen panel, recoverLock bool, progress func(int, string), selection ...plugin) (string, error) {
 	return installRelease(r, "", source, gateway, screen, recoverLock, progress, selection...)
 }
 
-func installRelease(r remoteRunner, release string, source fs.FS, gateway string, screen panel, recoverLock bool, progress func(int, string), selection ...plugin) (string, error) {
+func installRelease(r lockedRunner, release string, source fs.FS, gateway string, screen panel, recoverLock bool, progress func(int, string), selection ...plugin) (string, error) {
 	if progress == nil {
 		progress = func(int, string) {}
 	}
@@ -605,6 +605,7 @@ func installRelease(r remoteRunner, release string, source fs.FS, gateway string
 		return "", err
 	}
 	entries := publicationEntries(selection)
+	migrateLegacy := false
 	if slices.Contains(selection, apps[0]) {
 		if _, err := r.run("test ! -e "+nbtappsPackage+" && test ! -L "+nbtappsPackage, nil, 128); err != nil {
 			return "", errors.New("SupraLink was installed with NBTApps. Update or remove it in the NBTApps app instead.")
@@ -615,6 +616,7 @@ func installRelease(r remoteRunner, release string, source fs.FS, gateway string
 		}
 		chosen := slices.ContainsFunc(selection, func(app plugin) bool { return app.name == legacySlot })
 		if retire && !chosen {
+			migrateLegacy = true
 			// Retire the old copy first, so its settings are in the transaction
 			// folder when SupraLink is published and a rollback restores both.
 			entries = append([]string{legacySlot + ":"}, entries...)
@@ -682,10 +684,26 @@ func installRelease(r remoteRunner, release string, source fs.FS, gateway string
 	// Keep the lock and rollback in one QNX shell. Pass the script over stdin
 	// so SSH only has to execute a short, fixed command.
 	progress(75, "Backing up and publishing the dashboard")
-	if _, err := r.run("/bin/sh -s", menuTransactionScript(tx, entries), 1024); err != nil {
+	if migrateLegacy {
+		// Staging can take long enough for another installer to replace the
+		// shared BoostDeck slot. Check ownership again while holding the lock.
+		prefix, body := transactionParts(tx, nil, false, false)
+		_, err = r.runLocked(append(prefix, lockReady...), func() ([]byte, error) {
+			retire, err := legacySupraLink(r)
+			if err != nil {
+				return nil, err
+			}
+			if !retire {
+				return nil, errors.New("The BoostDeck folder changed during staging. Check the dashboard again.")
+			}
+			return approvedTransaction(entries, body), nil
+		})
+	} else {
+		_, err = r.run("/bin/sh -s", menuTransactionScript(tx, entries), 1024)
+	}
+	if err != nil {
 		// A disconnect can lose the reply after the transaction committed.
-		var exit *ssh.ExitError
-		if !errors.As(err, &exit) || exit.Signal() != "" {
+		if transactionUnconfirmed(err) {
 			return tx, fmt.Errorf("%w Publication result unavailable: %w", errInstallUnconfirmed, err)
 		}
 		return tx, fmt.Errorf("publication was interrupted: %w", err)
@@ -903,6 +921,21 @@ func menuTransactionScript(tx string, names []string) []byte {
 	return append(prefix, body...)
 }
 
+const lockReady = "echo locked || exit 1\n"
+
+// A truncated second write must never run a partial transaction.
+func approvedTransaction(entries []string, body []byte) []byte {
+	script := append([]byte("{\napps='"+strings.Join(entries, " ")+"'\n"), body...)
+	return append(script, "}\n"...)
+}
+
+func transactionUnconfirmed(err error) bool {
+	var exit *ssh.ExitError
+	return !errors.As(err, &exit) || exit.Signal() != "" ||
+		strings.Contains(err.Error(), "Rollback needs inspection") ||
+		strings.Contains(err.Error(), "Could not release the install lock")
+}
+
 func transactionParts(tx string, names []string, removing, keep bool) ([]byte, []byte) {
 	var script bytes.Buffer
 	fmt.Fprintf(&script, "removing=%t\nkeep=%t\npackage=%s\n", removing, keep, nbtappsPackage)
@@ -917,6 +950,7 @@ paths() {
     fresh="$tx/fresh-$app"
 }
 cleanup() {
+    trap '' HUP INT TERM
     if test "$locked" = 0; then return; fi
     rollback_failed=0
     if test "$done_ok" = 0; then
@@ -954,9 +988,13 @@ cleanup() {
 }
 locked=0
 done_ok=0
+stopped=0
+trap '' PIPE
 trap cleanup 0
-trap 'fail "Publication received a stop signal."' HUP INT TERM
-if ! mkdir "$lock"; then
+# Defer a stop until we know whether the lock is ours. Shield mkdir as
+# well so a group hangup cannot kill it between creation and exit.
+trap 'stopped=1' HUP INT TERM
+if ! (trap '' HUP INT TERM; mkdir "$lock"); then
     if test -e "$lock" || test -L "$lock"; then
         fail 'The install lock already exists. Check for an active or interrupted install before retrying.'
     fi
@@ -964,14 +1002,21 @@ if ! mkdir "$lock"; then
 else
     locked=1
 fi
+trap 'fail "Publication received a stop signal."' HUP INT TERM
+test "$stopped" = 0 || fail 'Publication received a stop signal.'
 `)
 	prefix := script.Bytes()
 	script = bytes.Buffer{}
 	script.WriteString(`test ! -L "$root/Plugins" || fail 'The Plugins folder is a symbolic link.'
 mkdir -p "$root/Plugins" || fail 'Could not create the Plugins folder.'
-if test "$removing" = true; then
-    test ! -e "$package" && test ! -L "$package" || fail 'Use NBTApps to remove SupraLink.'
-fi
+# Check ownership before moving any entry, including a legacy slot
+# that precedes the standalone dashboard in the publication order.
+for entry in $apps; do
+    if test "$removing" = true || test "${entry%%:*}" = SupraLink; then
+        test ! -e "$package" && test ! -L "$package" || fail 'Use NBTApps to manage SupraLink.'
+        break
+    fi
+done
 for entry in $apps; do
     app=${entry%%:*}
     worker=${entry#*:}
@@ -1005,7 +1050,7 @@ for entry in $apps; do
                     fail "Could not save settings for reinstall."
             fi
         fi
-        echo "$app"
+        echo "$app" || fail 'Could not report the backup.'
         continue
     fi
     if test "$app" = SupraLink; then

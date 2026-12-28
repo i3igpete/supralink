@@ -99,12 +99,13 @@ type shellFixture struct {
 	corruptStagedRead   bool
 }
 
+const missingUtilities = "printf() { return 126; }\nls() { return 126; }\nrmdir() { echo 'rmdir: cannot execute - No such file or directory' >&2; return 126; }\nmv() { return 126; }\n"
+
 func (f shellFixture) run(command string, input []byte, _ int) ([]byte, error) {
 	if command == "uname -a" {
 		return []byte("QNX hu-omap 6.5.0 TI-OMAP5432-uEVM armle"), nil
 	}
 	// Simulate the head unit with real local shell/filesystem semantics.
-	const missingUtilities = "printf() { return 126; }\nls() { return 126; }\nrmdir() { echo 'rmdir: cannot execute - No such file or directory' >&2; return 126; }\nmv() { return 126; }\n"
 	cmd := strings.ReplaceAll(command, root, f.dir)
 	if strings.HasSuffix(command, "/"+fileOpsName+" check") {
 		start := strings.LastIndex(cmd, " && ")
