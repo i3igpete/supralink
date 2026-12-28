@@ -16,25 +16,37 @@ evidence, citations, signal caveats, and screenshot reviews follow below.
    - **Source reasoning:** Liu & Shen (2025) found horizontal bars and semicircles outperformed full circular dials in timed reading; adding a pointer on top of a progress bar did not improve accuracy further. NHTSA DOT HS 812 360 matches analog/graded forms to range/trend and digits to exact values.
    - **iDrive implementation:** Default to a **prominent numeric readout + one simple horizontal bar** (or semicircle where footprint favors it, e.g., Overview boost). Avoid ~260–270° circular dials for quick-check engine vitals. Use sparse ticks (endpoints + key limits only) and do not layer a redundant needle on top of a filled bar.
 
+   ![Principle 1 — Bad vs Good gauge form](previews/principles/p01-form.svg)
+
 2. **Design Principle 2 — Size glyphs and units for real driver viewing distance, not desktop previews.**
    - **Source reasoning:** MIL-STD-1472H §§5.17.18.2 / 5.17.18.6 require ≥2.9 mrad (10 arcmin) minimum and 4.5 mrad (15.5 arcmin) preferred visible character/symbol height. SAE J1757-1 (§3.17, §3.33) notes `1280 × 480` is *addressability*, not PPI.
    - **iDrive implementation:** On the 8.8″ `1280 × 480` panel (~155.3 PPI, ~0.164 mm pitch), target **15 px min / 23 px preferred actual capital-glyph height** at 800 mm (see table below). Keep thick, high-contrast digits **and** adjacent units (`°F`, `°C`, `PSI`, `°CA`, `g`, `λ`, `s`) — never tuck tiny units inside rings where daylight glare erases them.
+
+   ![Principle 2 — Bad vs Good glyph and unit sizing](previews/principles/p02-glyph-units.svg)
 
 3. **Design Principle 3 — Group integrated signals tightly; separate independent tasks.**
    - **Source reasoning:** Wickens & Carswell (1995) Proximity Compatibility Principle (PCP, pp. 473–476, 491): high display proximity helps *Boolean* ("are all vitals safe?") and *computational* (`Coolant − Radiator ΔT`, `Oil Pressure` vs floor) integration; low display proximity protects independent reading.
    - **iDrive implementation:** On `06 · Trackday`, group the 4 critical vitals (`Oil Temp`, `Coolant Temp`, `Trans Temp`, `Oil Pressure` / `Diff Temp`) in one uniform 2×2 grid. Keep the **G-meter coaching plot** clearly separated on the left with a distinct shape and non-alert color scale.
 
+   ![Principle 3 — Bad vs Good task proximity](previews/principles/p03-proximity.svg)
+
 4. **Design Principle 4 — Minimize Information Access Cost (IAC) by keeping legends and status local.**
    - **Source reasoning:** Wickens & Carswell (1995, pp. 479–480, 487, 489; citing Milroy & Poulton, 1978 & Andre & Wickens, 1991): scanning distant panels/banners competes with working memory, especially during integration.
    - **iDrive implementation:** Place units, `Warn`/`Crit` ticks, modeled-floor RPM context, and **`STALE` / `NO DATA` / `NO SOURCE`** badges **inside the affected card**. When a global alert banner appears (like `supra-live`), **also highlight the triggering tile directly** so the eye never hunts for it.
+
+   ![Principle 4 — Bad vs Good local alert status](previews/principles/p04-local-status.svg)
 
 5. **Design Principle 5 — Use emergent features and dimensional integrality only when mapped to task meaning.**
    - **Source reasoning:** Wickens & Carswell (1995, pp. 480–482, 485–486): homogeneous aligned codes produce perceptual *alignment/symmetry* outliers automatically; a 2D `x,y` point speeds combined reading while exact axis numbers protect focused checks (Goettl et al., 1991).
    - **iDrive implementation:** On `04 · Ignition`, align all 6 cylinder bars on identical scales around one shared zero (`°CA`, never `°KW`). On `05 · G Meter` & `06 · Trackday`, keep the single 2D acceleration-vector plot (`0.5 / 1.0 / 1.5 / 2.0 g` rings + `L`/`R`/`+g`/`−g` labels + optional tracer persistence) paired with signed `LAT`, `LONG`, and derived `TOTAL` readouts (clamp `-0.00` → `0.00`).
 
+   ![Principle 5 — Bad vs Good emergent alignment](previews/principles/p05-emergent-alignment.svg)
+
 6. **Design Principle 6 — Combine heterogeneous cues inside one card with zero cue conflicts.**
    - **Source reasoning:** Wickens & Carswell (1995, pp. 482–483, 490; Stroop effect, MacLeod, 1991): combining *length + semantic color + number + badge* inside one object allows low-cost parallel reading — provided cues agree.
    - **iDrive implementation:** Card border, numeric color, bar fill, icon color, and status banners must **always** match the reading's actual state. Never show `"OK - ALL SYSTEMS NORMAL"` over amber tiles (`CalgonDD Boost`), green wheel outlines on hot/cold tires (`CalgonDD Tyres`), or normal bars filled solid red (`Sport HUD`).
+
+   ![Principle 6 — Bad vs Good cue consistency](previews/principles/p06-cue-consistency.svg)
 
 7. **Design Principle 7 — Enforce strict, state-driven color semantics (≤4 hues, zero decorative orange/red).**
    - **Source reasoning:** NHTSA DOT HS 812 360 caps codes at ≤4 with conventional warning meanings and redundant non-color cues. Wickens & Carswell (1995, pp. 484–485) show unique colors speed search (*low target-distractor similarity*). Real photos (`iDriveDeck` night amber, `pondntw` carbon red, `SupraMKV #71` red skin, `supra-live` red boost channel) prove decorative amber/red destroys alert pop.
@@ -46,25 +58,37 @@ evidence, citations, signal caveats, and screenshot reviews follow below.
      - **Muted gray + badge:** `STALE` / `NO DATA` / `NO SOURCE`.
      Standardize terminology on **`Warn`** and **`Critical`** (not `Caut` / `Hot`).
 
+   ![Principle 7 — Bad vs Good color semantics](previews/principles/p07-color-semantics.svg)
+
 8. **Design Principle 8 — Preserve visual momentum across sibling pages and units.**
    - **Source reasoning:** Wickens & Carswell (1995, p. 483; citing Woods, 1984 & Aretz, 1991): consistent spatial mapping eliminates mental transformations when switching views.
    - **iDrive implementation:** Keep identical units, left→right bar direction, `Blue/Green/Amber/Red` meaning, and G-meter ring scale/axis orientation across `Overview`, `Oil & Cooling`, `G Meter`, and `Trackday`. Preserve existing controller/swipe navigation and familiar page names.
+
+   ![Principle 8 — Bad vs Good visual momentum](previews/principles/p08-visual-momentum.svg)
 
 9. **Design Principle 9 — Eliminate clutter, decorative textures, and permanent settings rows.**
    - **Source reasoning:** Wickens & Carswell (1995, pp. 484–485, 489): elements within ~1° of visual angle without clear segregation degrade *both* focused and integrated reading. Every extra bezel/button competes on a short 480 px screen.
    - **iDrive implementation:** Use flat dark panels with calm spacing. Skip skeuomorphic bezels, gears, piston animations, carbon weaves, and background grids on driving screens (reserve rich schematics for parked/paddock views like `SYSTEM`). Keep infrequent controls (units, reset peaks, settings) in **Options menus**, not permanent bottom/side button rows.
 
+   ![Principle 9 — Bad vs Good chrome and clutter](previews/principles/p09-clutter-chrome.svg)
+
 10. **Design Principle 10 — Separate live, interpolated, stale, estimated, and unavailable data.**
     - **Source reasoning:** Human-factors honesty & SupraLink polling rules (`docs/DASHBOARD_POLLING.md`): a held or interpolated value must never masquerade as a fresh ECU sample, and missing data must never look like zero.
     - **iDrive implementation:** Tag held values **`STALE`** in muted gray; show **`--`** with **`NO DATA`** / **`NO SOURCE`** and blank/mute the fill track (never leave a bright scale under `--`, as in `Sport HUD`). Label forecasts/estimates clearly. Keep a compact transport/cadence indicator where helpful (e.g., `• MOST` / `• DME 24 HZ`). If animating a needle/bar between samples (`supra-live`), never interpolate numeric readouts, warning checks, peaks, or logs.
+
+    ![Principle 10 — Bad vs Good data states](previews/principles/p10-data-states.svg)
 
 11. **Design Principle 11 — Design for daylight contrast collapse and specular glare, not dark monitors.**
     - **Source reasoning:** SAE J1757-1 (§3.7, §4.1, Table 1A, Table E1, pp. 4, 11–12, 23–24, 35): ambient reflections collapse contrast ratio (`CR`) from `17.6:1` (`2.8 klx`) down to `5.6:1` (`10 klx`) and `2.0:1` (`45 klx` direct sun) under a 455 mm diffuse white-shirt reflection; windows/clothing form the VCSS (§4.1.2.2).
     - **iDrive implementation:** Never rely on hairline 1 px borders, faint gray ticks, or subtle dim zone fills alone to carry limits or state. Use thick, bright glyphs and solid active bar fills that survive glare streaks across the panel. Verify *every* color-on-dark pair (`Blue`/`Green`/`Amber`/`Red`/`Muted`), not only white-on-black.
 
+    ![Principle 11 — Bad vs Good daylight glare resilience](previews/principles/p11-daylight-glare.svg)
+
 12. **Design Principle 12 — Manage luminance balance, non-linear brightness, and off-axis / sunglass viewing.**
     - **Source reasoning:** SAE J1757-1 (§3.22, §3.31, §5.1–5.4, §6, pp. 7, 9–10, 24–28): keep display-to-surround luminance balance within **`10:1` to `1:10`**; perceived brightness scales ~cube root of luminance (dark RGB steps collapse); target clearly observable separation (`≥10 JND`, `> Δu'v' = 0.04` when cards don't touch); check `20°+` off-axis viewing cone extremes and static burn-in.
     - **iDrive implementation:** Keep dark backgrounds at night (no blinding full-white screens), avoid dim dark-red accents on black, separate states with *both* brightness and hue shifts, and validate with the 6-step parked-car checklist below (including polarized sunglasses, which SAE J1757-1 excludes).
+
+    ![Principle 12 — Bad vs Good luminance balance](previews/principles/p12-luminance-balance.svg)
 
 ### Character-height reference (MIL-STD-1472H §§5.17.18.2, 5.17.18.6)
 

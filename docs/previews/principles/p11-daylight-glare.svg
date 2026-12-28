@@ -1,0 +1,25 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 720 176" width="720" height="176" font-family="Segoe UI, Arial, sans-serif">
+  <rect width="720" height="176" rx="10" fill="#070e12"/>
+  <rect x="10" y="10" width="340" height="156" rx="8" fill="#0d161c" stroke="#5b2830" stroke-width="1.5"/>
+  <rect x="370" y="10" width="340" height="156" rx="8" fill="#0d161c" stroke="#245c47" stroke-width="1.5"/>
+  <rect x="20" y="18" width="54" height="20" rx="5" fill="#3b151a" stroke="#ff5969" stroke-width="1"/>
+  <text x="47" y="32" fill="#ff5969" font-size="11" font-weight="700" text-anchor="middle">BAD</text>
+  <rect x="380" y="18" width="60" height="20" rx="5" fill="#113026" stroke="#49b88d" stroke-width="1"/>
+  <text x="410" y="32" fill="#49b88d" font-size="11" font-weight="700" text-anchor="middle">GOOD</text>
+  <text x="82" y="32" fill="#b4c5cc" font-size="11">Thin gray labels vanish in glare</text>
+  <rect x="26" y="48" width="308" height="92" rx="7" fill="#1a2429" stroke="#324148"/>
+  <text x="42" y="72" fill="#6f8088" font-size="10" font-weight="400">OIL PRESSURE</text>
+  <text x="42" y="104" fill="#7c8f98" font-size="22" font-weight="300">70 psi</text>
+  <rect x="42" y="116" width="276" height="4" rx="2" fill="#3a4c55"/>
+  <polygon points="105,48 235,48 165,140 35,140" fill="#ffffff" opacity="0.24"/>
+  <text x="180" y="158" fill="#9aadb5" font-size="10" text-anchor="middle">CR collapses ~17:1 &#8594; 2:1 under 45 klx sun</text>
+
+  <text x="448" y="32" fill="#b4c5cc" font-size="11">Bold bright digits &amp; solid fills survive</text>
+  <rect x="386" y="48" width="308" height="92" rx="7" fill="#1a2429" stroke="#49b88d" stroke-width="1.8"/>
+  <text x="402" y="72" fill="#dce7ec" font-size="12" font-weight="700">OIL PRESSURE</text>
+  <text x="402" y="106" fill="#49b88d" font-size="30" font-weight="700">70 PSI</text>
+  <rect x="402" y="115" width="276" height="14" rx="7" fill="#143c2f"/>
+  <rect x="402" y="115" width="206" height="14" rx="7" fill="#49b88d"/>
+  <polygon points="465,48 595,48 525,140 395,140" fill="#ffffff" opacity="0.20"/>
+  <text x="540" y="158" fill="#b4c5cc" font-size="10" text-anchor="middle">Thick strokes stay readable through glare</text>
+</svg>

@@ -1,0 +1,38 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 720 176" width="720" height="176" font-family="Segoe UI, Arial, sans-serif">
+  <rect width="720" height="176" rx="10" fill="#070e12"/>
+  <rect x="10" y="10" width="340" height="156" rx="8" fill="#0d161c" stroke="#5b2830" stroke-width="1.5"/>
+  <rect x="370" y="10" width="340" height="156" rx="8" fill="#0d161c" stroke="#245c47" stroke-width="1.5"/>
+  <rect x="20" y="18" width="54" height="20" rx="5" fill="#3b151a" stroke="#ff5969" stroke-width="1"/>
+  <text x="47" y="32" fill="#ff5969" font-size="11" font-weight="700" text-anchor="middle">BAD</text>
+  <rect x="380" y="18" width="60" height="20" rx="5" fill="#113026" stroke="#49b88d" stroke-width="1"/>
+  <text x="410" y="32" fill="#49b88d" font-size="11" font-weight="700" text-anchor="middle">GOOD</text>
+  <text x="82" y="32" fill="#b4c5cc" font-size="11">Ornate bezels + permanent button row</text>
+  <rect x="26" y="46" width="308" height="100" rx="6" fill="#12181c" stroke="#5b6d77" stroke-width="2"/>
+  <circle cx="96" cy="84" r="24" fill="#1b262c" stroke="#8ea0aa" stroke-width="3"/>
+  <circle cx="180" cy="84" r="24" fill="#1b262c" stroke="#8ea0aa" stroke-width="3"/>
+  <circle cx="264" cy="84" r="24" fill="#1b262c" stroke="#8ea0aa" stroke-width="3"/>
+  <text x="180" y="88" fill="#6f838c" font-size="8" text-anchor="middle">GEARS</text>
+  <rect x="34" y="118" width="54" height="20" rx="3" fill="#23323a" stroke="#5b6d77"/>
+  <text x="61" y="131" fill="#b4c5cc" font-size="8" text-anchor="middle">MENU</text>
+  <rect x="94" y="118" width="54" height="20" rx="3" fill="#23323a" stroke="#5b6d77"/>
+  <text x="121" y="131" fill="#b4c5cc" font-size="8" text-anchor="middle">STYLE</text>
+  <rect x="154" y="118" width="54" height="20" rx="3" fill="#23323a" stroke="#5b6d77"/>
+  <text x="181" y="131" fill="#b4c5cc" font-size="8" text-anchor="middle">UNITS</text>
+  <rect x="214" y="118" width="54" height="20" rx="3" fill="#23323a" stroke="#5b6d77"/>
+  <text x="241" y="131" fill="#b4c5cc" font-size="8" text-anchor="middle">PEAKS</text>
+  <rect x="274" y="118" width="54" height="20" rx="3" fill="#23323a" stroke="#5b6d77"/>
+  <text x="301" y="131" fill="#b4c5cc" font-size="8" text-anchor="middle">RESET</text>
+  <text x="180" y="159" fill="#9aadb5" font-size="9" text-anchor="middle">Steals ~20% of 480 px driving viewport</text>
+
+  <text x="448" y="32" fill="#b4c5cc" font-size="11">Flat dark UI; settings live in Options</text>
+  <rect x="386" y="46" width="308" height="100" rx="6" fill="#091015" stroke="#334c58"/>
+  <rect x="398" y="56" width="136" height="80" rx="6" fill="#0b141a" stroke="#2c4450"/>
+  <text x="412" y="74" fill="#b4c5cc" font-size="9" font-weight="700">OIL TEMP</text>
+  <text x="412" y="106" fill="#49b88d" font-size="24" font-weight="700">221 &#176;F</text>
+  <rect x="412" y="114" width="108" height="9" rx="4" fill="#49b88d"/>
+  <rect x="546" y="56" width="136" height="80" rx="6" fill="#0b141a" stroke="#2c4450"/>
+  <text x="560" y="74" fill="#b4c5cc" font-size="9" font-weight="700">COOLANT</text>
+  <text x="560" y="106" fill="#49b88d" font-size="24" font-weight="700">205 &#176;F</text>
+  <rect x="560" y="114" width="108" height="9" rx="4" fill="#49b88d"/>
+  <text x="540" y="159" fill="#b4c5cc" font-size="9" text-anchor="middle">Full display height reserved for live telemetry</text>
+</svg>
