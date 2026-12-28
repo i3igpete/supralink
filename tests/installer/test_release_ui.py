@@ -655,6 +655,16 @@ def test_uninstall_preview_and_confirmation():
                 assert requests[-1][field] == preview[field]
             page.locator("#done").click()
 
+        reply = preview
+        page.locator("#uninstall").click()
+        expect(page.locator("#keepSettings")).to_be_visible()
+        page.route("**/app/install", lambda route: route.fulfill(
+            content_type="application/x-ndjson", body='{"BackupPath":"/recovery-92"}\n'), times=1)
+        page.locator("#next").click()
+        expect(page.locator("#detailsTitle")).to_have_text("Removal unconfirmed")
+        expect(page.locator("#errorText")).to_contain_text("/recovery-92")
+        page.locator("#done").click()
+
         reply = {"State": "absent", "Message": "Already absent"}
         page.locator("#uninstall").click()
         expect(page.locator("#vehicleStatus")).to_have_text("Already absent")

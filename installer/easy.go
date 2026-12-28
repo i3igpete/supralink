@@ -8,6 +8,7 @@ import (
 )
 
 type request struct {
+	transaction                         func(string) error
 	progress                            func(int, string)
 	DownloadID                          string
 	RemovalID                           string

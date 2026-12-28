@@ -690,7 +690,7 @@ function progress(value,phase) {
   $('percent').textContent=value+'%';
   $('progress').value=value;
 }
-async function installResponse(request, onProgress) {
+async function installResponse(request, onProgress, onBackup) {
   const response=await post('install',request,'application/x-ndjson');
   if(!response.headers.get('content-type')?.includes('application/x-ndjson'))return response.json();
   const reader=response.body.pipeThrough(new TextDecoderStream()).getReader();
@@ -704,6 +704,7 @@ async function installResponse(request, onProgress) {
       while((end=buffer.indexOf('\n'))>=0){
         const event=JSON.parse(buffer.slice(0,end));buffer=buffer.slice(end+1);
         if(event.Result)return event.Result;
+        if(event.BackupPath){onBackup(event.BackupPath);continue}
         onProgress(event.Percent,event.Phase);
       }
     }
@@ -724,7 +725,7 @@ async function run(request, version=checkVersion) {
   const removing=!!request.Uninstall;
   const operation=removing?'Removal':'Installation';
   const writing=!request.CheckOnly;
-  let lastStep = '';
+  let lastStep = '', backupPath = '';
   if(writing){
     $('keepOption').hidden=true;
     $('promptTitle').textContent=removing?'Uninstalling SupraLink':'Installing SupraLink';
@@ -740,7 +741,7 @@ async function run(request, version=checkVersion) {
     const response = writing ? installResponse(request, (percent, phase) => {
       lastStep = phase;
       progress(percent, phase);
-    }) : post('install',request).then(r=>r.json());
+    }, path=>{backupPath=path}) : post('install',request).then(r=>r.json());
     delete request.ServicePassword;
     $('password').value='';
     const r=await response;
@@ -803,7 +804,7 @@ async function run(request, version=checkVersion) {
       openDetails('receipt');
     }
   } catch(e){
-    if (writing) showInstallError(operation+' unconfirmed', e.message, lastStep);
+    if (writing) showInstallError(operation+' unconfirmed', e.message+(backupPath?' Transaction folder: '+backupPath:''), lastStep);
     else {checked=null;dismiss();displayStatus('vehicleStatus',e.message,'fail')}
   }
   finally {if(!promptAction){busy=false;controls()}}

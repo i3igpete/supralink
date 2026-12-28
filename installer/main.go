@@ -199,6 +199,12 @@ func main() {
 					}{percent, phase})
 					_ = http.NewResponseController(w).Flush()
 				}
+				in.transaction = func(path string) error {
+					if err := enc.Encode(struct{ BackupPath string }{path}); err != nil {
+						return err
+					}
+					return http.NewResponseController(w).Flush()
+				}
 				in.progress(0, "Connecting to the head unit")
 				result := perform(in, build)
 				_ = enc.Encode(struct{ Result outcome }{result})

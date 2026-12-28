@@ -1,13 +1,16 @@
 package main
 
 import (
+	"bytes"
 	"crypto/rand"
 	"encoding/hex"
 	"encoding/xml"
 	"errors"
 	"fmt"
+	"io"
 	"regexp"
 	"strings"
+	"time"
 
 	"golang.org/x/crypto/ssh"
 )
@@ -41,12 +44,40 @@ func removalHost(r remoteRunner) error {
 	return nil
 }
 
+func pluginLabel(layout []byte) (string, error) {
+	var description struct {
+		XMLName xml.Name `xml:"pluginApps"`
+		Apps    []struct {
+			Text string `xml:"text,attr"`
+		} `xml:"pluginApp"`
+	}
+	if xml.Unmarshal(layout, &description) != nil || len(description.Apps) != 1 {
+		return "", errors.New("expected a single plugin menu")
+	}
+	return description.Apps[0].Text, nil
+}
+
+// The legacy slot's manifest and connector are shared with genuine BoostDeck.
+// All six tagged legacy SupraLink libraries export this C++ vtable.
+func legacyLibrary(lib []byte) bool {
+	return bytes.Contains(lib, []byte("_ZTV9SupraLink\x00"))
+}
+
+func readPluginFile(r remoteRunner, dir, name string, limit int) ([]byte, error) {
+	p := dir + "/" + name
+	return r.run("test -f "+p+" && test ! -L "+p+" && cat "+p, nil, limit)
+}
+
 func inspectRemoval(r remoteRunner) (removalTarget, error) {
 	var target removalTarget
 	if _, err := r.run("test ! -e "+nbtappsPackage+" && test ! -L "+nbtappsPackage, nil, 128); err != nil {
 		return target, errors.New("Cannot rule out an NBTApps installation. Remove managed copies in NBTApps.")
 	}
-	for _, slot := range []string{"SupraLink", legacySlot} {
+	for _, app := range apps {
+		slot := app.name
+		if slot != "SupraLink" && slot != legacySlot {
+			continue
+		}
 		dir := root + "/Plugins/" + slot
 		present, err := r.run("test ! -L "+dir+" && { if test -e "+dir+"; then test -d "+dir+" && echo present; fi; }", nil, 64)
 		if err != nil {
@@ -58,40 +89,27 @@ func inspectRemoval(r remoteRunner) (removalTarget, error) {
 		if strings.TrimSpace(string(present)) != "present" {
 			return target, errors.New("Unexpected plugin directory response.")
 		}
-		read := func(name string, limit int) ([]byte, error) {
-			p := dir + "/" + name
-			return r.run("test -f "+p+" && test ! -L "+p+" && cat "+p, nil, limit)
-		}
-		layout, err := read(slot+".xml", 4<<20)
-		var description struct {
-			XMLName xml.Name `xml:"pluginApps"`
-			Apps    []struct {
-				Text string `xml:"text,attr"`
-			} `xml:"pluginApp"`
-		}
-		if err != nil || xml.Unmarshal(layout, &description) != nil || len(description.Apps) != 1 {
+		layout, err := readPluginFile(r, dir, slot+".xml", 4<<20)
+		label, parseErr := pluginLabel(layout)
+		if err != nil || parseErr != nil {
 			return target, fmt.Errorf("Cannot verify the %s menu layout.", slot)
 		}
-		if slot == legacySlot && description.Apps[0].Text == "BoostDeck" {
+		if slot == legacySlot && label == "BoostDeck" {
 			continue
 		}
-		connector := "130"
-		if slot == legacySlot {
-			connector = "100"
-		}
-		raw, err := read(slot+".manifest", 65536)
+		raw, err := readPluginFile(r, dir, slot+".manifest", 65536)
 		var m struct {
 			XMLName xml.Name `xml:"plugin"`
 			manifest
 		}
-		if description.Apps[0].Text != "SupraLink" || err != nil || xml.Unmarshal(raw, &m) != nil || m.Name != slot || strings.TrimSpace(m.Connector) != connector {
+		if label != "SupraLink" || err != nil || xml.Unmarshal(raw, &m) != nil || m.Name != slot || strings.TrimSpace(m.Connector) != app.connector {
 			return target, fmt.Errorf("The %s menu does not match a SupraLink installation.", slot)
 		}
 		if target.slot != "" {
 			return target, errors.New("Both standalone and legacy SupraLink are present. Inspect both folders before removing either.")
 		}
-		lib, err := read("lib"+slot+".so", 32<<20)
-		if err != nil || len(lib) == 0 {
+		lib, err := readPluginFile(r, dir, "lib"+slot+".so", 32<<20)
+		if err != nil || len(lib) == 0 || (slot == legacySlot && !legacyLibrary(lib)) {
 			return target, fmt.Errorf("Cannot verify the %s plugin library.", slot)
 		}
 		hash := digest(lib)
@@ -119,7 +137,80 @@ func inspectRemoval(r remoteRunner) (removalTarget, error) {
 	return target, nil
 }
 
-func removeSupraLink(r remoteRunner, in request) (out outcome) {
+// The HMI owns the lock from mkdir through cleanup. Its shell reads only
+// the preamble until the exact preview has been checked under that lock.
+// EOF, HUP or a rejected preview runs cleanup without moving the plugin.
+type removalRunner interface {
+	remoteRunner
+	runRemoval(prefix []byte, approve func() ([]byte, error)) ([]byte, error)
+}
+
+const readyLine = "locked\n"
+
+func (r remote) runRemoval(prefix []byte, approve func() ([]byte, error)) ([]byte, error) {
+	_ = r.socket.SetDeadline(time.Now().Add(8 * time.Second))
+	session, err := r.client.NewSession()
+	if err != nil {
+		return nil, err
+	}
+	defer session.Close()
+	input, err := session.StdinPipe()
+	if err != nil {
+		return nil, err
+	}
+	output, err := session.StdoutPipe()
+	if err != nil {
+		return nil, err
+	}
+	stderr := bounded{limit: 2048}
+	session.Stderr = &stderr
+	cmd := "/bin/sh -s"
+	if r.split {
+		cmd = "on -f hu-omap /bin/sh -s"
+	}
+	if err = session.Start(cmd); err != nil {
+		return nil, err
+	}
+	reply, sendErr := exchangeRemoval(input, output, prefix, approve)
+	waitErr := session.Wait()
+	if waitErr != nil {
+		if detail := strings.TrimSpace(stderr.data.String()); detail != "" {
+			waitErr = fmt.Errorf("%w: %s", waitErr, detail)
+		}
+		return nil, errors.Join(sendErr, waitErr)
+	}
+	return reply, sendErr
+}
+
+func exchangeRemoval(input io.WriteCloser, output io.Reader, prefix []byte, approve func() ([]byte, error)) ([]byte, error) {
+	closed := false
+	defer func() {
+		if !closed {
+			_ = input.Close()
+		}
+	}()
+	if _, err := input.Write(prefix); err != nil {
+		return nil, err
+	}
+	var ready [len(readyLine)]byte
+	if _, err := io.ReadFull(output, ready[:]); err != nil || string(ready[:]) != readyLine {
+		return nil, errors.New("The HMI did not confirm the removal lock")
+	}
+	body, err := approve()
+	if err != nil {
+		return nil, err
+	}
+	if _, err = input.Write(body); err != nil {
+		return nil, err
+	}
+	closed = true
+	if err = input.Close(); err != nil {
+		return nil, err
+	}
+	return io.ReadAll(io.LimitReader(output, 2048))
+}
+
+func removeSupraLink(r removalRunner, in request) (out outcome) {
 	progress := in.progress
 	if progress == nil {
 		progress = func(int, string) {}
@@ -161,37 +252,38 @@ func removeSupraLink(r remoteRunner, in request) (out outcome) {
 		return fail(err)
 	}
 
-	// Hold the common installer lock while rechecking the exact preview. The
-	// transaction shell takes over the lock and owns rollback from that point.
-	if _, err := r.run("mkdir "+installLock, nil, 512); err != nil {
-		return fail(fmt.Errorf("Could not acquire the install lock. Check for an active or interrupted operation: %w", err))
-	}
-	handedOff := false
-	defer func() {
-		if !handedOff {
-			if _, err := r.run(tx+"/"+fileOpsName+" unlock "+installLock, nil, 512); err != nil {
-				out.Message += " Could not release the install lock. Inspect it before retrying."
-			}
+	if in.transaction != nil {
+		if err := in.transaction(tx); err != nil {
+			return fail(err)
 		}
-	}()
+	}
 	progress(40, "Rechecking the confirmed installation")
-	target, err := inspectRemoval(r)
-	if err != nil {
-		return fail(err)
-	}
-	if target.id != in.RemovalID {
-		return fail(errors.New("The installation changed. Check SupraLink again"))
-	}
-	progress(65, "Backing up SupraLink and verifying removal")
-	script := transactionScript(tx, []string{target.slot + ":"}, true, in.KeepSettings)
-	handedOff = true
-	moved, err := r.run("/bin/sh -s", script, 2048)
+	prefix, body := transactionParts(tx, nil, true, in.KeepSettings)
+	prefix = append(prefix, "echo locked\n"...)
+	var target removalTarget
+	approved := false
+	moved, err := r.runRemoval(prefix, func() ([]byte, error) {
+		checked, err := inspectRemoval(r)
+		if err != nil {
+			return nil, err
+		}
+		if checked.id != in.RemovalID || checked.slot == "" {
+			return nil, errors.New("The installation changed. Check SupraLink again")
+		}
+		target = checked
+		progress(65, "Backing up SupraLink and verifying removal")
+		// A truncated second write must never run a partial transaction.
+		script := append([]byte("{\napps='"+target.slot+":'\n"), body...)
+		approved = true
+		return append(script, "}\n"...), nil
+	})
 	if err != nil {
 		result := fail(err)
 		var exit *ssh.ExitError
-		if !errors.As(err, &exit) || exit.Signal() != "" || strings.Contains(err.Error(), "Could not release the install lock") {
+		if approved && (!errors.As(err, &exit) || exit.Signal() != "" || strings.Contains(err.Error(), "Could not release the install lock")) {
 			result.State = "unconfirmed"
 		}
+		result.Message += " If the installer remains locked, inspect " + installLock + " before retrying."
 		return result
 	}
 	progress(90, "Checking the backup and active menu folder")

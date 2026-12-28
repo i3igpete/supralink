@@ -58,6 +58,9 @@ func (f *removalFixture) run(cmd string, input []byte, limit int) ([]byte, error
 		if f.fault == "changed" {
 			return []byte("replacement"), nil
 		}
+		if f.slot == legacySlot && f.fault != "stock binary" {
+			return []byte("_ZTV9SupraLink\x00"), nil
+		}
 		return []byte("untagged plugin"), nil
 	case strings.Contains(cmd, "supralink-release.txt"):
 		if f.fault == "version" || f.fault == "stale version" {
@@ -77,14 +80,6 @@ func (f *removalFixture) run(cmd string, input []byte, limit int) ([]byte, error
 	case strings.HasPrefix(cmd, "cat ") && strings.HasSuffix(cmd, fileOpsName):
 		return f.helper, nil
 	case strings.HasPrefix(cmd, "chmod 700 "):
-		return nil, nil
-	case cmd == "mkdir "+installLock:
-		if f.fault == "locked" {
-			return nil, errors.New("locked")
-		}
-		return nil, nil
-	case strings.HasSuffix(cmd, " unlock "+installLock):
-		f.released = true
 		return nil, nil
 	case cmd == "/bin/sh -s":
 		f.scripts++
@@ -107,6 +102,77 @@ func (f *removalFixture) run(cmd string, input []byte, limit int) ([]byte, error
 	return nil, fmt.Errorf("unexpected command %q", cmd)
 }
 
+func (f *removalFixture) runRemoval(prefix []byte, approve func() ([]byte, error)) ([]byte, error) {
+	if f.fault == "locked" || f.fault == "start" {
+		return nil, errors.New("cannot start")
+	}
+	defer func() { f.released = true }()
+	body, err := approve()
+	if err != nil {
+		return nil, err
+	}
+	return f.run("/bin/sh -s", append(prefix, body...), 2048)
+}
+
+func (f shellFixture) runRemoval(prefix []byte, approve func() ([]byte, error)) ([]byte, error) {
+	body, err := approve()
+	if err != nil {
+		return nil, err
+	}
+	data, err := f.run("/bin/sh -s", append(prefix, body...), 2048)
+	return bytes.TrimPrefix(data, []byte(readyLine)), err
+}
+
+type removalInput struct {
+	bytes.Buffer
+	closes int
+}
+
+func (w *removalInput) Close() error { w.closes++; return nil }
+
+func TestRemovalHandshake(t *testing.T) {
+	for _, tc := range []struct {
+		reply       string
+		approve, ok bool
+	}{
+		{"", true, false}, {"lock", true, false}, {"denied\n", true, false}, {readyLine, false, false}, {readyLine + "SupraLink\n", true, true},
+	} {
+		input := new(removalInput)
+		output, err := exchangeRemoval(input, strings.NewReader(tc.reply), []byte("prefix"), func() ([]byte, error) {
+			if !strings.HasPrefix(tc.reply, readyLine) {
+				t.Fatal("rechecked before lock")
+			}
+			if !tc.approve {
+				return nil, errors.New("changed")
+			}
+			return []byte("body"), nil
+		})
+		want := "prefix"
+		if tc.ok {
+			want += "body"
+		}
+		if (err == nil) != tc.ok || input.closes != 1 || input.String() != want || tc.ok && string(output) != "SupraLink\n" {
+			t.Fatalf("%+v: %q %q %v", tc, input.String(), output, err)
+		}
+	}
+}
+
+func TestRemovalEOFReleasesLock(t *testing.T) {
+	dir := shellFixtureDir(t)
+	tx := root + "/GaugeDeck-1111111111111111"
+	prefix, body := transactionParts(tx, nil, true, true)
+	for _, partial := range []string{"", "{\napps='SupraLink:'\n" + string(body)} {
+		script := append(bytes.Clone(prefix), "echo locked\n"+partial...)
+		out, err := (shellFixture{dir: dir}).run("/bin/sh -s", script, 2048)
+		if string(out) != readyLine || (partial == "" && err != nil) {
+			t.Fatalf("%q %v", out, err)
+		}
+		if _, err := os.Stat(filepath.Join(dir, "GaugeDeck-install-lock")); !os.IsNotExist(err) {
+			t.Fatalf("left lock on EOF: %v", err)
+		}
+	}
+}
+
 func TestRemovalPreview(t *testing.T) {
 	for _, tc := range []struct{ slot, label, fault, state string }{
 		{"SupraLink", "SupraLink", "", "removable"},
@@ -118,6 +184,7 @@ func TestRemovalPreview(t *testing.T) {
 		{"SupraLink", "SupraLink", "platform", ""},
 		{"SupraLink", "SupraLink", "link", ""},
 		{legacySlot, "SupraLink", "wrong connector", ""},
+		{legacySlot, "SupraLink", "stock binary", ""},
 	} {
 		f := &removalFixture{slot: tc.slot, label: tc.label, fault: tc.fault}
 		got := removeSupraLink(f, request{CheckOnly: true})
@@ -143,7 +210,7 @@ func TestRemovalReleaseMarker(t *testing.T) {
 }
 
 func TestRemovalRecheckAndVerification(t *testing.T) {
-	for _, fault := range []string{"", "changed", "managed", "locked", "disconnect", "readback", "missing receipt"} {
+	for _, fault := range []string{"", "changed", "managed", "locked", "start", "disconnect", "readback", "missing receipt"} {
 		t.Run(fault, func(t *testing.T) {
 			f := &removalFixture{slot: "SupraLink", label: "SupraLink"}
 			preview := removeSupraLink(f, request{CheckOnly: true})
@@ -153,8 +220,8 @@ func TestRemovalRecheckAndVerification(t *testing.T) {
 				t.Fatal(got)
 			}
 			switch fault {
-			case "changed", "managed", "locked":
-				if f.scripts != 0 || got.State != "" || f.released != (fault != "locked") {
+			case "changed", "managed", "locked", "start":
+				if f.scripts != 0 || got.State != "" || f.released != (fault != "locked" && fault != "start") {
 					t.Fatalf("invalid lock or removal: %+v", got)
 				}
 			case "":
@@ -178,7 +245,7 @@ func TestRemovalAndReinstall(t *testing.T) {
 				runner := shellFixture{dir: dir}
 				files := supraLinkSettingsFixture([]byte("road"))
 				files[slot+".xml"] = []byte(`<pluginApps><pluginApp text="SupraLink"/></pluginApps>`)
-				files["lib"+slot+".so"] = []byte("plugin")
+				files["lib"+slot+".so"] = []byte("_ZTV9SupraLink\x00")
 				id := "100"
 				if slot == "SupraLink" {
 					id = "130"

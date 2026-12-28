@@ -479,15 +479,18 @@ func legacySupraLink(r remoteRunner) (bool, error) {
 	if len(bytes.TrimSpace(raw)) == 0 {
 		return false, nil
 	}
-	var description struct {
-		Apps []struct {
-			Text string `xml:"text,attr"`
-		} `xml:"pluginApp"`
-	}
-	if err := xml.Unmarshal(raw, &description); err != nil {
+	label, err := pluginLabel(raw)
+	if err != nil {
 		return false, fmt.Errorf("could not read the %s layout: %w", legacySlot, err)
 	}
-	return len(description.Apps) == 1 && description.Apps[0].Text == "SupraLink", nil
+	if label != "SupraLink" {
+		return false, nil
+	}
+	lib, err := readPluginFile(r, live, "libBoostDeck.so", 32<<20)
+	if err != nil || !legacyLibrary(lib) {
+		return false, errors.New("Cannot verify SupraLink in the BoostDeck folder. The existing app was left in place.")
+	}
+	return true, nil
 }
 
 func (app plugin) payloadFiles(source fs.FS, screen panel, gateway string) (map[string][]byte, error) {
@@ -896,10 +899,11 @@ func publicationEntries(selection []plugin) []string {
 }
 
 func menuTransactionScript(tx string, names []string) []byte {
-	return transactionScript(tx, names, false, false)
+	prefix, body := transactionParts(tx, names, false, false)
+	return append(prefix, body...)
 }
 
-func transactionScript(tx string, names []string, removing, keep bool) []byte {
+func transactionParts(tx string, names []string, removing, keep bool) ([]byte, []byte) {
 	var script bytes.Buffer
 	fmt.Fprintf(&script, "removing=%t\nkeep=%t\npackage=%s\n", removing, keep, nbtappsPackage)
 	fmt.Fprintf(&script, "root=%s\ntx=%s\nops=\"$tx/%s\"\napps='%s'\nsettings='%s'\nlegacy=%s\n", root, tx, fileOpsName, strings.Join(names, " "), strings.Join(supraLinkSettings, " "), legacySlot)
@@ -952,16 +956,18 @@ locked=0
 done_ok=0
 trap cleanup 0
 trap 'fail "Publication received a stop signal."' HUP INT TERM
-if test "$removing" = true; then
-    test -d "$lock" && test ! -L "$lock" || fail 'The removal lock is unavailable.'
-elif ! mkdir "$lock"; then
+if ! mkdir "$lock"; then
     if test -e "$lock" || test -L "$lock"; then
         fail 'The install lock already exists. Check for an active or interrupted install before retrying.'
     fi
     fail 'Could not create the install lock.'
+else
+    locked=1
 fi
-locked=1
-test ! -L "$root/Plugins" || fail 'The Plugins folder is a symbolic link.'
+`)
+	prefix := script.Bytes()
+	script = bytes.Buffer{}
+	script.WriteString(`test ! -L "$root/Plugins" || fail 'The Plugins folder is a symbolic link.'
 mkdir -p "$root/Plugins" || fail 'Could not create the Plugins folder.'
 if test "$removing" = true; then
     test ! -e "$package" && test ! -L "$package" || fail 'Use NBTApps to remove SupraLink.'
@@ -1040,5 +1046,5 @@ for entry in $apps; do
 done
 done_ok=1
 `)
-	return script.Bytes()
+	return prefix, script.Bytes()
 }
