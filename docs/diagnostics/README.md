@@ -4,9 +4,9 @@
 
 We queried the engine computer at **0x12** on one parked B58 Toyota GR Supra with **NBTevo_T24081I** on December 12, 2026. The two MOST scans returned the same set of 429 positive responses. Of those, **380 also answered positively over HSFZ** and **49 timed out**. The HSFZ scan found no additional positive identifiers.
 
-Every request is listed below. Use **Ctrl+F** to find a name or request such as `224807`. For filters and reply bytes, open the HTML file link, choose **Download raw file**, then open the saved file locally. It works offline. The CSV has one row per measurement. Import request and reply columns as **text** to keep leading zeros and hex digits.
+The tables below list the original survey and a separate set of follow-up requests. Use **Ctrl+F** to find a name or request such as `224807`. For filters and reply bytes, open the HTML file link, choose **Download raw file**, then open the saved file locally. It works offline. The CSV has one row per measurement. Import request and reply columns as **text** to keep leading zeros and hex digits.
 
-[Selected readings](#selected-readings) · [How to interpret results](#how-to-interpret-results) · [Standard OBD](#standard-obd) · [Enhanced B58](#enhanced-b58) · [Sources](#sources)
+[18 follow-up requests](#18-follow-up-requests) · [Selected readings](#selected-readings) · [How to interpret results](#how-to-interpret-results) · [Standard OBD](#standard-obd) · [Enhanced B58](#enhanced-b58) · [Sources](#sources)
 
 ## What returned data
 
@@ -58,6 +58,33 @@ The two warm passes were several minutes apart. These are individual samples wit
 - The original workbooks reported 417 decoded measurements on each MOST pass and 369 on HSFZ. Rechecking the same bytes with scanner v0.1.3 flags `7FFF` for the air damper positions (`224ACC`, `224ACD`) and estimated spark plug temperature (`2255A5`). These repeated values may indicate unavailable data. They still count as positive replies. For `225572` the same bytes represent 0 A under the reference formula.
 - **Withheld** retains the positive outcome while omitting selected mileage, usage and service-history values and bytes. The public files exclude timestamps, original workbooks and journals. The scanner includes 33 PT-CAN signals for reference only. These runs did not capture passive bus traffic.
 - An offline IDEmu check reproduced rounded RPM and oil pressure on the Oil & Cooling page from both warm journals. The HSFZ preview used the guest's MOST bridge. Grouped replies were reconstructed from separate reads. This checks decoding and display behavior only.
+
+## 18 follow-up requests
+
+These 18 DME identifiers came from a community suggestion. The labels are provisional. The [spreadsheet](idle-comparison.csv) lists them after the 582 historical measurements. **Not queried** in the three December columns means those scans never requested the identifier. The original totals and HTML report cover only the December survey.
+
+[Run the separate Windows check](../SCANNER.md#18-request-follow-up) once on MOST and once on HSFZ, parked at either cold or warm idle. Each pass records reply bytes without assuming units, signedness or scaling. **Pending** means we have no vehicle result for that route yet. A matching reply alone cannot establish what a signal measures.
+
+| Request | Suggested measurement | Follow-up MOST | Follow-up HSFZ |
+| --- | --- | --- | --- |
+| `224AAB` | Wastegate duty cycle (WGDC) | Pending | Pending |
+| `224A36` | Knock detected | Pending | Pending |
+| `225530` | Vehicle acceleration (monitoring) | Pending | Pending |
+| `22554C` | Mean knock retard across all cylinders | Pending | Pending |
+| `225593` | Electric fan request | Pending | Pending |
+| `225594` | Electric fan setpoint | Pending | Pending |
+| `22565B` | Front left ride height | Pending | Pending |
+| `22565D` | Rear left ride height | Pending | Pending |
+| `225717` | Clutch torque | Pending | Pending |
+| `225745` | MSV duration | Pending | Pending |
+| `225746` | MSV pre-control | Pending | Pending |
+| `225776` | Fuel quality (adapted) | Pending | Pending |
+| `2257AD` | MAF corrected and filtered | Pending | Pending |
+| `2257DB` | Manifold pressure setpoint | Pending | Pending |
+| `22580B` | Manifold pressure | Pending | Pending |
+| `225804` | Actual load | Pending | Pending |
+| `225806` | Short-term fuel trim (STFT) | Pending | Pending |
+| `22594F` | Electric fan speed | Pending | Pending |
 
 ## Standard OBD
 

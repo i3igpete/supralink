@@ -32,6 +32,20 @@ class ScannerCatalog(unittest.TestCase):
     def test_reports(self):
         with (DOCS / "idle-comparison.csv").open(encoding="utf-8-sig") as f:
             fields = list(csv.DictReader(f))
+        original, candidates = fields[:582], fields[582:]
+        expected = ["22" + did for did in (
+            "4AAB 4A36 5530 554C 5593 5594 565B 565D 5717 5745 5746 5776 57AD 57DB 580B 5804 5806 594F"
+        ).split()]
+        self.assertEqual([row["Request"] for row in candidates], expected)
+        guide = (DOCS / "README.md").read_text(encoding="utf8")
+        for row in candidates:
+            self.assertIn(f'| `{row["Request"]}` | {row["Measurement"]} | Pending | Pending |', guide)
+            self.assertFalse(row["Unit"])
+            for scan in ("Earlier MOST", "Warm MOST", "Warm HSFZ"):
+                self.assertEqual(row[scan + " result"], "Not queried")
+                for key in ("response", "value", "ms", "hex"):
+                    self.assertFalse(row[scan + " " + key])
+        fields = original
         self.assertEqual(len(fields), 582)
         requests = defaultdict(list)
         for field in fields:

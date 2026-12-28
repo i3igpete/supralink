@@ -581,3 +581,21 @@
 226320,Control value DKG shut-off valve,%,7F2231,NRC 31,,55,7F2231,7F2231,NRC 31,,56,7F2231,7F2231,NRC 31,,7,7F2231
 2264B5,Output manipulated variable circulating air valve,%,positive,Decoded,0,55,6264B50000,positive,Decoded,0,62,6264B50000,positive,Decoded,0,10,6264B50000
 226518,Setpoint electric fan,%,positive,Decoded,2.34,56,62651800EA,positive,Decoded,0,60,6265180000,positive,Decoded,0,9,6265180000
+224AAB,Wastegate duty cycle (WGDC),,,Not queried,,,,,Not queried,,,,,Not queried,,,
+224A36,Knock detected,,,Not queried,,,,,Not queried,,,,,Not queried,,,
+225530,Vehicle acceleration (monitoring),,,Not queried,,,,,Not queried,,,,,Not queried,,,
+22554C,Mean knock retard across all cylinders,,,Not queried,,,,,Not queried,,,,,Not queried,,,
+225593,Electric fan request,,,Not queried,,,,,Not queried,,,,,Not queried,,,
+225594,Electric fan setpoint,,,Not queried,,,,,Not queried,,,,,Not queried,,,
+22565B,Front left ride height,,,Not queried,,,,,Not queried,,,,,Not queried,,,
+22565D,Rear left ride height,,,Not queried,,,,,Not queried,,,,,Not queried,,,
+225717,Clutch torque,,,Not queried,,,,,Not queried,,,,,Not queried,,,
+225745,MSV duration,,,Not queried,,,,,Not queried,,,,,Not queried,,,
+225746,MSV pre-control,,,Not queried,,,,,Not queried,,,,,Not queried,,,
+225776,Fuel quality (adapted),,,Not queried,,,,,Not queried,,,,,Not queried,,,
+2257AD,MAF corrected and filtered,,,Not queried,,,,,Not queried,,,,,Not queried,,,
+2257DB,Manifold pressure setpoint,,,Not queried,,,,,Not queried,,,,,Not queried,,,
+22580B,Manifold pressure,,,Not queried,,,,,Not queried,,,,,Not queried,,,
+225804,Actual load,,,Not queried,,,,,Not queried,,,,,Not queried,,,
+225806,Short-term fuel trim (STFT),,,Not queried,,,,,Not queried,,,,,Not queried,,,
+22594F,Electric fan speed,,,Not queried,,,,,Not queried,,,,,Not queried,,,
