@@ -583,9 +583,14 @@ LVGL for NBT Manager (`MPL-2.0` license; linked rather than copied).
   `OIL 104°C`, `COOLANT 99°C`, and `CATALYST 574°C` carry identical visual
   weight.
 - **`IGNITION`.** **Good:** separates overall timing (`38.3°`) from six aligned
-  vertical `CORRECTIONS` bars on a shared zero line for fast comparison.
-  **Bad:** zero line sits near the top (little room for positive advance), no
-  scale numbers, and no legend clarifying whether negative means knock retard.
+  vertical `CORRECTIONS` bars on a shared **top** zero line — which is
+  **domain-correct for the B58 platform**, where per-cylinder timing
+  corrections are always negative (ignition retard) and all `0.0°` is the
+  ideal state. *(Note: do not confuse this with SupraLink's `04 · Ignition`
+  page, which plots crank-angle deviation from the 6-cylinder median and can
+  therefore be positive or negative.)* **Bad:** omits numeric scale endpoints
+  (e.g., `−6°` / `−12°`) and omits `Warn`/`Critical` ticks or color coding
+  (e.g., amber/red as retard grows).
 - **`TRANSMISSION`.** **Good:** clear `GEAR S1` / `SPORT+`, front/rear split
   bar, and top-down wheel-speed/slip layout. **Bad:** very dense for driving
   (dyno curve + 4 speeds + 4 slips + 4 tire pressures + gear/mode/split/clutch/
@@ -686,36 +691,58 @@ checks, peaks, and USB logs stay uninterpolated (aligned with Principle 10).
 - **`DRIVE A` (`center.png`).** **Good:** crisp transport/source indicator
   (`HSFZ · MOST · CDS · DoIP`), high-proximity pairing of `LAMBDA`/`FUEL RAIL`
   with target (`目標`), delta (`差`), `PEAK`, and dashed target line inside
-  10 s sparklines (PCP Principle 4), plus dark cockpit balance (Principle 12).
-  **Bad:** high overall density (15+ values + 2 graphs + 3 temp strips + analog
-  tach); ~270° chrome-bezel dial shrinks RPM digits (Principle 1); thin
-  `MIN`/`MAX`/axis ticks (`−10`, `−6.7`) fade in daylight (Principle 11).
+  10 s sparklines (Principle 4), plus dark cockpit balance (Principle 12).
+  **Bad:** **severe overall density and clutter (Principle 9)** — packs ~18
+  live numbers, 2 trend sparklines, 3 thermal bars, 1 giant analog tach, a
+  5-item top nav bar + 4 transport dots + version stamp (`v0.8.6 R10`), and a
+  bottom control-hint strip (`回す 上部メニュー | PUSH DRIVE MENU`) into one
+  `1280 × 480` frame; ~270° metallic-bezel tach wastes screen area and repeats
+  RPM 3 ways (needle + `4420` + `PEAK 4420`) while shrinking digits
+  (Principle 1); oscillating sparklines add moving ink with no `Warn`/`Crit`
+  threshold bands; thermal strips (`油温`/`水温`/`吸気温`) show `MIN`/`MAX`
+  but no `Warn`/`Crit` markers or green operating range; dim transport dots,
+  version string, hairline gridlines, and tiny `−10`/`−6.7` axis ticks fade in
+  daylight glare (Principle 11); decorative red on the `DRIVE` tab and tach
+  needle collides with `CRITICAL` red (Principle 7).
 - **`DRIVE B` (`graph.png`).** **Good:** textbook PCP alignment — 3 synced
   `−10 s .. 0 s` sparklines share time axes, target lines, and right-aligned
-  `目標`/`差`/`PEAK` columns. **Bad:** uses **red** for normal `BOOST`
-  (`1.03 bar(g)` below `1.08` target), colliding with `CRITICAL` red
-  (Principle 7); too dense for mid-corner glances (better for paddock logs).
+  `目標`/`差`/`PEAK` columns. **Bad:** **extreme data-table overload
+  (Principle 9)** — 3 multi-line charts + 6 right-column values + 3
+  `目標`/`差`/`PEAK` columns + 5 bottom cards + 2 full-width chrome bars put
+  25+ elements on screen simultaneously (strictly paddock/passenger log
+  density, not mid-corner glanceable); repeated tiny axis ticks and dashed
+  gridlines add visual noise; uses **red** for normal `BOOST` (`1.03 bar(g)`
+  below `1.08` target), colliding directly with `CRITICAL` red (Principle 7).
 - **`DRIVE C` (`twin.png`).** **Good:** symmetrical `BOOST` + `RPM` dials with
-  a cyan target bug on the boost ring. **Bad:** huge bezels eat ~60% of width
-  while burying temps in tiny bare text; the `BOOST` needle directly covers
-  its own `1.0` scale label (overlap confusion, Principle 9).
+  a cyan target bug on the boost ring. **Bad:** two giant brushed-metal bezels
+  **waste ~60% of the 1280 × 480 width** while burying `OIL TEMP`/`COOLANT`/
+  `INTAKE` in tiny bare text with **no range bars or limits**; redundant analog
+  + digital + `PEAK` duplication across both dials; the `BOOST` needle
+  directly covers its own `1.0` scale label (overlap confusion, Principle 9);
+  red needles + red `DRIVE` tab mimic warning color (Principle 7).
 - **`DRIVE D` (`chrono.png`).** **Good:** explicitly labels **`OIL PRESS 3.20
   bar abs`** (corroborating our `DME 4436` abs-vs-gauge caveat!). **Bad:**
-  severe clutter/target-distractor similarity (Principle 9) — faux stitching,
-  chrome bezels, spinning gears, and pistons behind dials compete for vision;
-  tiny triple sub-dial packs `OIL`/`WTR`/`FUEL`/`SOC` with unreadable `130`
-  limits (Principle 2).
+  **worst-in-set clutter & target-distractor similarity (Principles 1, 2, 7, 9,
+  11)** — faux leather stitching, thick brushed-metal frames, fake hex bolts,
+  exposed **animated gears**, **planetary cogs**, and **miniature reciprocating
+  pistons** compete directly behind moving needles; microscopic triple sub-dial
+  crams `OIL`/`WTR`/`SOC`/`FUEL` into one circle with unreadable `130` red
+  limits (fails MIL-STD-1472H); `IAT`/`PRE`/`TGT` squeezed into cramped
+  corners; 6+ simultaneous hues (cyan, yellow, blue, red, gold, white) violate
+  NHTSA's ≤4-color limit.
 - **Alerts (`caution.png` & `critical.png`).** **Good:** strong redundant
   color + text + threshold + full-screen frame (`BOOST WARNING · 注意 1.15
   bar(g) 以上` amber; `BOOST CRITICAL · 警告 1.65 bar(g) 以上` red). **Bad:**
   **classic IAC miss (Principle 4)** — the actual **`ブースト` (`1.30` /
   `1.77 bar(g)`) tile stays plain white** with no local amber/red highlight,
-  forcing the driver to hunt from the bottom banner back to the card; red
-  `DRIVE` tab and tach needle compete with `CRITICAL` red (Principle 7).
+  forcing the driver to read the bottom banner and hunt back to the card; all
+  18+ surrounding values, sparklines, and the red `DRIVE` tab stay at full
+  visual loudness instead of receding behind the alert (Principle 9).
 - **`SYSTEM` (`engine.png`, parked view).** **Good:** strong educational
   paddock schematic linking highlighted `04` cylinder across diagram and data
-  table, honestly labeled `模式表示`. **Bad:** uses `°KW` instead of `°CA`
-  (Principle 5) and is strictly parked-only density.
+  table, honestly labeled `模式表示`. **Bad:** heavy 3D cutaway pistons/crank
+  + 4×6 numeric table + 8-item bottom part strip + top chrome bar remain dense
+  even for parked diagnostics; uses `°KW` instead of `°CA` (Principle 5).
 
 ### Consolidated Good / Bad comparison matrix (Pass 2 — all 12 sample sets)
 
@@ -734,10 +761,10 @@ revising `docs/previews/trackday-gauges.html`.
 | **iDriveDeck emu** (`v0.7.20`, sim) | Bar vs circular A/B proves bars preserve digit size; `WarmDeck` target ticks | Uniform teal hides vitals; no limit ticks; 5 bottom buttons eat height |
 | **iDriveDeck real photos** (BMW EntryNav2) | `—` unavailable dash; crisp night digits; clear night shift lights | Thin fonts wash out in glare (`01`); amber-everywhere kills `Warn` (`06`/`07`) |
 | **CalgonDD/Custom-ID6-Apps** (2 cars + previews) | Selective amber on calm white `Boost`; clear `Tyres` bar colors; honest `G` note | `"OK"` banner over amber tiles; green wheel icons on hot/cold tires; red `G` plot |
-| **NBTFoundry/nf-gauges** (test build, not on-car) | Calmest contrast; `• DME 24 HZ` link pill; aligned 6-cyl zero line | Zero chromaticity jump (`Δu'v' = 0`) on white bars; ~260° arcs; omitted units |
+| **NBTFoundry/nf-gauges** (test build, not on-car) | Calmest contrast; `• DME 24 HZ` pill; B58-correct top-zero negative retard bars | Zero chromaticity jump (`Δu'v' = 0`) on white bars; ~260° arcs; omitted units/endpoints |
 | **pondntw/id6-deck-mods** (rendered preview) | Upgrades vitals to bars; adds `LAT`/`LONG`, warmup timer, RPM guide | Bright orange-red on all healthy items destroys `Warn`/`Crit`; dim red headers |
 | **SupraMKV `#71`** (real A90 GR Supra 8.8″ photos) | Bold hero digits survive sun; labeled G rings + `CDS` source; `--` key-off | Decorative red/blue skins break visual momentum; tiny `°C` units; `-0.00 g`; `1.0 bar @ 0 rpm` caveat |
-| **jza80aaa/supra-live** (`v0.8.6`, PC sim) | Source pill (`MOST`); target+delta sparklines; raw-only alerts/logs; `bar abs` label | Alert banner leaves tile white; red normal boost collides with `CRITICAL`; `CHRONO` clutter; `1.0` overlapped |
+| **jza80aaa/supra-live** (`v0.8.6`, PC sim) | Source pill (`MOST`); target+delta sparklines; raw-only alerts/logs; `bar abs` label | Severe clutter across `DRIVE A–D` (bezels, spinning gears/pistons, 18–25+ elements); alert leaves tile white; red normal boost collides with `CRITICAL`; 6+ hues; `1.0` overlapped |
 
 ### Practical takeaways from the examples
 
