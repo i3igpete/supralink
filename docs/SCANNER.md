@@ -8,6 +8,8 @@ A standalone Windows x64 console tool for a parked B58 GR Supra. The primary mod
 
 Use the separate **SupraLink DME18 v0.1.0** Windows x64 package for the [18 provisional DME identifiers](diagnostics/README.md#18-follow-up-requests). The standard v0.1.3 scanner and its bundled MOST reader do not include them.
 
+If Windows blocks the launcher after download, verify the ZIP against the SHA-256 from the build. For a trusted, matching file, open the ZIP's **Properties**, select **Unblock** if available, then extract again.
+
 1. Extract the whole ZIP and open **Run-DME18.cmd**. Choose **4** for an optional offline demonstration. Simulated results stay separate from vehicle comparisons.
 2. Park at idle, cold or warm. Close gauges and other diagnostic tools, connect wired ENET and keep the same engine state for both passes where practical. No second temperature cycle is required to check responses.
 3. Choose **1** for both passes. Select the wired adapter and confirm the head-unit address for MOST. Follow the **PARKED** and trusted SSH fingerprint prompts described [below](#first-run). This requires existing SSH access on NBTevo_T24081I. Wait for temporary reader cleanup.

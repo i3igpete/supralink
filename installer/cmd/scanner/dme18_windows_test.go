@@ -3,10 +3,15 @@
 package main
 
 import (
+	"context"
 	"encoding/csv"
 	"os"
+	"os/exec"
+	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
+	"time"
 )
 
 func TestCandidateSurvey(t *testing.T) {
@@ -64,5 +69,93 @@ func TestCandidatePartial(t *testing.T) {
 	b, err := os.ReadFile(path)
 	if err != nil || strings.Count(string(b), "Not queried") != 18 {
 		t.Fatal(string(b), err)
+	}
+}
+
+// Stand in for the scanner subprocess with real CSV exports and no network.
+func TestMain(m *testing.M) {
+	if os.Getenv("SUPRALINK_DME18_FIXTURE") != "1" {
+		os.Exit(m.Run())
+	}
+	if len(os.Args) != 5 || os.Args[1] != "-mode" || os.Args[3] != "-out" {
+		os.Exit(2)
+	}
+	source, dir := strings.ToUpper(os.Args[2]), os.Args[4]
+	attempt := filepath.Base(dir)
+	if attempt == "5-MOST" {
+		os.Exit(1)
+	} // connection failed before polling
+	if os.MkdirAll(dir, 0700) != nil {
+		os.Exit(2)
+	}
+	c := loadCatalog()
+	if source == "HSFZ" {
+		slices.Reverse(c.Requests)
+	}
+	samples := map[string]sample{}
+	for i, q := range c.Requests {
+		if attempt == "3-MOST" && i >= 6 {
+			break
+		}
+		samples[q] = sample{Raw: "62" + q[2:] + "00", MS: int64(attempt[0] - '0')}
+	}
+	if export(filepath.Join(dir, "fixture.csv"), source, time.Now(), c, samples, nil) != nil {
+		os.Exit(2)
+	}
+	if attempt == "3-MOST" {
+		os.Exit(1)
+	}
+	os.Exit(0)
+}
+
+func TestDME18Menu(t *testing.T) {
+	dir := t.TempDir()
+	launcher := filepath.Join(dir, "Run-DME18.ps1")
+	for from, to := range map[string]string{
+		"../../../tools/Run-DME18.ps1": launcher,
+		os.Args[0]:                     filepath.Join(dir, "SupraLink-DME18-v0.1.0-Windows-x64.exe"),
+	} {
+		b, e := os.ReadFile(from)
+		if e != nil {
+			t.Fatal(e)
+		}
+		if e = os.WriteFile(to, b, 0600); e != nil {
+			t.Fatal(e)
+		}
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+	cmd := exec.CommandContext(ctx, "powershell.exe", "-NoProfile", "-ExecutionPolicy", "RemoteSigned", "-File", launcher, "-OutputRoot", dir)
+	cmd.Env = append(os.Environ(), "SUPRALINK_DME18_FIXTURE=1")
+	cmd.Stdin = strings.NewReader("1\n\n2\n3\n2\nQ\n")
+	output, err := cmd.CombinedOutput()
+	files, _ := filepath.Glob(filepath.Join(dir, "DME18-*", "Comparison*.csv"))
+	if err != nil || len(files) != 3 {
+		t.Fatalf("%v %v %s", files, err, output)
+	}
+	for i, pair := range []string{"12", "32", "34"} {
+		if filepath.Base(files[i]) != "Comparison-MOST"+pair[:1]+"-HSFZ"+pair[1:]+".csv" {
+			t.Fatal(files)
+		}
+		b, e := os.ReadFile(files[i])
+		if e != nil {
+			t.Fatal(e)
+		}
+		rows, e := csv.NewReader(strings.NewReader(strings.TrimPrefix(string(b), "\uFEFF"))).ReadAll()
+		if e != nil || len(rows) != 19 {
+			t.Fatal(e, len(rows))
+		}
+		for j, r := range rows[1:] {
+			if len(r) != 8 || r[6] != pair[1:] || r[7] != "0x62"+r[0][2:]+"00" {
+				t.Fatal(r)
+			}
+			if i > 0 && j >= 6 {
+				if r[2] != "Not queried" || r[4] != "" {
+					t.Fatal(r)
+				}
+			} else if r[3] != pair[:1] || r[4] != r[7] {
+				t.Fatal(r)
+			}
+		}
 	}
 }

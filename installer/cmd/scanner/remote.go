@@ -95,7 +95,7 @@ func (h *head) scan(dir string) (path string, err error) {
 	}
 	payload, e := assets.ReadFile(helperPath)
 	if e != nil || len(payload) < 52 || string(payload[:4]) != "\x7fELF" || payload[18] != 40 {
-		return "", errors.New("missing ARM helper. Build with tools/build-scanner.ps1")
+		return "", errors.New("missing or invalid ARM reader. Rebuild the matching scanner package")
 	}
 	var randID [12]byte
 	if _, e = rand.Read(randID[:]); e != nil {
