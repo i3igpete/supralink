@@ -1,0 +1,25 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 720 176" width="720" height="176" font-family="Segoe UI, Arial, sans-serif">
+  <rect width="720" height="176" rx="10" fill="#070e12"/>
+  <rect x="10" y="10" width="340" height="156" rx="8" fill="#0d161c" stroke="#5b2830" stroke-width="1.5"/>
+  <rect x="370" y="10" width="340" height="156" rx="8" fill="#0d161c" stroke="#245c47" stroke-width="1.5"/>
+  <rect x="20" y="18" width="54" height="20" rx="5" fill="#3b151a" stroke="#ff5969" stroke-width="1"/>
+  <text x="47" y="32" fill="#ff5969" font-size="11" font-weight="700" text-anchor="middle">BAD</text>
+  <rect x="380" y="18" width="60" height="20" rx="5" fill="#113026" stroke="#49b88d" stroke-width="1"/>
+  <text x="410" y="32" fill="#49b88d" font-size="11" font-weight="700" text-anchor="middle">GOOD</text>
+  <text x="82" y="32" fill="#b4c5cc" font-size="11">Tiny unit buried inside arc</text>
+  <rect x="86" y="48" width="188" height="92" rx="8" fill="#091015" stroke="#334c58"/>
+  <path d="M 136 122 A 48 48 0 1 1 224 122" fill="none" stroke="#ff5969" stroke-width="6"/>
+  <text x="180" y="99" fill="#edf4f7" font-size="21" font-weight="700" text-anchor="middle">103.0</text>
+  <text x="180" y="112" fill="#7c8f98" font-size="8" text-anchor="middle">&#176;C</text>
+  <text x="180" y="156" fill="#9aadb5" font-size="10" text-anchor="middle">Sub-10 px unit vanishes in glare</text>
+
+  <text x="448" y="32" fill="#b4c5cc" font-size="11">Bold digits + readable adjacent unit</text>
+  <rect x="404" y="48" width="272" height="92" rx="8" fill="#091015" stroke="#334c58"/>
+  <text x="424" y="72" fill="#b4c5cc" font-size="12" font-weight="700">OIL TEMP</text>
+  <text x="424" y="116" fill="#49b88d" font-size="40" font-weight="700">217</text>
+  <text x="502" y="116" fill="#edf4f7" font-size="20" font-weight="600">&#176;F</text>
+  <line x1="590" y1="86" x2="590" y2="116" stroke="#37cafa" stroke-width="1.5"/>
+  <text x="598" y="98" fill="#37cafa" font-size="11" font-weight="600">&#8805;15 px min</text>
+  <text x="598" y="113" fill="#37cafa" font-size="11" font-weight="600">23 px pref</text>
+  <text x="540" y="156" fill="#b4c5cc" font-size="10" text-anchor="middle">MIL-STD-1472H @ 800 mm (8.8 in panel)</text>
+</svg>
