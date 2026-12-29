@@ -4,10 +4,14 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
+	"net/netip"
 	"strings"
 )
 
 type request struct {
+	CheckedGateway                      string
+	DefaultConfirmed                    bool
+	Adapter, Detected                   string
 	progress                            func(int, string)
 	DownloadID                          string
 	Apps                                []string
@@ -20,6 +24,8 @@ type request struct {
 }
 
 type outcome struct {
+	CheckedGateway                                    string
+	Detected                                          string
 	GatewayWarning                                    string `json:",omitempty"`
 	State, Message, Head, Gateway, Local, Fingerprint string
 	BackupPath                                        string `json:",omitempty"`
@@ -77,6 +83,45 @@ func bundledBuild() dashboardBuild {
 	return dashboardBuild{dashboardRelease, bundled, compatibilityRegistry}
 }
 
+// Revalidate the selected interface on every trust and install round trip.
+func resolveEndpoint(in request) (endpoint, netip.Prefix, error) {
+	var prefix netip.Prefix
+	target := endpoint{Head: in.Head, Gateway: in.Detected, Local: in.Local}
+	if in.Head == "" || in.Adapter != "" || in.Local != "" {
+		list, e := vehicleAdapters()
+		if e != nil {
+			return endpoint{}, prefix, e
+		}
+		adapter, e := chooseAdapter(list, in.Adapter)
+		if e != nil {
+			return endpoint{}, prefix, e
+		}
+		if in.Local != "" && in.Local != adapter.Prefix.Addr().String() {
+			return endpoint{}, prefix, errors.New("Vehicle connection changed. Check compatibility again.")
+		}
+		prefix = adapter.Prefix
+		target.Local = prefix.Addr().String()
+		if in.Head == "" {
+			target, e = findHead(adapter, in.Gateway)
+			if e != nil {
+				return endpoint{}, prefix, e
+			}
+		}
+		for _, address := range []string{target.Head, target.Gateway} {
+			if address == "" {
+				continue
+			}
+			if ip, e := usableIP(address); e != nil || !peerOn(adapter.Prefix, ip) {
+				return endpoint{}, prefix, errors.New("The address is outside the selected vehicle subnet.")
+			}
+		}
+	} else if in.Detected != "" {
+		return endpoint{}, prefix, errors.New("Select a vehicle adapter before discovery.")
+	}
+
+	return target, prefix, nil
+}
+
 func perform(in request, build dashboardBuild) (response outcome) {
 	fail := func(err error) outcome { return outcome{Message: err.Error()} }
 	if in.EntryNav || in.Fullscreen || in.Uninstall || len(in.Apps) != 1 || in.Apps[0] != apps[0].name {
@@ -91,31 +136,21 @@ func perform(in request, build dashboardBuild) (response outcome) {
 	if _, err := usableIP(in.Gateway); in.Gateway != "" && err != nil {
 		return fail(err)
 	}
-	var target endpoint
-	if in.Head == "" {
-		target, err = findHead(in.WiFi, in.Gateway)
-		if err != nil {
-			return fail(err)
-		}
-	} else {
-		if _, err := usableIP(in.Head); err != nil {
-			return fail(err)
-		}
-		target = endpoint{Head: in.Head, Gateway: in.Gateway, Local: in.Local}
+	target, prefix, err := resolveEndpoint(in)
+	if err != nil {
+		return fail(err)
 	}
-	// Preserve an absent IP across trust and confirmation. Only the
-	// compatibility check and the payload need the fallback value.
-	ip, warning := installGateway(in.Gateway, target.Gateway)
-	if warning == "" {
-		target.Gateway = ip
+	head, err := usableIP(target.Head)
+	if err != nil {
+		return fail(err)
 	}
-	settings := vehicleInput{registry: &build.registry, Head: target.Head, Gateway: ip, Local: target.Local,
-		Fingerprint: in.Fingerprint, WiFi: in.WiFi, Version: strings.TrimSpace(in.Version),
+	settings := vehicleInput{registry: &build.registry, Head: target.Head, Local: target.Local, AdapterPrefix: prefix,
+		Fingerprint: in.Fingerprint, PrivateAdapter: head.IsPrivate(), Version: strings.TrimSpace(in.Version),
 		DisplayResolution: in.DisplayResolution, ServicePassword: in.ServicePassword}
 	client, socket, observed, err := sshConnect(settings)
 	if err != nil {
 		if observed != "" && observed != in.Fingerprint {
-			return outcome{State: "trust", Head: target.Head, Gateway: target.Gateway, Local: target.Local, Fingerprint: observed}
+			return outcome{State: "trust", Head: target.Head, Gateway: in.Gateway, Detected: target.Gateway, Local: target.Local, Fingerprint: observed}
 		}
 		if in.ServicePassword == "" && observed != "" && observed == in.Fingerprint &&
 			strings.Contains(err.Error(), "ssh: unable to authenticate") {
@@ -137,11 +172,16 @@ func perform(in request, build dashboardBuild) (response outcome) {
 	if in.progress != nil {
 		in.progress(10, "Checking firmware and display")
 	}
+	settings.Gateway, settings.AdapterGateway = in.Gateway, target.Gateway
+	if !in.CheckOnly {
+		settings.confirmGateway = in.gatewayConfirmed
+	}
 	result := inspect(runner, settings, checkGateway, selection...)
 	defer func() { response.attachReport(result, build) }()
 	if !result.Ready {
 		return fail(errors.New(result.Result))
 	}
+	ip, warning, checkIP := result.gateway, result.gatewayWarning, result.pcGateway
 	if err := checkAppLayouts(result.screen, selection); err != nil {
 		return fail(err)
 	}
@@ -149,9 +189,12 @@ func perform(in request, build dashboardBuild) (response outcome) {
 		if err := checkConnectors(runner, selection...); err != nil {
 			return fail(err)
 		}
-		message := fmt.Sprintf("Compatibility check passed. Gateway %s is reachable. You can install SupraLink.", ip)
-		if in.WiFi {
-			message = "Compatibility check passed. Gateway reachability was not checked over Wi-Fi."
+		message := fmt.Sprintf("Compatibility check passed. Gateway %s is reachable from this PC.", checkIP)
+		if checkIP == "" {
+			message = "Compatibility check passed for the head unit. Gateway connectivity is unverified."
+		}
+		if head.IsPrivate() || ip != checkIP {
+			message += " Dashboard gateway: " + ip + ". Reachability from iDrive is unverified."
 		}
 		if warning != "" {
 			message += " " + warning
@@ -159,10 +202,10 @@ func perform(in request, build dashboardBuild) (response outcome) {
 		if result.Version != testedFirmware {
 			message += " SupraLink is tested on " + testedFirmware + " only."
 		}
-		return outcome{State: "checked", Message: message, GatewayWarning: warning,
-			Head: target.Head, Local: target.Local, Gateway: target.Gateway, Fingerprint: observed}
+		return outcome{State: "checked", Message: message, GatewayWarning: warning, CheckedGateway: ip,
+			Head: target.Head, Local: target.Local, Gateway: in.Gateway, Detected: target.Gateway, Fingerprint: observed}
 	}
-	backup, err := installWithProgress(runner, build.source, ip, result.screen, false, in.progress, selection...)
+	backup, err := installWithProgress(runner, build.source, ip, result.screen, false, in.progress, result.savedGateway, selection...)
 	response = installationOutcome(backup, err)
 	if err == nil && warning != "" {
 		response.Message += " Wrote the default gateway " + ip + "."
@@ -200,11 +243,30 @@ func removeShiftDeck(runner remoteRunner, selection []plugin) outcome {
 	return outcome{State: "uninstalled", Message: "ShiftDeck removed. Restart iDrive while parked. Backup: " + backup}
 }
 
+func pcGateway(prefix netip.Prefix, dashboard, detected string) string {
+	if detected != "" {
+		ip, err := usableIP(detected)
+		if err != nil || !prefix.IsValid() || !peerOn(prefix, ip) {
+			return ""
+		}
+		return detected
+	}
+	ip, err := usableIP(dashboard)
+	if err != nil || !ip.IsLinkLocalUnicast() || (prefix.IsValid() && !peerOn(prefix, ip)) {
+		return ""
+	}
+	return dashboard
+}
+
+func (in request) gatewayConfirmed(ip, warning string) bool {
+	return ip != "" && in.CheckedGateway == ip && in.DefaultConfirmed == (warning != "")
+}
+
 func installGateway(entered, discovered string) (string, string) {
 	if entered != "" {
 		return entered, ""
 	}
-	if discovered != "" {
+	if ip, err := usableIP(discovered); err == nil && ip.IsLinkLocalUnicast() {
 		return discovered, ""
 	}
 	return "169.254.21.3", "The installer will write the default gateway 169.254.21.3. If ENET readings are unavailable, try Auto."

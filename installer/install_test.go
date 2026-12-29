@@ -3,6 +3,7 @@ package main
 import (
 	"bytes"
 	"fmt"
+	"net/netip"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -417,6 +418,36 @@ func TestInspectionRequiresMatchingFrameworksAndActivePanel(t *testing.T) {
 	profiles[version] = frameworkPair{digest(fixture.app), digest(fixture.core)}
 	defer func() { profiles[version] = saved }()
 	input := vehicleInput{Head: "169.254.21.10", Gateway: "169.254.21.3"}
+	private := vehicleInput{Head: "192.168.8.119", Local: "192.168.8.2", Gateway: "10.2.1.3", PrivateAdapter: true}
+	if got := inspect(fixture, private, func(_, _ string) (string, error) {
+		t.Fatal("head-only discovery attempted a gateway check on another network")
+		return "", nil
+	}); !got.Ready {
+		t.Fatal(got)
+	}
+	private.AdapterGateway = "192.168.8.1"
+	private.AdapterPrefix = netip.MustParsePrefix("192.168.8.2/24")
+	called := false
+	if got := inspect(fixture, private, func(local, ip string) (string, error) {
+		called = true
+		if local != "192.168.8.2" || ip != "192.168.8.1" {
+			t.Fatal(local, ip)
+		}
+		return "169.254.199.119", nil
+	}); !got.Ready || !called {
+		t.Fatal(got)
+	}
+	if got := inspect(fixture, private, func(_, _ string) (string, error) { return "", fmt.Errorf("offline") }); got.Ready {
+		t.Fatal("unreachable adapter gateway accepted")
+	}
+	// The gateway may return an internal head address when an adapter
+	// translates networks, but a conflicting on-link address is ambiguous.
+	if got := inspect(fixture, private, func(_, _ string) (string, error) { return "192.168.8.15", nil }); got.Ready {
+		t.Fatal("gateway started reporting another head after discovery")
+	}
+	if got := inspect(fixture, private, func(_, _ string) (string, error) { return "169.254.199.119", nil }); !got.Ready {
+		t.Fatal(got)
+	}
 	reportsHead := func(_, _ string) (string, error) { return input.Head, nil }
 	got := inspect(fixture, input, reportsHead)
 	if !got.Ready || got.screen != (panel{1440, 540}) || !strings.Contains(got.Touch, "Touch coded") {
@@ -622,6 +653,9 @@ type splitFirmwareFixture struct {
 }
 
 func (r splitFirmwareFixture) run(cmd string, input []byte, limit int) ([]byte, error) {
+	if strings.HasPrefix(cmd, "if test -L "+root+"/Plugins/SupraLink/gateway-ip.txt;") {
+		return []byte("present\n169.254.33.4\n"), nil
+	}
 	if cmd == "cat /etc/nbt_version.txt" {
 		return []byte(r.jacintoVersion), nil
 	}
@@ -643,6 +677,32 @@ func TestSplitFirmwarePrefersJacintoScreenVersion(t *testing.T) {
 	defer func() { profiles[version] = saved }()
 	in := vehicleInput{Split: true, Head: "169.254.21.10", Gateway: "169.254.21.3"}
 	gateway := func(_, _ string) (string, error) { return in.Head, nil }
+	private := vehicleInput{Split: true, PrivateAdapter: true, Head: "192.168.8.119",
+		AdapterPrefix: netip.MustParsePrefix("192.168.8.2/24"), AdapterGateway: "192.168.8.1", Gateway: "10.3.4.5"}
+	if got := inspect(fixture, private, func(_, _ string) (string, error) { return "192.168.8.17", nil }); got.Ready {
+		t.Error("split head accepted a conflicting on-link address")
+	}
+	if got := inspect(fixture, private, gateway); !got.Ready {
+		t.Error("split head rejected a translated address", got)
+	}
+	inherited := in
+	inherited.Gateway = ""
+	changed := inherited
+	changed.confirmGateway = (request{CheckedGateway: "169.254.21.3"}).gatewayConfirmed
+	if got := inspect(fixture, changed, func(_, _ string) (string, error) {
+		t.Fatal("probed a changed gateway before asking for another check")
+		return "", nil
+	}); got.Ready || !strings.Contains(got.Result, "gateway changed") {
+		t.Fatal("unexpected gateway confirmation result", got)
+	}
+	if got := inspect(fixture, inherited, func(_, ip string) (string, error) {
+		if ip != "169.254.33.4" {
+			t.Fatal("did not use the HMI node's saved gateway", ip)
+		}
+		return in.Head, nil
+	}); !got.Ready {
+		t.Error("split head failed to inherit the HMI setting", got.Result)
+	}
 	for _, entered := range []string{"", "nbtevo y22292i", version} {
 		in.Version = entered
 		if got := inspect(fixture, in, gateway); !got.Ready || got.Version != version {

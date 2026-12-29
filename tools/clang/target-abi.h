@@ -28,6 +28,18 @@ unsigned long long strtoull(const char*,char**,int);
 typedef int ssize_t;
 typedef unsigned socklen_t;
 struct sockaddr;
+/* QNX libsocket, matching the interface list used by the stats sampler. */
+struct ifaddrs {
+    struct ifaddrs *ifa_next;
+    char *ifa_name;
+    unsigned ifa_flags;
+    struct sockaddr *ifa_addr, *ifa_netmask, *ifa_dstaddr;
+    void *ifa_data;
+};
+int getifaddrs(struct ifaddrs **);
+void freeifaddrs(struct ifaddrs *);
+#define ntohl __builtin_bswap32
+#define htonl __builtin_bswap32
 struct in_addr { uint32_t s_addr; };
 struct sockaddr_in { uint8_t sin_len,sin_family; uint16_t sin_port; struct in_addr sin_addr; uint8_t sin_zero[8]; };
 struct pollfd { int fd; short events,revents; };
