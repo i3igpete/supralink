@@ -15,6 +15,11 @@ import (
 )
 
 func TestCandidateSurvey(t *testing.T) {
+	for _, f := range loadCatalog().Fields {
+		if strings.Contains(f.Name, "2026-12-28") {
+			t.Fatalf("published date leaked into a fresh scan: %q", f.Name)
+		}
+	}
 	var seen []string
 	path, err := survey(t.TempDir(), "SIMULATED", func(q string) (sample, error) {
 		seen = append(seen, q)
@@ -82,9 +87,9 @@ func TestMain(m *testing.M) {
 	}
 	source, dir := strings.ToUpper(os.Args[2]), os.Args[4]
 	attempt := filepath.Base(dir)
-	if attempt == "5-MOST" {
+	if attempt == "5-MOST" { // Connection failed before polling.
 		os.Exit(1)
-	} // connection failed before polling
+	}
 	if os.MkdirAll(dir, 0700) != nil {
 		os.Exit(2)
 	}
@@ -99,10 +104,21 @@ func TestMain(m *testing.M) {
 		}
 		samples[q] = sample{Raw: "62" + q[2:] + "00", MS: int64(attempt[0] - '0')}
 	}
+	if attempt == "6-MOST" { // A failed export left an incomplete CSV.
+		c.Requests = c.Requests[:4]
+	}
 	if export(filepath.Join(dir, "fixture.csv"), source, time.Now(), c, samples, nil) != nil {
 		os.Exit(2)
 	}
-	if attempt == "3-MOST" {
+	if attempt == "7-MOST" { // Truncated in the last hex cell, still 18 rows.
+		path := filepath.Join(dir, "fixture.csv")
+		info, err := os.Stat(path)
+		if err != nil || os.Truncate(path, info.Size()-2) != nil {
+			os.Exit(2)
+		}
+		os.Exit(1)
+	}
+	if attempt == "3-MOST" || attempt == "6-MOST" {
 		os.Exit(1)
 	}
 	os.Exit(0)
@@ -127,13 +143,13 @@ func TestDME18Menu(t *testing.T) {
 	defer cancel()
 	cmd := exec.CommandContext(ctx, "powershell.exe", "-NoProfile", "-ExecutionPolicy", "RemoteSigned", "-File", launcher, "-OutputRoot", dir)
 	cmd.Env = append(os.Environ(), "SUPRALINK_DME18_FIXTURE=1")
-	cmd.Stdin = strings.NewReader("1\n\n2\n3\n2\nQ\n")
+	cmd.Stdin = strings.NewReader("1\n\n2\n3\n2\n2\n2\n3\nQ\n")
 	output, err := cmd.CombinedOutput()
 	files, _ := filepath.Glob(filepath.Join(dir, "DME18-*", "Comparison*.csv"))
-	if err != nil || len(files) != 3 {
+	if err != nil || len(files) != 4 {
 		t.Fatalf("%v %v %s", files, err, output)
 	}
-	for i, pair := range []string{"12", "32", "34"} {
+	for i, pair := range []string{"12", "32", "34", "38"} {
 		if filepath.Base(files[i]) != "Comparison-MOST"+pair[:1]+"-HSFZ"+pair[1:]+".csv" {
 			t.Fatal(files)
 		}

@@ -47,7 +47,7 @@ Write-Host 'Parked idle, cold or warm. Close gauges and other diagnostic apps.'
 do {
     Write-Host "`n[1] Both (MOST then HSFZ)   [2] MOST only   [3] HSFZ only   [4] Offline demo   [Q] Quit"
     $choice = Read-Host 'Select [1]'
-    if ($choice -eq 'Q') { break }
+    if ($null -eq $choice -or $choice -eq 'Q') { break }
     if ($choice -eq '4') {
         & $exe -mode demo -out $session
         continue
@@ -66,10 +66,32 @@ do {
         $file = Get-ChildItem -LiteralPath $dir -Filter '*.csv' -ErrorAction SilentlyContinue
         if ($code) { Write-Warning "$route stopped. Check any partial report before retrying." }
         if (!$file) { continue }
-        $passes[$route] = @{ rows = @(Import-Csv -LiteralPath $file.FullName -Encoding UTF8); id = $attempt }
-        if ($passes.MOST -and $passes.HSFZ) {
-            $name = "Comparison-MOST$($passes.MOST.id)-HSFZ$($passes.HSFZ.id).csv"
-            Join-DmePasses $passes.MOST.rows $passes.HSFZ.rows (Join-Path $session $name)
+        # A valid partial export still contains every DID, with skipped reads
+        # marked "Not queried". Never replace a usable pass with a torn file.
+        try {
+            $rows = @(Import-Csv -LiteralPath $file.FullName -Encoding UTF8)
+            if ($rows.Count -ne 18 -or @($rows.Request | Sort-Object -Unique).Count -ne 18) {
+                throw 'Expected 18 distinct requests'
+            }
+            foreach ($row in $rows) {
+                $status = $row."$route result"
+                $hex = $row."$route hex"
+                if ($row.Request -cnotmatch '^22[0-9A-F]{4}$' -or !$status -or $null -eq $hex) {
+                    throw 'Incomplete row'
+                }
+                if ($status -eq 'Raw only' -and $hex -cnotmatch ('^0x62' + $row.Request.Substring(2) + '([0-9A-F]{2})+$')) {
+                    throw "Invalid reply for $($row.Request)"
+                }
+            }
+            $next = $passes.Clone()
+            $next[$route] = @{ rows = $rows; id = $attempt }
+            if ($next.MOST -and $next.HSFZ) {
+                $name = "Comparison-MOST$($next.MOST.id)-HSFZ$($next.HSFZ.id).csv"
+                Join-DmePasses $next.MOST.rows $next.HSFZ.rows (Join-Path $session $name)
+            }
+            $passes = $next
+        } catch {
+            Write-Warning "Could not compare $route attempt $attempt. $_. Keep the journal and retry."
         }
     }
 } while ($true)

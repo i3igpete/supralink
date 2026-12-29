@@ -4,7 +4,9 @@
 
 We queried the engine computer at **0x12** on one parked B58 Toyota GR Supra with **NBTevo_T24081I** on December 12, 2026. The two MOST scans returned the same set of 429 positive responses. Of those, **380 also answered positively over HSFZ** and **49 timed out**. The HSFZ scan found no additional positive identifiers.
 
-On December 28, 2026, **all 18 additional requests returned data on both MOST and HSFZ**. The [follow-up table](#18-follow-up-requests) shows the conversions and readings. The CSV covers both dates. The HTML report covers the original survey only.
+On December 28, 2026, **all 18 additional requests returned data on both MOST and HSFZ**. The guide and CSV list **600 measurements for 596 requests** in request order. The HTML report covers December 12 only.
+
+**Reading the columns.** Unmarked rows are from December 12. The paired MOST and HSFZ columns show warm idle for those rows. Rows marked **(2026-12-28)** show the later idle test in the same columns. Those requests had no earlier MOST sample. The CSV uses the same layout, with response, result, value, time and reply bytes for each pass.
 
 Use **Ctrl+F** to find a name or request such as `224807`. For filters and reply bytes, open the HTML file link, choose **Download raw file**, then open the saved file locally. It works offline. The CSV has one row per measurement. Import request and reply columns as **text** to keep leading zeros and hex digits.
 
@@ -70,32 +72,46 @@ On December 28, 2026, the [DME18 scanner](../SCANNER.md#18-request-follow-up) re
 | MOST | 18/18 | 57.5 ms | 51-66 ms | 964 RPM |
 | HSFZ | 18/18 | 18.5 ms | 15-22 ms | 976 RPM |
 
-The counts and timings exclude connection checks. The [CSV](idle-comparison.csv) includes those checks on their existing rows for RPM (`224807`, both routes), pressure before the throttle (`224205`, 996.875 hPa on MOST) and coolant (`224300`, 22.76 °C on MOST). The last 18 rows contain the follow-up reads. **Not queried** in the December 12 columns and empty follow-up columns elsewhere mean that pass did not request the measurement.
+The counts and timings exclude the four connection checks below. The original measurements for these requests remain in their December 12 rows. The checks use `S16 / 2` for engine speed, `U16 * 20 / 256` for pressure before the throttle and `S16 / 10 - 273.14` for coolant temperature.
+
+| Request | Route | Reply | Time | Reading |
+| --- | --- | --- | ---: | ---: |
+| `224807` | MOST | `6248070788` | 61 ms | 964 RPM |
+| `224807` | HSFZ | `62480707A0` | 20 ms | 976 RPM |
+| `224205` | MOST | `62420531D8` | 59 ms | 996.875 hPa before the throttle |
+| `224300` | MOST | `6243000B8F` | 56 ms | 22.76 °C coolant |
 
 ### Conversions and readings
 
-Remove the first three bytes of the reply (`62` and the two-byte identifier). Read the remaining byte or big-endian word as unsigned (`U8`, `U16`) or signed two's complement (`S8`, `S16`). Apply the formula to that integer. For example, `62 57 17 FF E0` gives signed `-32`, or **-3.2 Nm**. The table rounds to six decimal places. The CSV retains the unrounded conversions, complete replies and elapsed times. °CA means degrees of crankshaft rotation.
+The readings appear in the [4Axx](#dids-4axx), [55xx](#dids-55xx), [56xx](#dids-56xx), [57xx](#dids-57xx), [58xx](#dids-58xx) and [59xx](#dids-59xx) tables. Search for `2026-12-28` to find each added measurement.
 
-| Request | Measurement | Conversion | Unit | MOST | HSFZ |
-| --- | --- | --- | --- | ---: | ---: |
-| `224AAB` | Wastegate actuator duty cycle (WGDC) | `U16 * 100 / 65536` | % | 14.500427 | 14.500427 |
-| `224A36` | Knock detection flag | `U8 (0 = ----, 1 = TRUE)` | code | 0 | 0 |
-| `225530` | Modeled acceleration for monitoring | `S16 / 1000` | m/s² | 0.002 | 0.008 |
-| `22554C` | Mean knock retard across cylinders | `S8 * 0.375` | °CA | 0 | 0 |
-| `225593` | LIN fan request | `S16 / 100` | % | 0 | 0 |
-| `225594` | LIN fan setpoint | `S16 / 100` | % | 0 | 0 |
-| `22565B` | Front left ride height offset | `U16 / 8 - 254` | mm | -7.625 | -7.625 |
-| `22565D` | Rear left ride height offset | `U16 / 8 - 254` | mm | -1.625 | -1.75 |
-| `225717` | Clutch torque before anti-jerk correction | `S16 / 10` | Nm | -3.2 | -3.2 |
-| `225745` | MSV delivery duration | `S16 / 10` | °CA | 36 | 35.6 |
-| `225746` | MSV pre-control | `S16 / 10` | °CA | 36.4 | 36 |
-| `225776` | Adapted fuel quality | `U8 / 256` | factor | 0.0625 | 0.0625 |
-| `2257AD` | Corrected and filtered MAF | `U16 / 10` | kg/h | 0 | 0 |
-| `2257DB` | Manifold pressure setpoint | `U16 * 10 / 256` | hPa | 947.5 | 947.34375 |
-| `22580B` | Manifold absolute pressure | `U16 * 10 / 256` | hPa | 946.367188 | 947.109375 |
-| `225804` | Calculated engine load | `U8 * 100 / 256` | % | 19.140625 | 18.75 |
-| `225806` | Bank 1 lambda controller output | `U16 / 32768` | factor | 1.00412 | 1.001251 |
-| `22594F` | LIN fan speed | `U8 * 20` | RPM | 0 | 0 |
+Remove the first three bytes of the reply (`62` and the two-byte identifier). Read the remaining byte or big-endian word as unsigned (`U8`, `U16`) or signed two's complement (`S8`, `S16`). Apply the formula to that integer. For example, `62 57 17 FF E0` gives signed `-32`, or **-3.2 Nm**. The guide rounds to six decimal places. The CSV retains the unrounded follow-up values, complete replies and elapsed times. °CA means degrees of crankshaft rotation.
+
+<details>
+<summary>Conversion formulas for the 18 additional requests</summary>
+
+| Request | Conversion | Unit |
+| --- | --- | --- |
+| `224A36` | `U8 (0 = ----, 1 = TRUE)` | code |
+| `224AAB` | `U16 * 100 / 65536` | % |
+| `225530` | `S16 / 1000` | m/s² |
+| `22554C` | `S8 * 0.375` | °CA |
+| `225593` | `S16 / 100` | % |
+| `225594` | `S16 / 100` | % |
+| `22565B` | `U16 / 8 - 254` | mm |
+| `22565D` | `U16 / 8 - 254` | mm |
+| `225717` | `S16 / 10` | Nm |
+| `225745` | `S16 / 10` | °CA |
+| `225746` | `S16 / 10` | °CA |
+| `225776` | `U8 / 256` | factor |
+| `2257AD` | `U16 / 10` | kg/h |
+| `2257DB` | `U16 * 10 / 256` | hPa |
+| `225804` | `U8 * 100 / 256` | % |
+| `225806` | `U16 / 32768` | factor |
+| `22580B` | `U16 * 10 / 256` | hPa |
+| `22594F` | `U8 * 20` | RPM |
+
+</details>
 
 ### Interpreting the results
 
@@ -111,7 +127,7 @@ The [previously recorded DME identity](../SUPRALINK_FACTORY_TELEMETRY_AND_UI.md#
 
 ## Standard OBD
 
-| Request | Measurement | Earlier MOST | Warm MOST | Warm HSFZ |
+| Request | Measurement | Earlier MOST | Paired MOST | Paired HSFZ |
 | --- | --- | --- | --- | --- |
 | `0104` | Calculated Load | 9.019608 % | 6.27451 % | 6.27451 % |
 | `0105` | Engine Coolant Temp | 46 °C | 101 °C | 104 °C |
@@ -155,7 +171,7 @@ The [previously recorded DME identity](../SUPRALINK_FACTORY_TELEMETRY_AND_UI.md#
 
 ### DIDs 42xx
 
-| Request | Measurement | Earlier MOST | Warm MOST | Warm HSFZ |
+| Request | Measurement | Earlier MOST | Paired MOST | Paired HSFZ |
 | --- | --- | --- | --- | --- |
 | `224201` | Ambient pressure | 1010.3125 hPa | 1010.46875 hPa | Timeout |
 | `224205` | Boost pressure | 1008.203125 hPa | 1010.15625 hPa | Timeout |
@@ -163,7 +179,7 @@ The [previously recorded DME identity](../SUPRALINK_FACTORY_TELEMETRY_AND_UI.md#
 
 ### DIDs 43xx
 
-| Request | Measurement | Earlier MOST | Warm MOST | Warm HSFZ |
+| Request | Measurement | Earlier MOST | Paired MOST | Paired HSFZ |
 | --- | --- | --- | --- | --- |
 | `224300` | Coolant temperature | 43.96 °C | 99.56 °C | Timeout |
 | `224306` | Confirmed target speed electr. water pump | NRC 31 | NRC 31 | Timeout |
@@ -172,7 +188,7 @@ The [previously recorded DME identity](../SUPRALINK_FACTORY_TELEMETRY_AND_UI.md#
 
 ### DIDs 44xx
 
-| Request | Measurement | Earlier MOST | Warm MOST | Warm HSFZ |
+| Request | Measurement | Earlier MOST | Paired MOST | Paired HSFZ |
 | --- | --- | --- | --- | --- |
 | `224402` | Oil temperature after filter | 42.75 °C | 105.75 °C | 109.5 °C |
 | `224403` | Fuel consumption since the last oil change | Withheld | Withheld | Timeout |
@@ -192,7 +208,7 @@ The [previously recorded DME identity](../SUPRALINK_FACTORY_TELEMETRY_AND_UI.md#
 
 ### DIDs 45xx
 
-| Request | Measurement | Earlier MOST | Warm MOST | Warm HSFZ |
+| Request | Measurement | Earlier MOST | Paired MOST | Paired HSFZ |
 | --- | --- | --- | --- | --- |
 | `224501` | Integrated offset stroke adaptation | -0.031 | -0.032 | -0.032 |
 | `224505` | Target angle (inlet VANOS) | -12.90625 ° KW | -12.101562 ° KW | -12.101562 ° KW |
@@ -222,7 +238,7 @@ The [previously recorded DME identity](../SUPRALINK_FACTORY_TELEMETRY_AND_UI.md#
 
 ### DIDs 46xx
 
-| Request | Measurement | Earlier MOST | Warm MOST | Warm HSFZ |
+| Request | Measurement | Earlier MOST | Paired MOST | Paired HSFZ |
 | --- | --- | --- | --- | --- |
 | `224600` | Throttle valve angle related to the lower stop | 4.578125 % | 3.125 % | 3.109375 % |
 | `224601` | Target value for throttle valve angle, based on (lower) stop | 4.490662 % | 3.22113 % | 3.025818 % |
@@ -243,14 +259,14 @@ The [previously recorded DME identity](../SUPRALINK_FACTORY_TELEMETRY_AND_UI.md#
 
 ### DIDs 47xx
 
-| Request | Measurement | Earlier MOST | Warm MOST | Warm HSFZ |
+| Request | Measurement | Earlier MOST | Paired MOST | Paired HSFZ |
 | --- | --- | --- | --- | --- |
 | `224703` | Offset corrected probe voltage in front of Kat of a broadband lambda probe bank 2 | NRC 31 | NRC 31 | NRC 31 |
 | `224712` | Number of dense EVAP systems recognized by diagnosis | 221 | 221 | 221 |
 
 ### DIDs 48xx
 
-| Request | Measurement | Earlier MOST | Warm MOST | Warm HSFZ |
+| Request | Measurement | Earlier MOST | Paired MOST | Paired HSFZ |
 | --- | --- | --- | --- | --- |
 | `224807` | Engine speed | 664.5 RPM | 655.5 RPM | 654.5 RPM |
 | `224808` | Target idle speed | 662 RPM | 660 RPM | 660 RPM |
@@ -264,7 +280,7 @@ The [previously recorded DME identity](../SUPRALINK_FACTORY_TELEMETRY_AND_UI.md#
 
 ### DIDs 4Axx
 
-| Request | Measurement | Earlier MOST | Warm MOST | Warm HSFZ |
+| Request | Measurement | Earlier MOST | Paired MOST | Paired HSFZ |
 | --- | --- | --- | --- | --- |
 | `224A00` | Average distance between critical DMF faults | NRC 31 | NRC 31 | NRC 31 |
 | `224A01` | Average value of the time interval between critical ZMS faults | NRC 31 | NRC 31 | NRC 31 |
@@ -278,6 +294,7 @@ The [previously recorded DME identity](../SUPRALINK_FACTORY_TELEMETRY_AND_UI.md#
 | `224A33` | Uneven running cylinder 4 | -0.5625 rad/s² | 1.4375 rad/s² | -2.75 rad/s² |
 | `224A34` | Uneven running cylinder 5 | -0.1875 rad/s² | -0.5625 rad/s² | 0.375 rad/s² |
 | `224A35` | Uneven running cylinder 6 | -2.3125 rad/s² | -0.375 rad/s² | -2.125 rad/s² |
+| `224A36` | Knock detection flag (2026-12-28) | Not queried | 0 | 0 |
 | `224A37` | Normalized reference level knock control cylinder 1 | 0.0441 V*ms | 0.030991 V*ms | Timeout |
 | `224A38` | Normalized reference level knock control cylinder 2 | 0.028506 V*ms | 0.021131 V*ms | 0.025047 V*ms |
 | `224A39` | Normalized reference level knock control cylinder 3 | 0.039494 V*ms | 0.028201 V*ms | Timeout |
@@ -303,6 +320,7 @@ The [previously recorded DME identity](../SUPRALINK_FACTORY_TELEMETRY_AND_UI.md#
 | `224A94` | Saved camshaft target angle exhaust | 0.796875 ° KW | 0.796875 ° KW | 0.796875 ° KW |
 | `224A9D` | Multiplicative mixture correction of the mixture adaptation | 1.002899 | 0.995361 | 1.025879 |
 | `224A9E` | Multiplicative mixture correction of mixture adaptation bank 2 | NRC 31 | NRC 31 | NRC 31 |
+| `224AAB` | Wastegate actuator duty cycle (WGDC) (2026-12-28) | Not queried | 14.500427 % | 14.500427 % |
 | `224AB0` | Boost pressure setpoint | 1010.117188 hPa | 1010.46875 hPa | 1010.625 hPa |
 | `224AB1` | Vehicle speed | 0 km/h | 0 km/h | Timeout |
 | `224ACC` | Air damper - target position in steps | Check sentinel | Check sentinel | Check sentinel |
@@ -330,7 +348,7 @@ The [previously recorded DME identity](../SUPRALINK_FACTORY_TELEMETRY_AND_UI.md#
 
 ### DIDs 4Bxx
 
-| Request | Measurement | Earlier MOST | Warm MOST | Warm HSFZ |
+| Request | Measurement | Earlier MOST | Paired MOST | Paired HSFZ |
 | --- | --- | --- | --- | --- |
 | `224B23` | Misfire detection counter cylinder 1 | 0 | 0 | 0 |
 | `224B24` | Misfire detection counter cylinder 2 | 0 | 0 | 0 |
@@ -359,7 +377,7 @@ The [previously recorded DME identity](../SUPRALINK_FACTORY_TELEMETRY_AND_UI.md#
 
 ### DIDs 54xx
 
-| Request | Measurement | Earlier MOST | Warm MOST | Warm HSFZ |
+| Request | Measurement | Earlier MOST | Paired MOST | Paired HSFZ |
 | --- | --- | --- | --- | --- |
 | `22541D` | External charge detected during sleep phase | 0 0/1 | 0 0/1 | 0 0/1 |
 | `22541E` | External charging active | 0 0/1 | 0 0/1 | Timeout |
@@ -415,7 +433,7 @@ The [previously recorded DME identity](../SUPRALINK_FACTORY_TELEMETRY_AND_UI.md#
 
 ### DIDs 55xx
 
-| Request | Measurement | Earlier MOST | Warm MOST | Warm HSFZ |
+| Request | Measurement | Earlier MOST | Paired MOST | Paired HSFZ |
 | --- | --- | --- | --- | --- |
 | `22550B` | Current fuel viscosity | 0.3808 | 0.27445 | 0.26405 |
 | `22550D` | Percent alcohol in fuel | NRC 31 | NRC 31 | Timeout |
@@ -432,6 +450,7 @@ The [previously recorded DME identity](../SUPRALINK_FACTORY_TELEMETRY_AND_UI.md#
 | `225519` | Maximum value Raw value of the intake air temperature | 23.96 °C | 32.36 °C | 36.36 °C |
 | `22551A` | Model-calculated maximum intake air temperature | 55.96 °C | 82.76 °C | 85.96 °C |
 | `22552E` | Status of frictional connection in monitoring function | 1 0/1 | 1 0/1 | Timeout |
+| `225530` | Modeled acceleration for monitoring (2026-12-28) | Not queried | 0.002 m/s² | 0.008 m/s² |
 | `225531` | Coordinated target torque on the wheel | Check sentinel | 0 Nm | Timeout |
 | `225532` | Translational acceleration | 0.04 m/s² | 0.036 m/s² | 0.03 m/s² |
 | `225533` | Acceleration of the secondary axis | 0 m/s² | 0 m/s² | Timeout |
@@ -444,6 +463,7 @@ The [previously recorded DME identity](../SUPRALINK_FACTORY_TELEMETRY_AND_UI.md#
 | `225541` | Actual gear in the monitoring function from gear sensor | 8 | 8 | 8 |
 | `225549` | Voltage additional power storage | 0 V | 0 V | 0 V |
 | `22554B` | Irregular burns event counter | 0 | 0 | 0 |
+| `22554C` | Mean knock retard across cylinders (2026-12-28) | Not queried | 0 °CA | 0 °CA |
 | `225559` | Measured crankcase ventilation pressure | NRC 31 | NRC 31 | NRC 31 |
 | `225562` | Setpoint eccentric angle VVT | 16.5 ° | 12.8 ° | 13.4 ° |
 | `22556F` | Charge status of additional power storage | 0 % | 0 % | 0 % |
@@ -458,6 +478,8 @@ The [previously recorded DME identity](../SUPRALINK_FACTORY_TELEMETRY_AND_UI.md#
 | `22558C` | Adapted total loading of the particle filter | NRC 31 | NRC 31 | NRC 31 |
 | `22558E` | Mileage fuel delivery module | Withheld | Withheld | Withheld |
 | `22558F` | Operating hours of fuel delivery module | Withheld | Withheld | Timeout |
+| `225593` | LIN fan request (2026-12-28) | Not queried | 0 % | 0 % |
+| `225594` | LIN fan setpoint (2026-12-28) | Not queried | 0 % | 0 % |
 | `225598` | Adapted ash mass in the particulate filter bank 2 | NRC 31 | NRC 31 | Timeout |
 | `225599` | Adapted total loading of the particulate filter bank 2 | NRC 31 | NRC 31 | Timeout |
 | `22559C` | Raw value position lower mechanical stop electrical wastegate (WG closed) bank 2 | NRC 31 | NRC 31 | NRC 31 |
@@ -476,7 +498,7 @@ The [previously recorded DME identity](../SUPRALINK_FACTORY_TELEMETRY_AND_UI.md#
 
 ### DIDs 56xx
 
-| Request | Measurement | Earlier MOST | Warm MOST | Warm HSFZ |
+| Request | Measurement | Earlier MOST | Paired MOST | Paired HSFZ |
 | --- | --- | --- | --- | --- |
 | `225607` | Actual speed | 0 | 0 | 0 |
 | `225608` | Supply voltage | 14.9 V | 15 V | 15.1 V |
@@ -507,6 +529,8 @@ The [previously recorded DME identity](../SUPRALINK_FACTORY_TELEMETRY_AND_UI.md#
 | `225655` | Default generator setpoint voltage (output value) | NRC 31 | NRC 31 | NRC 31 |
 | `225656` | Volume flow of fuel | 0.367164 ml/s | 0.26226 ml/s | 0.267028 ml/s |
 | `225658` | Filtered rail pressure actual value (absolute pressure) | 13.028 MPa | 12.792 MPa | 13.02 MPa |
+| `22565B` | Front left ride height offset (2026-12-28) | Not queried | -7.625 mm | -7.625 mm |
+| `22565D` | Rear left ride height offset (2026-12-28) | Not queried | -1.625 mm | -1.75 mm |
 | `225665` | Output duty cycle for the controller | 6 % | 6 % | 6 % |
 | `2256A5` | Lithium ion starter battery - voltage cell 1 | NRC 31 | NRC 31 | NRC 31 |
 | `2256A6` | Lithium ion starter battery - voltage cell 2 | NRC 31 | NRC 31 | NRC 31 |
@@ -545,19 +569,23 @@ The [previously recorded DME identity](../SUPRALINK_FACTORY_TELEMETRY_AND_UI.md#
 
 ### DIDs 57xx
 
-| Request | Measurement | Earlier MOST | Warm MOST | Warm HSFZ |
+| Request | Measurement | Earlier MOST | Paired MOST | Paired HSFZ |
 | --- | --- | --- | --- | --- |
 | `225700` | Desired torque transmission input main drive axle without driving dynamics filtering | 0 Nm | 0 Nm | 0 Nm |
 | `225705` | Assembly mode currently active | 0 0/1 | 0 0/1 | Timeout |
+| `225717` | Clutch torque before anti-jerk correction (2026-12-28) | Not queried | -3.2 Nm | -3.2 Nm |
 | `225734` | Status of transmission interventions via CAN | NRC 31 | NRC 31 | NRC 31 |
 | `22573A` | Target differential pressure intake manifold | 49.84375 hPa | 49.84375 hPa | Timeout |
 | `22573C` | Differential pressure in front of the throttle valve between the start and the end of the dynamic test SSP | 0 hPa | 0 hPa | 0 hPa |
+| `225745` | MSV delivery duration (2026-12-28) | Not queried | 36 °CA | 35.6 °CA |
+| `225746` | MSV pre-control (2026-12-28) | Not queried | 36.4 °CA | 36 °CA |
 | `22575F` | Relative SOC | 0 | 0 | 0 |
 | `225761` | Clutch temperature | 0 | 0 | 0 |
 | `22576A` | Raw value position of upper mechanical stop from electrical wastegate (flat share open) | 21.539007 mm | 21.536078 mm | 21.536078 mm |
 | `22576B` | Raw value position of the lower mechanical stop from the electrical wastegate (WG closed) | 0.074219 mm | 0.308593 mm | 0.308593 mm |
 | `225773` | Ash influence | 0 | 0 | 0 |
 | `225774` | Soot mass in the particle filter | NRC 31 | NRC 31 | NRC 31 |
+| `225776` | Adapted fuel quality (2026-12-28) | Not queried | 0.0625 | 0.0625 |
 | `225784` | Operating time since the last successful regeneration | Withheld | Withheld | Withheld |
 | `225788` | E-fan target speed from WMK | NRC 31 | NRC 31 | NRC 31 |
 | `22578C` | Temperature raw value of the intake air temperature sensor 3 | NRC 31 | NRC 31 | NRC 31 |
@@ -567,6 +595,7 @@ The [previously recorded DME identity](../SUPRALINK_FACTORY_TELEMETRY_AND_UI.md#
 | `2257A1` | Target air mass flow | 13.7 kg/h | 9.8 kg/h | 9.8 kg/h |
 | `2257A4` | Total start counter | Withheld | Withheld | Withheld |
 | `2257A9` | Raw pressure value pressure sensor gasoline particle filter | Check sentinel | Check sentinel | Check sentinel |
+| `2257AD` | Corrected and filtered MAF (2026-12-28) | Not queried | 0 kg/h | 0 kg/h |
 | `2257AE` | Setpoint speed E-fan default WM | 2.343752 % | 0 % | 0 % |
 | `2257B5` | Generator speed | 1993 RPM | 1978 RPM | 1996 RPM |
 | `2257C3` | Inlet spread | 109.6 ° KW | 109.6 ° KW | 111 ° KW |
@@ -575,6 +604,7 @@ The [previously recorded DME identity](../SUPRALINK_FACTORY_TELEMETRY_AND_UI.md#
 | `2257D0` | Filtering pressure difference ambient pressure - intake manifold pressure | 53.203125 hPa | 52.929688 hPa | 53.515625 hPa |
 | `2257D1` | Pressure at the suction jet pump | 1010.234375 hPa | 1010.234375 hPa | 1010.351562 hPa |
 | `2257D2` | Pressure ejector pump raw value | 987.34375 hPa | 988.828125 hPa | 986.171875 hPa |
+| `2257DB` | Manifold pressure setpoint (2026-12-28) | Not queried | 947.5 hPa | 947.34375 hPa |
 | `2257E1` | Relative fuel mass | 18.140625 % | 12.984375 % | 13.125 % |
 | `2257E3` | Time since the last refueling | Withheld | Withheld | Withheld |
 | `2257F0` | Operating status of the electrical wastegate | 2 | 2 | 2 |
@@ -582,13 +612,16 @@ The [previously recorded DME identity](../SUPRALINK_FACTORY_TELEMETRY_AND_UI.md#
 
 ### DIDs 58xx
 
-| Request | Measurement | Earlier MOST | Warm MOST | Warm HSFZ |
+| Request | Measurement | Earlier MOST | Paired MOST | Paired HSFZ |
 | --- | --- | --- | --- | --- |
+| `225804` | Calculated engine load (2026-12-28) | Not queried | 19.140625 % | 18.75 % |
 | `225805` | Motor temperature, linearized and converted | 45.36 °C | 100.86 °C | 103.56 °C |
+| `225806` | Bank 1 lambda controller output (2026-12-28) | Not queried | 1.00412 | 1.001251 |
 | `225807` | Factor from lambda control adaptation for bank 1 | 0.999969 | 1.026825 | 1.024567 |
 | `225808` | Lambda integrator bank 2 | NRC 31 | NRC 31 | NRC 31 |
 | `225809` | Lambda adaptation total bank 2 | NRC 31 | NRC 31 | NRC 31 |
 | `22580A` | Sensor temperature | 5 °C | 5 °C | 5 °C |
+| `22580B` | Manifold absolute pressure (2026-12-28) | Not queried | 946.367188 hPa | 947.109375 hPa |
 | `22580F` | Intake air temperature | 21 °C | 32.25 °C | 36 °C |
 | `225813` | Relative air filling | 18 % | 12.75 % | 12.75 % |
 | `225816` | Lambda setpoint based on the installation location of the lambda sensor | 1 | 1 | 1 |
@@ -708,7 +741,7 @@ The [previously recorded DME identity](../SUPRALINK_FACTORY_TELEMETRY_AND_UI.md#
 
 ### DIDs 59xx
 
-| Request | Measurement | Earlier MOST | Warm MOST | Warm HSFZ |
+| Request | Measurement | Earlier MOST | Paired MOST | Paired HSFZ |
 | --- | --- | --- | --- | --- |
 | `225902` | Filtered spark burning time cylinder 5 | 3.31 ms | 3.167 ms | Timeout |
 | `225903` | Filtered spark burning time cylinder 6 | 3.135 ms | 3.517 ms | 3.517 ms |
@@ -732,6 +765,7 @@ The [previously recorded DME identity](../SUPRALINK_FACTORY_TELEMETRY_AND_UI.md#
 | `22594A` | Level of the right half of the tank | 15.5 l | 15.5 l | 15.5 l |
 | `22594B` | Control duty cycle of the fuel pump | 26.11 % | 42.43 % | 45.2 % |
 | `22594C` | Fuel temperature (sensor, model or fixed substitute value) | 27.76 °C | 62.26 °C | 71.26 °C |
+| `22594F` | LIN fan speed (2026-12-28) | Not queried | 0 RPM | 0 RPM |
 | `225956` | Differential pressure ejector pump - environment | -23.320312 hPa | -22.03125 hPa | -22.109375 hPa |
 | `225958` | Component temperature raw value | 57.76 °C | 109.66 °C | 115.96 °C |
 | `225960` | Actual value of stroke adjustment | 0.343 mm | 0.304 mm | 0.282 mm |
@@ -767,7 +801,7 @@ The [previously recorded DME identity](../SUPRALINK_FACTORY_TELEMETRY_AND_UI.md#
 
 ### DIDs 63xx
 
-| Request | Measurement | Earlier MOST | Warm MOST | Warm HSFZ |
+| Request | Measurement | Earlier MOST | Paired MOST | Paired HSFZ |
 | --- | --- | --- | --- | --- |
 | `226318` | Actual value of electric fan | 0 % | 0 % | 0 % |
 | `22631C` | Control value for electric water pump for LLK cooling bank 2 | NRC 31 | NRC 31 | Timeout |
@@ -776,13 +810,13 @@ The [previously recorded DME identity](../SUPRALINK_FACTORY_TELEMETRY_AND_UI.md#
 
 ### DIDs 64xx
 
-| Request | Measurement | Earlier MOST | Warm MOST | Warm HSFZ |
+| Request | Measurement | Earlier MOST | Paired MOST | Paired HSFZ |
 | --- | --- | --- | --- | --- |
 | `2264B5` | Output manipulated variable circulating air valve | 0 % | 0 % | 0 % |
 
 ### DIDs 65xx
 
-| Request | Measurement | Earlier MOST | Warm MOST | Warm HSFZ |
+| Request | Measurement | Earlier MOST | Paired MOST | Paired HSFZ |
 | --- | --- | --- | --- | --- |
 | `226518` | Setpoint electric fan | 2.34 % | 0 % | 0 % |
 

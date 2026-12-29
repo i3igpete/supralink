@@ -18,7 +18,9 @@ try {
     $fields = foreach ($id in $ids) {
         $match = @($catalog | Where-Object Request -eq "22$id")
         if ($match.Count -ne 1 -or !$match[0].Measurement) { throw "Missing or duplicate 22$id" }
-        "22$id" + [char]9 + $match[0].Measurement
+        # The catalog date describes the published capture, not a new scan.
+        $label = $match[0].Measurement -replace ' \(\d{4}-\d{2}-\d{2}\)$', ''
+        "22$id" + [char]9 + $label
     }
     $keys = @('224807','224205','224300') + @($ids | ForEach-Object { "22$_" })
     $utf8 = [Text.UTF8Encoding]::new($false)

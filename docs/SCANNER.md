@@ -18,7 +18,7 @@ If Windows blocks the launcher after download, verify the ZIP against the SHA-25
 
 Each pass sends one UDS service `22` read per candidate to DME `0x12`. The journal also records the scanner's connection checks (RPM on both routes, boost and coolant on MOST). **Raw only** means the ECU echoed the DID with at least one data byte. The launcher exports raw bytes. The [December 28 results](diagnostics/README.md#conversions-and-readings) apply DME8FF_R conversions offline. An empty payload, a rejection and a timeout are different outcomes. Idle readings can stay constant even for supported signals.
 
-The launcher pairs the latest available reports by request, including partial exports. For example, `Comparison-MOST1-HSFZ3.csv` pairs attempts 1 and 3. **Not queried** marks skipped rows. A connection failure before a report is written leaves the previous comparison intact. Check attempt numbers and any partial reports before updating the catalog.
+The launcher pairs the latest available reports by request, including partial exports. For example, `Comparison-MOST1-HSFZ3.csv` pairs attempts 1 and 3. **Not queried** marks skipped rows. A connection failure or a truncated CSV leaves the previous comparison intact. The launcher skips incomplete files and lets you retry. Check attempt numbers and any partial reports before updating the catalog.
 
 To build from source on Windows x64, use the Go toolchain below, Ubuntu WSL and the [native build prerequisites](../README.md#development) including the staged T24081I libraries. Run `.\tools\build-dme18.ps1` from the repository root. Use `-Inputs` for a separate local-inputs directory. The script builds and checks a dedicated ARM reader, runs Go tests and a simulated pass, and writes the ZIP under `build/dme18/`.
 
