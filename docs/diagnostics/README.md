@@ -1,14 +1,16 @@
 # B58 DME scan catalog
 
-[Run the Windows scanner](../SCANNER.md) · [Searchable HTML report](idle-comparison.html) · [Spreadsheet CSV](idle-comparison.csv) · [SupraLink](../../README.md)
+[Run the Windows scanner](../SCANNER.md) · [Search the CSV on GitHub](idle-comparison.csv) · [Offline HTML report](idle-comparison.html) · [SupraLink](../../README.md)
 
 We queried the engine computer at **0x12** on one parked B58 Toyota GR Supra with **NBTevo_T24081I** on December 12, 2026. The two MOST scans returned the same set of 429 positive responses. Of those, **380 also answered positively over HSFZ** and **49 timed out**. The HSFZ scan found no additional positive identifiers.
 
-On December 28, 2026, **all 18 additional requests returned data on both MOST and HSFZ**. The guide, searchable HTML report and CSV cover **600 measurements for 596 requests** in request order. Select **December 28 · 18 new requests** in the report to see the additions together.
+On December 28, 2026, **all 18 additional requests returned data on both MOST and HSFZ**. The guide, searchable HTML report and CSV cover **600 measurements for 596 requests** in request order. Search for `2026-12-28` in the CSV or select **December 28 · 18 new requests** in the offline report to see the additions together.
 
 **Reading the columns.** Unmarked rows are from December 12. The paired MOST and HSFZ columns show warm idle for those rows. Rows marked **(2026-12-28)** show the later idle test in the same columns. Those requests had no earlier MOST sample. The CSV uses the same layout, with response, result, value, time and reply bytes for each pass.
 
-Use **Ctrl+F** to find a name or request such as `224807`. For filters and reply bytes, open the HTML file link, choose **Download raw file**, then open the saved file locally. It works offline. The CSV has one row per measurement. Import request and reply columns as **text** to keep leading zeros and hex digits.
+Use **Ctrl+F** in this guide or type a name or request such as `224807` in the search box above the CSV on GitHub. When importing the CSV into a spreadsheet, treat requests and reply bytes as **text** to keep leading zeros and hex digits.
+
+GitHub shows the HTML source. To use the scan filters and raw-byte toggle, open the [HTML file](idle-comparison.html), choose **Download raw file**, then open the saved file in your browser. It works offline.
 
 [18 follow-up requests](#18-follow-up-requests) · [Selected readings](#selected-readings) · [How to interpret results](#how-to-interpret-results) · [Standard OBD](#standard-obd) · [Enhanced B58](#enhanced-b58) · [Sources](#sources)
 

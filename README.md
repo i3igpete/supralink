@@ -165,7 +165,7 @@ Release notes for each version are on the [Releases](https://github.com/kchan438
 
 [Browse 596 DME requests and 600 measurements](docs/diagnostics/README.md) from five parked GR Supra scans. The catalog covers 561 enhanced B58 identifiers and 35 standard OBD PIDs. Across both dates, 447 requests returned data on MOST and 398 on HSFZ. All 18 additions from December 28 returned data on both routes.
 
-[Search the offline HTML report](docs/diagnostics/idle-comparison.html) for decoded values, reply times and raw bytes, or [download the CSV](docs/diagnostics/idle-comparison.csv).
+[Search the CSV on GitHub](docs/diagnostics/idle-comparison.csv) by request, measurement or reply bytes. For scan filters and a raw-byte toggle, open the [offline HTML report](docs/diagnostics/idle-comparison.html), choose **Download raw file**, then open the saved file in your browser.
 
 On Windows, use the [standard scanner](docs/SCANNER.md) for the original 578 requests or the [DME18 launcher](docs/SCANNER.md#18-request-follow-up) for the 18 additions. Both include an offline demo.
 
