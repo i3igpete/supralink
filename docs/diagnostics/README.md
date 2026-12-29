@@ -4,13 +4,15 @@
 
 We queried the engine computer at **0x12** on one parked B58 Toyota GR Supra with **NBTevo_T24081I** on December 12, 2026. The two MOST scans returned the same set of 429 positive responses. Of those, **380 also answered positively over HSFZ** and **49 timed out**. The HSFZ scan found no additional positive identifiers.
 
-The tables below list the original survey and a separate set of follow-up requests. Use **Ctrl+F** to find a name or request such as `224807`. For filters and reply bytes, open the HTML file link, choose **Download raw file**, then open the saved file locally. It works offline. The CSV has one row per measurement. Import request and reply columns as **text** to keep leading zeros and hex digits.
+On December 28, 2026, **all 18 additional requests returned data on both MOST and HSFZ**. The [follow-up table](#18-follow-up-requests) shows the conversions and readings. The CSV covers both dates. The HTML report covers the original survey only.
+
+Use **Ctrl+F** to find a name or request such as `224807`. For filters and reply bytes, open the HTML file link, choose **Download raw file**, then open the saved file locally. It works offline. The CSV has one row per measurement. Import request and reply columns as **text** to keep leading zeros and hex digits.
 
 [18 follow-up requests](#18-follow-up-requests) · [Selected readings](#selected-readings) · [How to interpret results](#how-to-interpret-results) · [Standard OBD](#standard-obd) · [Enhanced B58](#enhanced-b58) · [Sources](#sources)
 
 ## What returned data
 
-Each pass sent 543 enhanced UDS reads (service `22`) and 35 standard OBD reads (service `01`). We tested the two routes separately. Wired ENET connected the laptop to the head unit for the MOST runs and to the gateway for HSFZ. An earlier failed gateway connection sent no DME requests and is excluded.
+Each December 12 pass sent 543 enhanced UDS reads (service `22`) and 35 standard OBD reads (service `01`). We tested the two routes separately. Wired ENET connected the laptop to the head unit for the MOST runs and to the gateway for HSFZ. An earlier failed gateway connection sent no DME requests and is excluded.
 
 | Scan | Positive | Negative | Timeout | Decoded measurements | Median positive reply |
 | --- | ---: | ---: | ---: | ---: | ---: |
@@ -54,37 +56,58 @@ The two warm passes were several minutes apart. These are individual samples wit
 - **Positive** means the reply echoed the request identifier with service `62` or `41`. For example, `22 48 07` returned `62 48 07 05 1F` on warm MOST. The data word `051F` is 1,311, which the RPM decoder divides by two.
 - **NRC 31** means the ECU returned `7F 22 31` for this read. **NRC 12** is the observed `7F 01 12` response to `0155`. A refusal describes this test session. **Timeout** means no matching final reply arrived by the deadline. Support remains unknown.
 - **Check sentinel** flags a possible unavailable marker. **Unexpected length** means the payload differs from the scanner's expected layout. **Sensor absent** means its presence bit was clear. All three can occur in positive replies.
-- Four PIDs each have two fields, giving **582 measurements** for 578 requests. For example, `0167` reported sensor 1 with sensor 2 absent. Values in multi-field rows follow the label order. Each MOST pass has 15 sentinel flags, three length mismatches and one absent field. HSFZ has 13, three and one respectively.
+- Four PIDs each have two fields, giving **582 measurements** for 578 requests in the original survey. For example, `0167` reported sensor 1 with sensor 2 absent. Values in multi-field rows follow the label order. Each MOST pass has 15 sentinel flags, three length mismatches and one absent field. HSFZ has 13, three and one respectively.
 - The original workbooks reported 417 decoded measurements on each MOST pass and 369 on HSFZ. Rechecking the same bytes with scanner v0.1.3 flags `7FFF` for the air damper positions (`224ACC`, `224ACD`) and estimated spark plug temperature (`2255A5`). These repeated values may indicate unavailable data. They still count as positive replies. For `225572` the same bytes represent 0 A under the reference formula.
 - **Withheld** retains the positive outcome while omitting selected mileage, usage and service-history values and bytes. The public files exclude timestamps, original workbooks and journals. The scanner includes 33 PT-CAN signals for reference only. These runs did not capture passive bus traffic.
 - An offline IDEmu check reproduced rounded RPM and oil pressure on the Oil & Cooling page from both warm journals. The HSFZ preview used the guest's MOST bridge. Grouped replies were reconstructed from separate reads. This checks decoding and display behavior only.
 
 ## 18 follow-up requests
 
-These 18 DME identifiers came from a community suggestion. The labels are provisional. The [spreadsheet](idle-comparison.csv) lists them after the 582 historical measurements. **Not queried** in the three December columns means those scans never requested the identifier. The original totals and HTML report cover only the December survey.
+On December 28, 2026, the [DME18 scanner](../SCANNER.md#18-request-follow-up) read each identifier once per route at idle. All **36 replies** started with `62`, echoed the requested identifier and contained the expected number of data bytes. Neither pass had a refusal or timeout. Eight payloads differed between the two passes, which ran about 18 seconds apart.
 
-[Run the separate Windows check](../SCANNER.md#18-request-follow-up) once on MOST and once on HSFZ, parked at either cold or warm idle. Each pass records reply bytes without assuming units, signedness or scaling. **Pending** means we have no vehicle result for that route yet. A matching reply alone cannot establish what a signal measures.
+| Route | Positive replies | Median reply | Range | Engine speed at start |
+| --- | ---: | ---: | ---: | ---: |
+| MOST | 18/18 | 57.5 ms | 51-66 ms | 964 RPM |
+| HSFZ | 18/18 | 18.5 ms | 15-22 ms | 976 RPM |
 
-| Request | Suggested measurement | Follow-up MOST | Follow-up HSFZ |
-| --- | --- | --- | --- |
-| `224AAB` | Wastegate duty cycle (WGDC) | Pending | Pending |
-| `224A36` | Knock detected | Pending | Pending |
-| `225530` | Vehicle acceleration (monitoring) | Pending | Pending |
-| `22554C` | Mean knock retard across all cylinders | Pending | Pending |
-| `225593` | Electric fan request | Pending | Pending |
-| `225594` | Electric fan setpoint | Pending | Pending |
-| `22565B` | Front left ride height | Pending | Pending |
-| `22565D` | Rear left ride height | Pending | Pending |
-| `225717` | Clutch torque | Pending | Pending |
-| `225745` | MSV duration | Pending | Pending |
-| `225746` | MSV pre-control | Pending | Pending |
-| `225776` | Fuel quality (adapted) | Pending | Pending |
-| `2257AD` | MAF corrected and filtered | Pending | Pending |
-| `2257DB` | Manifold pressure setpoint | Pending | Pending |
-| `22580B` | Manifold pressure | Pending | Pending |
-| `225804` | Actual load | Pending | Pending |
-| `225806` | Short-term fuel trim (STFT) | Pending | Pending |
-| `22594F` | Electric fan speed | Pending | Pending |
+The counts and timings exclude connection checks. The [CSV](idle-comparison.csv) includes those checks on their existing rows for RPM (`224807`, both routes), pressure before the throttle (`224205`, 996.875 hPa on MOST) and coolant (`224300`, 22.76 °C on MOST). The last 18 rows contain the follow-up reads. **Not queried** in the December 12 columns and empty follow-up columns elsewhere mean that pass did not request the measurement.
+
+### Conversions and readings
+
+Remove the first three bytes of the reply (`62` and the two-byte identifier). Read the remaining byte or big-endian word as unsigned (`U8`, `U16`) or signed two's complement (`S8`, `S16`). Apply the formula to that integer. For example, `62 57 17 FF E0` gives signed `-32`, or **-3.2 Nm**. The table rounds to six decimal places. The CSV retains the unrounded conversions, complete replies and elapsed times. °CA means degrees of crankshaft rotation.
+
+| Request | Measurement | Conversion | Unit | MOST | HSFZ |
+| --- | --- | --- | --- | ---: | ---: |
+| `224AAB` | Wastegate actuator duty cycle (WGDC) | `U16 * 100 / 65536` | % | 14.500427 | 14.500427 |
+| `224A36` | Knock detection flag | `U8 (0 = ----, 1 = TRUE)` | code | 0 | 0 |
+| `225530` | Modeled acceleration for monitoring | `S16 / 1000` | m/s² | 0.002 | 0.008 |
+| `22554C` | Mean knock retard across cylinders | `S8 * 0.375` | °CA | 0 | 0 |
+| `225593` | LIN fan request | `S16 / 100` | % | 0 | 0 |
+| `225594` | LIN fan setpoint | `S16 / 100` | % | 0 | 0 |
+| `22565B` | Front left ride height offset | `U16 / 8 - 254` | mm | -7.625 | -7.625 |
+| `22565D` | Rear left ride height offset | `U16 / 8 - 254` | mm | -1.625 | -1.75 |
+| `225717` | Clutch torque before anti-jerk correction | `S16 / 10` | Nm | -3.2 | -3.2 |
+| `225745` | MSV delivery duration | `S16 / 10` | °CA | 36 | 35.6 |
+| `225746` | MSV pre-control | `S16 / 10` | °CA | 36.4 | 36 |
+| `225776` | Adapted fuel quality | `U8 / 256` | factor | 0.0625 | 0.0625 |
+| `2257AD` | Corrected and filtered MAF | `U16 / 10` | kg/h | 0 | 0 |
+| `2257DB` | Manifold pressure setpoint | `U16 * 10 / 256` | hPa | 947.5 | 947.34375 |
+| `22580B` | Manifold absolute pressure | `U16 * 10 / 256` | hPa | 946.367188 | 947.109375 |
+| `225804` | Calculated engine load | `U8 * 100 / 256` | % | 19.140625 | 18.75 |
+| `225806` | Bank 1 lambda controller output | `U16 / 32768` | factor | 1.00412 | 1.001251 |
+| `22594F` | LIN fan speed | `U8 * 20` | RPM | 0 | 0 |
+
+### Interpreting the results
+
+- **Knock.** The [flag table](https://github.com/emdzej/ediabasx-docs-sgbd/blob/b644de8fbfbb4b207f57794e3c7894dc1dc58627/docs/sgbd/dme8ff_r.md#L35471-L35477) maps `00` to `----` and `01` to `TRUE`. Neither sample asserted the flag. A single read can miss a transient event.
+- **Ride height.** Positive offsets indicate compression and negative offsets indicate extension. These are relative wheel positions. The readings do not give ground clearance.
+- **Fuel quality.** The adaptation factor uses 0 for the 98 RON reference and 1 for the 91 RON reference. A factor of 0.0625 does not establish the tank's octane rating or ethanol content.
+- **Fuel trim.** The suggested STFT identifier `225806` reports a bank 1 lambda control factor. Expressing its deviation from unity as `(factor - 1) * 100` gives **+0.412%** on MOST and **+0.125%** on HSFZ. Equivalence to standard OBD fuel trim `0106` remains unverified.
+- **Airflow.** Both `2257AD` samples were zero with the engine running. Check against a simultaneous independent MAF reading before using this channel. The DME definition lists `225812` as a duplicate of the same signal.
+
+The [previously recorded DME identity](../SUPRALINK_FACTORY_TELEMETRY_AND_UI.md#pedals-and-afr) points to **DME8FF_R**. The [public diagnostic table, revision 55.000](https://github.com/emdzej/ediabasx-docs-sgbd/blob/b644de8fbfbb4b207f57794e3c7894dc1dc58627/docs/sgbd/dme8ff_r.md#L31631-L33166) and the revision 79.005 diagnostic definition agree on all 17 numeric conversions and the flag lookup. Revision 79.005 specifies high byte first. The scans establish reply support on this car. Independent sensor calibration and behavior under load remain unverified.
+
+**Why the DME version matters.** The [N55 table](https://thesecretingredient.neocities.org/bmw/dme/n55/) scales `57DB` by 0.125, which would give 3,032 hPa for `5EC0`. DME8FF_R gives 947.5 hPa, close to the measured 946.37 hPa manifold pressure. The [B48 table](https://thesecretingredient.neocities.org/bmw/dme/b48/) also uses a different scale for `57AD`. A zero sample cannot distinguish those formulas.
 
 ## Standard OBD
 
@@ -765,6 +788,6 @@ These 18 DME identifiers came from a community suggestion. The labels are provis
 
 ## Sources
 
-These are SupraLink scanner observations from a single vehicle. Measurement names and reference conversions use The SECRET Ingredient! [B58 enhanced](https://thesecretingredient.neocities.org/bmw/dme/b58/) and [G29/J29 standard OBD](https://thesecretingredient.neocities.org/bmw/obd/g29/) references. The [PT-CAN mapping](https://thesecretingredient.neocities.org/bmw/can/g29/) is a separate reference. The [scanner decoder](../../installer/cmd/scanner/catalog.go) shows the length checks, presence flags and scaling logic. Values are rounded for display.
+These are SupraLink scanner observations from a single vehicle. The December 12 measurement names and reference conversions use The SECRET Ingredient! [B58 enhanced](https://thesecretingredient.neocities.org/bmw/dme/b58/) and [G29/J29 standard OBD](https://thesecretingredient.neocities.org/bmw/obd/g29/) references. The [PT-CAN mapping](https://thesecretingredient.neocities.org/bmw/can/g29/) is a separate reference. The [scanner decoder](../../installer/cmd/scanner/catalog.go) shows the length checks, presence flags and scaling logic. Values are rounded for display.
 
 [Back to the summary](#b58-dme-scan-catalog) · [Run the scanner](../SCANNER.md)

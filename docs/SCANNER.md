@@ -2,11 +2,11 @@
 
 A standalone Windows x64 console tool for a parked B58 GR Supra. The primary mode uses wired ENET as the laptop network connection to the head unit. Only a temporary helper inside the head unit talks to the DME over MOST. The tool does not change the installed SupraLink app, enable SSH or fall back to the gateway.
 
-[See the measured results from three scans](diagnostics/README.md) · [Windows source](../installer/cmd/scanner/) · [MOST reader](../native/scanner/main.c)
+[See the original survey and follow-up readings](diagnostics/README.md) · [Windows source](../installer/cmd/scanner/) · [MOST reader](../native/scanner/main.c)
 
 ## 18-request follow-up
 
-Use the separate **SupraLink DME18 v0.1.0** Windows x64 package for the [18 provisional DME identifiers](diagnostics/README.md#18-follow-up-requests). The standard v0.1.3 scanner and its bundled MOST reader do not include them.
+Use the separate **SupraLink DME18 v0.1.0** Windows x64 package for the [18 additional DME identifiers](diagnostics/README.md#18-follow-up-requests). The standard v0.1.3 scanner and its bundled MOST reader do not include them.
 
 If Windows blocks the launcher after download, verify the ZIP against the SHA-256 from the build. For a trusted, matching file, open the ZIP's **Properties**, select **Unblock** if available, then extract again.
 
@@ -16,7 +16,7 @@ If Windows blocks the launcher after download, verify the ZIP against the SHA-25
 4. At the pause press Enter to run HSFZ. Confirm the adapter, type **PARKED** again and check the gateway address. HSFZ connects directly to the gateway. Neither route substitutes for the other.
 5. Use **2** to repeat MOST or **3** to repeat HSFZ in the same session. **Q** exits. Each attempt has its own numbered folder under `%USERPROFILE%\Documents\SupraLink Scans\DME18-...`. Keep both JSONL journals and the comparison CSV. Journals contain timestamps, so review them before sharing.
 
-Each pass sends one UDS service `22` read per candidate to DME `0x12`. The journal also records the scanner's connection checks (RPM on both routes, boost and coolant on MOST). **Raw only** means the ECU echoed the DID with at least one data byte. Units and conversions remain unverified. An empty payload, a rejection and a timeout are different outcomes. Idle readings can stay constant even for supported signals.
+Each pass sends one UDS service `22` read per candidate to DME `0x12`. The journal also records the scanner's connection checks (RPM on both routes, boost and coolant on MOST). **Raw only** means the ECU echoed the DID with at least one data byte. The launcher exports raw bytes. The [December 28 results](diagnostics/README.md#conversions-and-readings) apply DME8FF_R conversions offline. An empty payload, a rejection and a timeout are different outcomes. Idle readings can stay constant even for supported signals.
 
 The launcher pairs the latest available reports by request, including partial exports. For example, `Comparison-MOST1-HSFZ3.csv` pairs attempts 1 and 3. **Not queried** marks skipped rows. A connection failure before a report is written leaves the previous comparison intact. Check attempt numbers and any partial reports before updating the catalog.
 

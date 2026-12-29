@@ -5,6 +5,7 @@ import hashlib
 from html import escape
 from pathlib import Path
 import re
+from statistics import median
 import unittest
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -37,10 +38,8 @@ class ScannerCatalog(unittest.TestCase):
             "4AAB 4A36 5530 554C 5593 5594 565B 565D 5717 5745 5746 5776 57AD 57DB 580B 5804 5806 594F"
         ).split()]
         self.assertEqual([row["Request"] for row in candidates], expected)
-        guide = (DOCS / "README.md").read_text(encoding="utf8")
         for row in candidates:
-            self.assertIn(f'| `{row["Request"]}` | {row["Measurement"]} | Pending | Pending |', guide)
-            self.assertFalse(row["Unit"])
+            self.assertTrue(row["Unit"])
             for scan in ("Earlier MOST", "Warm MOST", "Warm HSFZ"):
                 self.assertEqual(row[scan + " result"], "Not queried")
                 for key in ("response", "value", "ms", "hex"):
@@ -110,6 +109,51 @@ class ScannerCatalog(unittest.TestCase):
                           f'{outcomes["Timeout"]} | {decoded} |', intro)
         self.assertEqual(counts[0], Counter({"positive": 429, "7F2231": 148, "7F0112": 1}))
         self.assertEqual(counts[2], Counter({"positive": 380, "7F2231": 123, "7F0112": 1, "Timeout": 74}))
+
+    def test_follow_up(self):
+        with (DOCS / "idle-comparison.csv").open(encoding="utf-8-sig") as f:
+            fields = list(csv.DictReader(f))
+        guide = (DOCS / "README.md").read_text(encoding="utf8").split("## Standard OBD", 1)[0]
+        # Byte order, signedness and scaling from DME8FF_R SG_FUNKTIONEN.
+        encodings = {
+            "224807": ("S16", 0.5), "224205": ("U16", 20 / 256), "224300": ("S16", 0.1),
+            "224AAB": ("U16", 100 / 65536), "224A36": ("U8", 1),
+            "225530": ("S16", 0.001), "22554C": ("S8", 0.375),
+            "225593": ("S16", 0.01), "225594": ("S16", 0.01),
+            "22565B": ("U16", 0.125), "22565D": ("U16", 0.125),
+            "225717": ("S16", 0.1), "225745": ("S16", 0.1), "225746": ("S16", 0.1),
+            "225776": ("U8", 1 / 256), "2257AD": ("U16", 0.1),
+            "2257DB": ("U16", 10 / 256), "22580B": ("U16", 10 / 256),
+            "225804": ("U8", 100 / 256), "225806": ("U16", 1 / 32768),
+            "22594F": ("U8", 20),
+        }
+        offsets = {"224300": -273.14, "22565B": -254, "22565D": -254}
+        for route, controls, expected_ms in [
+            ("MOST", {"224807", "224205", "224300"}, 57.5), ("HSFZ", {"224807"}, 18.5)
+        ]:
+            scan = "Follow-up " + route
+            attempted = [r for r in fields if r[scan + " response"]]
+            self.assertCountEqual([r["Request"] for r in attempted],
+                                  [r["Request"] for r in fields[582:]] + list(controls))
+            self.assertEqual(median(int(r[scan + " ms"]) for r in fields[582:]), expected_ms)
+            for r in attempted:
+                q = r["Request"]
+                kind, scale = encodings[q]
+                self.assertTrue(r["DME8FF_R conversion"].startswith(kind))
+                self.assertEqual(r[scan + " response"], "positive")
+                self.assertEqual(r[scan + " result"], "Decoded")
+                raw = bytes.fromhex(r[scan + " hex"])
+                self.assertEqual(raw[:3], bytes.fromhex("62" + q[2:]))
+                self.assertEqual(len(raw[3:]) * 8, int(kind[1:]))
+                n = int.from_bytes(raw[3:], "big", signed=kind.startswith("S"))
+                self.assertAlmostEqual(float(r[scan + " value"]), n * scale + offsets.get(q, 0))
+        rows = fields[582:]
+        self.assertEqual(sum(r["Follow-up MOST hex"] != r["Follow-up HSFZ hex"] for r in rows), 8)
+        for r in rows:
+            values = [f'{float(r["Follow-up " + route + " value"]):.6f}'.rstrip("0").rstrip(".")
+                      for route in ("MOST", "HSFZ")]
+            self.assertIn(f'| `{r["Request"]}` | {r["Measurement"]} | `{r["DME8FF_R conversion"]}` | '
+                          f'{r["Unit"]} | {values[0]} | {values[1]} |', guide)
 
     def test_helper_pin(self):
         helper = ROOT / "native/scanner/most-v0.1.2.qnx"
