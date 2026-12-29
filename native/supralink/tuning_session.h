@@ -15,6 +15,15 @@ struct Session {
     unsigned locks;
 
     Session():mhd(mhdui::idle()),bm3(bm3ui::idle()),mg(mgui::idle()),locks(0) {}
+    // ID6 reserves a row under each refresh button even without a result.
+    // Keep idle prompts out of the worker replies and dashboard tile state.
+    const char* menuStatus(unsigned model,const char* text) const {
+        if(*text) return text;
+        if(model==4512u) return "Current map unknown";
+        if(model==4712u) return mg.profile<mgui::PROFILES ?
+            mgui::profileSaved(mg.profile) : "Choose a DME profile";
+        return text;
+    }
     static bool foreground(unsigned source,unsigned menu,bool tilesReady) {
         return source==100 ? !menu && tilesReady : source!=0 && source==menu;
     }

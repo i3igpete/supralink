@@ -316,12 +316,15 @@ class SupraLink: public bmw::PluginApp, private tuning::Session {
                           topics.page==pagelist::MHD_PAGE && !pageFramePending &&
                           !topics.direction && !topics.notice.visible);
     }
+    void tuningStatus(unsigned model,const char* text) {
+        updateModel(model,bmw::BasicString<char>(menuStatus(model,text)));
+    }
     void clearBm3Messages() {
-        for(unsigned i=1;i<=4;++i) updateModel(4502u+10u*i,bmw::BasicString<char>(""));
+        for(unsigned i=1;i<=4;++i) tuningStatus(4502u+10u*i,"");
     }
     void clearMgMessages() {
         for(unsigned g=mgui::STATUS;g<mgui::GROUPS;++g)
-            updateModel(mgStatusModel(g),bmw::BasicString<char>(""));
+            tuningStatus(mgStatusModel(g),"");
     }
     bool startTuning(char** args,unsigned source,uint64_t now) {
         int nullfd=open("/dev/null",2), ends[2];
@@ -359,7 +362,7 @@ class SupraLink: public bmw::PluginApp, private tuning::Session {
                 mgui::finish(mg,request.line);
                 if(mg.band==4) clearMgMessages();
                 if(group<mgui::GROUPS)
-                    updateModel(mgStatusModel(group),bmw::BasicString<char>(mg.text));
+                    tuningStatus(mgStatusModel(group),mg.text);
                 mgIndicators(mgui::None,false);
             }
             const int band=mhdui::shown()?mhd.band:bm3ui::shown()?bm3.band:mg.band;
@@ -402,8 +405,7 @@ class SupraLink: public bmw::PluginApp, private tuning::Session {
         clearBm3Messages();
         bm3Models();
         clearMgMessages();
-        const char* profile=mg.profile<mgui::PROFILES?mgui::profileSaved(mg.profile):"Choose a DME profile";
-        updateModel(4712u,bmw::BasicString<char>(profile));
+        const char* profile=menuStatus(4712u,"");
         updateModel(4722u,bmw::BasicString<char>(profile));
         if(mg.profile>1) mgui::setText(mg,profile);
         mgIndicators(mgui::None,true);
@@ -537,13 +539,11 @@ class SupraLink: public bmw::PluginApp, private tuning::Session {
     // The active platform shares the same seven touch targets.
     bool tuningTile(unsigned tile) {
         if(topics.page!=pagelist::MHD_PAGE || tile>=mhdui::TILES) return true;
-        if(tuningBusy()) return true;
+        if(tuningBusy() || !activeSource(100)) return true;
         if(locked(tuning::setting())) {
-            const char* note="Tiles locked. Use Options.";
-            if(bm3ui::shown()) { bm3ui::setText(bm3,note); bm3.band=3; bm3Models(); }
-            else if(mgui::shown()) { mgui::setText(mg,note); mg.band=3; updateModel(4712u,bmw::BasicString<char>(note)); }
-            else { mhdui::setText(mhd,note); mhd.band=3; mhdModels(); }
-            refresh(milliseconds());
+            const uint64_t now=milliseconds();
+            topics.showTileLockNotice(now);
+            refresh(now);
             return true;
         }
         if(bm3ui::shown()) {
@@ -561,7 +561,7 @@ class SupraLink: public bmw::PluginApp, private tuning::Session {
     // Options > Bootmod3 controls: radio indicators and each group's status line.
     void bm3Models() {
         for(unsigned i=0;i<bm3ui::REQUESTS;++i) updateModel(4600u+i,bm3ui::active(bm3,i));
-        updateModel(4502u+10u*bm3.group,bmw::BasicString<char>(bm3.text));
+        tuningStatus(4502u+10u*bm3.group,bm3.text);
     }
     void sendBm3(unsigned function,unsigned value,bool tile=false) {
         const unsigned source=tile?100u:function==bm3ui::CURRENT_MAP?5300u:4500u+10u*bm3ui::group(function);
@@ -611,23 +611,23 @@ class SupraLink: public bmw::PluginApp, private tuning::Session {
                                "Select a DME profile first":"Gen 2 DME required";
             mgui::setText(mg,reason);
             mg.band=3;
-            updateModel(mgStatusModel(group),bmw::BasicString<char>(reason));
+            tuningStatus(mgStatusModel(group),reason);
             mgIndicators(group,true);
             if(dashboardVisible) refresh(milliseconds());
             return;
         }
         const uint64_t now=milliseconds();
         if(group==mgui::STATUS) clearMgMessages();
-        else updateModel(mgStatusModel(mgui::STATUS),bmw::BasicString<char>(""));
+        else tuningStatus(mgStatusModel(mgui::STATUS),"");
         mgui::sending(mg,group,value);
-        updateModel(mgStatusModel(group),bmw::BasicString<char>(mgui::progress(group)));
+        tuningStatus(mgStatusModel(group),mgui::progress(group));
         char option[]="--mg", profile[]="--profile", mode[24], argument[8];
         snprintf(mode,sizeof mode,"%s",mgui::mode(group));
         snprintf(argument,sizeof argument,"%u",value);
         char *args[]={collectorPath,option,profile,mgProfilePath,mode,argument,0};
         if(!startTuning(args,source,now)) {
             mgui::notStarted(mg);
-            updateModel(mgStatusModel(group),bmw::BasicString<char>(mgui::notStartedText));
+            tuningStatus(mgStatusModel(group),mgui::notStartedText);
             trace_event("SupraLink MG Flasher worker launch failed\n");
         }
         mgIndicators(group,true);
@@ -661,7 +661,10 @@ class SupraLink: public bmw::PluginApp, private tuning::Session {
         if(shown) tuningMenuState=State;
         else if(tuningMenuState==State) tuningMenuState=0;
         if(!shown) request.cancel(State);
-        else if(State==5300) tuningModels();
+        else if(State==5300) {
+            topics.clearTileLockNotice();
+            tuningModels();
+        }
         else if(mhdui::shown()) mhdModels();
         else if(bm3ui::shown()) bm3Models();
         else if(mgui::shown()) mgIndicators(mgui::None,false);

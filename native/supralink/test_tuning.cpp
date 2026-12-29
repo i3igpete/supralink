@@ -74,13 +74,21 @@ int main() {
     mgui::setProfile(s.mg,1);
     assert(s.choose(2,false,path,temp) && tuning::load(path)==2);
     assert(s.mhd.map==mhdui::None && s.mg.profile==1);
+    assert(!strcmp(s.menuStatus(4512,s.bm3.text),"Current map unknown"));
+    assert(!*s.menuStatus(4522,"")); // unrelated submenu
     bm3ui::sending(s.bm3,bm3ui::CURRENT_MAP,0);
+    assert(!strcmp(s.menuStatus(4512,s.bm3.text),"Reading current map..."));
     bm3ui::finish(s.bm3,"Current map: 2");
     assert(s.bm3.map==2 && s.bm3.text[0]);
+    assert(!strcmp(s.menuStatus(4512,s.bm3.text),"Current map: 2"));
     assert(s.leavePage() && s.bm3.map==bm3ui::None && !s.bm3.text[0]);
+    assert(!strcmp(s.menuStatus(4512,s.bm3.text),"Current map unknown"));
     s.bm3.map=2;
     assert(s.choose(3,false,path,temp) && s.bm3.map==bm3ui::None);
     assert(s.mg.profile==1 && !s.locked(3));
+    assert(!strcmp(s.menuStatus(4712,""),"Gen 2 selected."));
+    assert(!strcmp(s.menuStatus(4712,"HSFZ unavailable."),"HSFZ unavailable."));
+    assert(!strcmp(tuning::Session().menuStatus(4712,""),"Choose a DME profile"));
     mgui::sending(s.mg,mgui::STATUS,0);
     mgui::finish(s.mg,"Map slot: 2");
     assert(s.mg.setting[mgui::MAP]==2 && s.mg.text[0]);

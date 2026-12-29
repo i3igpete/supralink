@@ -881,6 +881,24 @@ static void checkBm3Page() {
     view.sound=1; view.flap=2;
     assert(display.render(data,false,1400));
     capture("host-bm3.png",display.encode(),display);
+    // A locked tap is dashboard feedback, not a new result in Options.
+    bm3ui::sending(view,bm3ui::CURRENT_MAP,0);
+    bm3ui::finish(view,"Current map: 2");
+    assert(display.render(data,false,1500));
+    static unsigned char beforeLock[sizeof display.next];
+    memcpy(beforeLock,display.next,sizeof beforeLock);
+    display.showTileLockNotice(1600);
+    assert(display.render(data,false,1600));
+    assert(count_band(display,41,300,510,52,3)>40);
+    assert(view.map==2 && !strcmp(view.text,"Current map: 2"));
+    assert(!display.render(data,false,5099));
+    assert(display.render(data,false,5100));
+    assert(!memcmp(beforeLock,display.next,sizeof beforeLock));
+    display.showTileLockNotice(5200);
+    assert(display.render(data,false,5200));
+    display.clearTileLockNotice();
+    assert(display.render(data,false,5300));
+    assert(!memcmp(beforeLock,display.next,sizeof beforeLock));
     // MHD+ again: the MHD+ backplate and painter, and its footer.
     tuning::setting()=tuning::Mhd;
     assert(display.footerImage()==52025u);

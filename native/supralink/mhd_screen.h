@@ -19,6 +19,10 @@ enum { StatusX=41, StatusY=300, LineGap=28, StatusWidth=510, StateRight=1132, Rp
 }
 
 inline void Screen::statusLines(int x,int y,int band,const char* text,int available) {
+    if(tileLockNoticeUntil) {
+        text="Tiles locked. Use Options.";
+        band=3;
+    }
     // The route caption already identifies the outage. Use the body for recovery.
     if(band==4 && tuningRoute==Unavailable) text="Check adapter power and ENET gateway.";
     if(measure(text,24)<=available) { label(x,y+6,24,band,text,available); return; }

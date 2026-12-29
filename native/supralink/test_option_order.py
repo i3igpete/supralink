@@ -65,6 +65,13 @@ class OptionOrderTest(unittest.TestCase):
                 self.assertIsNotNone(self.app.find(f"models/raPreviewModel[@id='{row.get('previewModel')}']"))
         self.assertEqual(counts, [0, 3, 5, 11])
 
+    def test_refresh_rows_show_the_status_models_with_idle_prompts(self):
+        rows = self.app.find("hmiStates/hmiState[@id='5300']/components")
+        for refresh, model in (("Read current map", "4512"), ("Refresh current settings", "4712")):
+            index = next(i for i, row in enumerate(rows) if row.get("text") == refresh)
+            status = rows[index + 1]
+            self.assertEqual((status.tag, status.get("model")), ("label", model))
+
     def test_developers_options_start_with_the_data_source(self):
         developers = self.app.find("hmiStates/hmiState[@id='4270']/components")
         self.assertEqual([row.get("text") for row in developers][:3],

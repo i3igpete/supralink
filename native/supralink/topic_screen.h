@@ -101,6 +101,16 @@ struct Screen {
     // Last explicit tuning request only. Dashboard ENET and MOST have their own state.
     enum TuningRoute { OnDemand, Pending, Replied, Unavailable, Ambiguous, CheckResult };
     TuningRoute tuningRoute;
+    // A blocked tap must not replace the worker result shared with Options.
+    uint64_t tileLockNoticeUntil;
+    void showTileLockNotice(uint64_t now) {
+        tileLockNoticeUntil=now+3500;
+        force=true;
+    }
+    void clearTileLockNotice() {
+        if(tileLockNoticeUntil) force=true;
+        tileLockNoticeUntil=0;
+    }
     void paintTuningRoute() {
         const char* text=tuningRoute==Pending?"HSFZ requesting":
                          tuningRoute==Replied?"HSFZ last reply OK":
@@ -124,7 +134,7 @@ struct Screen {
     Screen():page(0),direction(0),backgroundPage(0),began(0),painted(),lastHash(0),meterHash(0),hasFrame(false),force(true),
              bar(false),boostPeakPsi(0),paintedBoostPeakPsi(0),paintedUnits(-1),staleChannels(0),paintedStale(0),watch(0),paintedRevision(0),filteringLoad(false),trackingLoad(false),pendingColor(0),
              list(0),paintedList(0),stats(0),statsHash(0),connectionIssue(NoIssue),
-             showEnetNotice(false),enetNoticeUntil(0),tuningRoute(OnDemand),mhd(0),mhdHash(0),bm3(0),mg(0) {
+             showEnetNotice(false),enetNoticeUntil(0),tuningRoute(OnDemand),tileLockNoticeUntil(0),mhd(0),mhdHash(0),bm3(0),mg(0) {
         memset(next,0,PIXELS); memset(back,0,PIXELS);
         memset(markers,0,sizeof markers); memset(paintedMarkers,0,sizeof paintedMarkers);
     }
@@ -139,6 +149,7 @@ struct Screen {
             } else memcpy(prior,next,PIXELS);
             direction=target>page?1:-1;
         }
+        clearTileLockNotice();
         page=target; began=now; force=true;
     }
     static unsigned ink(int band,int shade=16) { return 145+16*band+shade-1; }
@@ -738,6 +749,7 @@ struct Screen {
         return width;
     }
     bool render(const snapshot& data,bool fahrenheit,uint64_t now,const gm::View* meter=0) {
+        if(tileLockNoticeUntil && now>=tileLockNoticeUntil) clearTileLockNotice();
         if(notice.visible && backgroundPage==NOTICE_BACKGROUND && hasFrame && !force) return false;
         if(showEnetNotice && !notice.visible) {
             if(!enetNoticeUntil) enetNoticeUntil=now+5000;
