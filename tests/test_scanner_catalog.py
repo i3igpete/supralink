@@ -63,7 +63,16 @@ class ScannerCatalog(unittest.TestCase):
         self.assertEqual(len(fields), 600)
         keys = [r["Request"] for r in fields]
         self.assertEqual(keys, sorted(keys))
-        # The searchable HTML is the original survey only.
+        # Count each paired reply once, including PIDs that have multiple fields.
+        unique = {r["Request"]: r for r in fields}
+        positives = [sum(r[scan + " response"] == "positive" for r in unique.values())
+                     for scan in SCANS[1:]]
+        self.assertEqual(positives, [447, 398])
+        report = (DOCS / "idle-comparison.html").read_text(encoding="utf8")
+        self.assertEqual(re.findall(r"<div><b>([0-9 /]+)</b>", report), [
+            str(len(unique)), str(len(fields)), *(f"{n} / {len(unique)}" for n in positives)
+        ])
+        # The three-pass totals and comparisons below apply to December 12 only.
         fields = [r for r in fields if r["Request"] not in FOLLOW_UP]
         self.assertEqual(len(fields), 582)
         requests = defaultdict(list)
@@ -73,11 +82,12 @@ class ScannerCatalog(unittest.TestCase):
         self.assertEqual(sum(q.startswith("22") for q in requests), 543)
 
         intro, article = (DOCS / "README.md").read_text(encoding="utf8").split("## Standard OBD\n", 1)
-        report = (DOCS / "idle-comparison.html").read_text(encoding="utf8")
         self.assertEqual(sorted(set(requests) | FOLLOW_UP.keys()), re.findall(r"^\| .([0-9A-F]{4,6}). \|", article, re.M))
         markdown = {line.split("|")[1].strip(" `"): line for line in article.splitlines()
                     if line.startswith("| `")}
         rows = re.findall(r"<small>([0-9A-F]{4,6})</small>(.*?)</tr>", report)
+        self.assertEqual(list(dict.fromkeys(keys)), [q for q, _ in rows])
+        rows = [(q, row) for q, row in rows if q not in FOLLOW_UP]
         self.assertCountEqual(list(requests), [q for q, _ in rows])
         scans = SCANS
         counts = [Counter() for _ in scans]
@@ -134,19 +144,35 @@ class ScannerCatalog(unittest.TestCase):
         with (DOCS / "idle-comparison.csv").open(encoding="utf-8-sig") as f:
             fields = list(csv.DictReader(f))
         guide = (DOCS / "README.md").read_text(encoding="utf8")
+        report = (DOCS / "idle-comparison.html").read_text(encoding="utf8")
+        follow_up = re.findall(r'<tr data-tags="([^"]*\bfollowup\b[^"]*)">(.*?)</tr>', report)
+        self.assertEqual(len(follow_up), len(FOLLOW_UP))
+        self.assertIn('<option value="followup">', report)
         rows = [r for r in fields if r["Request"] in FOLLOW_UP]
         self.assertCountEqual([r["Request"] for r in rows], FOLLOW_UP.keys())
-        for row in rows:
+        for row, (tags, html) in zip(rows, follow_up):
             q = row["Request"]
+            self.assertEqual(set(tags.split()), {"all", "b58", "ok", "followup"})
+            self.assertIn(f'<b>0x{q[2:]}</b><small>{q}</small>', html)
+            name = escape(row["Measurement"].removesuffix(" (2026-12-28)"))
+            self.assertIn(f'<td>{name}<small>2026-12-28</small></td>', html)
+            self.assertIn('>Not queried</td>', html)
+            self.assertEqual(html.count("<code>"), 2)
+            self.assertEqual(html.count(" ms</small>"), 2)
             formula, scale, offset = FOLLOW_UP[q]
             kind = formula.split()[0]
             self.assertTrue(row["Measurement"].endswith(" (2026-12-28)"))
             self.assertEqual(row["Earlier MOST result"], "Not queried")
             for col in ("response", "value", "ms", "hex"):
                 self.assertEqual(row["Earlier MOST " + col], "")
-            for scan in SCANS[1:]:
+            cells = re.findall(r'<td class="valid">.*?</td>', html)
+            self.assertEqual(len(cells), 2)
+            for scan, actual in zip(SCANS[1:], cells):
                 self.assertEqual(row[scan + " response"], "positive")
                 self.assertEqual(row[scan + " result"], "Decoded")
+                cell = (f'<td class="valid">{display(row, scan)}<small>{row[scan + " ms"]} ms</small>'
+                        f'<code>{row[scan + " hex"]}</code></td>')
+                self.assertEqual(actual, cell)
                 raw = bytes.fromhex(row[scan + " hex"])
                 self.assertEqual(raw[:3], bytes.fromhex("62" + q[2:]))
                 self.assertEqual(len(raw[3:]) * 8, int(kind[1:]))

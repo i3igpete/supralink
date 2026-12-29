@@ -4,7 +4,7 @@
 
 We queried the engine computer at **0x12** on one parked B58 Toyota GR Supra with **NBTevo_T24081I** on December 12, 2026. The two MOST scans returned the same set of 429 positive responses. Of those, **380 also answered positively over HSFZ** and **49 timed out**. The HSFZ scan found no additional positive identifiers.
 
-On December 28, 2026, **all 18 additional requests returned data on both MOST and HSFZ**. The guide and CSV list **600 measurements for 596 requests** in request order. The HTML report covers December 12 only.
+On December 28, 2026, **all 18 additional requests returned data on both MOST and HSFZ**. The guide, searchable HTML report and CSV cover **600 measurements for 596 requests** in request order. Select **December 28 · 18 new requests** in the report to see the additions together.
 
 **Reading the columns.** Unmarked rows are from December 12. The paired MOST and HSFZ columns show warm idle for those rows. Rows marked **(2026-12-28)** show the later idle test in the same columns. Those requests had no earlier MOST sample. The CSV uses the same layout, with response, result, value, time and reply bytes for each pass.
 

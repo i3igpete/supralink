@@ -163,9 +163,11 @@ Release notes for each version are on the [Releases](https://github.com/kchan438
 
 ## B58 diagnostic catalog and Windows scanner
 
-[Browse all 578 DME requests](docs/diagnostics/README.md) from three parked GR Supra scans. Both MOST runs returned 429 positive replies. HSFZ returned 380 positives and 124 negative replies, all consistent with MOST. The remaining 74 HSFZ requests timed out. The catalog includes decoded samples, raw replies in a searchable offline report, and a spreadsheet-friendly export.
+[Browse 596 DME requests and 600 measurements](docs/diagnostics/README.md) from five parked GR Supra scans. The catalog covers 561 enhanced B58 identifiers and 35 standard OBD PIDs. Across both dates, 447 requests returned data on MOST and 398 on HSFZ. All 18 additions from December 28 returned data on both routes.
 
-[Run your own check on Windows](docs/SCANNER.md) with the standalone scanner. It exports Excel and JSONL for MOST or HSFZ, one transport per run. The offline demo works without a car.
+[Search the offline HTML report](docs/diagnostics/idle-comparison.html) for decoded values, reply times and raw bytes, or [download the CSV](docs/diagnostics/idle-comparison.csv).
+
+On Windows, use the [standard scanner](docs/SCANNER.md) for the original 578 requests or the [DME18 launcher](docs/SCANNER.md#18-request-follow-up) for the 18 additions. Both include an offline demo.
 
 ## Questions
 
