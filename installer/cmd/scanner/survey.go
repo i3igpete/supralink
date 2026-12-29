@@ -1,4 +1,4 @@
-//go:build scanner
+//go:build scanner || dme18
 
 package main
 
@@ -119,7 +119,9 @@ scan:
 		if result.decoded {
 			received++
 		}
-		if received > 0 && (source != "SIMULATED" || i%100 == 0 || i == len(order)-1) {
+		if reportExtension == ".csv" {
+			fmt.Printf("  %2d / %d    %s   %-20s %d ms\n", i+1, len(order), q, status, s.MS)
+		} else if received > 0 && (source != "SIMULATED" || i%100 == 0 || i == len(order)-1) {
 			fmt.Printf("\r  %3d / %d    %-6s   %3d decoded requests    ", i+1, len(order), q, received)
 		}
 		if stop != nil {
@@ -143,9 +145,9 @@ scan:
 	}
 	fmt.Println()
 	stop = errors.Join(stop, f.Close())
-	path := base + ".xlsx"
+	path := base + reportExtension
 	if stop != nil {
-		path = base + "-partial.xlsx"
+		path = base + "-partial" + reportExtension
 	}
 	if err := export(path, source, start, c, samples, stop); err != nil {
 		return base + ".jsonl", errors.Join(stop, err)

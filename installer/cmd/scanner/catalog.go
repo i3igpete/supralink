@@ -1,18 +1,13 @@
-//go:build scanner
+//go:build scanner || dme18
 
 package main
 
 import (
-	"embed"
 	"encoding/hex"
 	"fmt"
 	"slices"
-	"strconv"
 	"strings"
 )
-
-//go:embed data/*
-var assets embed.FS
 
 type field struct {
 	Req, Name, Unit       string
@@ -33,47 +28,6 @@ func (c catalog) first(req string) field {
 		}
 	}
 	panic("missing field " + req)
-}
-
-func loadCatalog() catalog {
-	var c catalog
-	rows := func(file string) [][]string {
-		b, e := assets.ReadFile("data/" + file + ".tsv")
-		if e != nil {
-			panic("Run tools/build-scanner.ps1 to generate catalog assets")
-		}
-		var rows [][]string
-		for _, line := range strings.Split(strings.TrimSpace(string(b)), "\n") {
-			rows = append(rows, strings.Split(line, "\t"))
-		}
-		return rows
-	}
-	num := func(x string) float64 {
-		v, e := strconv.ParseFloat(x, 64)
-		if e != nil {
-			panic(e)
-		}
-		return v
-	}
-	lengths := map[string]int{}
-	c.CAN = rows("can")
-	for _, r := range rows("fields") {
-		f := field{r[0], r[1], r[2], int(num(r[3])), int(num(r[4])), 0, r[5] == "signed", num(r[6]), num(r[7]), num(r[8])}
-		if lengths[f.Req] == 0 {
-			c.Requests = append(c.Requests, f.Req)
-		}
-		lengths[f.Req] = max(lengths[f.Req], f.Offset+f.Width)
-		c.Fields = append(c.Fields, f)
-	}
-	// These service 01 PIDs return bank pairs. Only the first bank is catalogued.
-	lengths["0155"], lengths["0156"] = 2, 2
-	for i, f := range c.Fields {
-		c.Fields[i].Length = lengths[f.Req]
-	}
-	if len(c.Requests) != 578 || len(c.Fields) != 582 || len(c.CAN) != 33 {
-		panic("Incomplete catalog")
-	}
-	return c
 }
 
 // A matching positive reply may contain both useful and unavailable fields.
@@ -133,6 +87,12 @@ func decode(f field, raw string) (float64, string) {
 		return 0, "Wrong echo"
 	}
 	d := b[len(req):]
+	if f.Length == 0 { // Unknown layout. Never infer scaling from an echoed DID.
+		if len(d) == 0 {
+			return 0, "Empty payload"
+		}
+		return 0, "Raw only"
+	}
 	if len(d) != f.Length {
 		return 0, "Unexpected length"
 	}
