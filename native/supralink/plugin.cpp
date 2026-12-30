@@ -115,6 +115,8 @@ class SupraLink: public bmw::PluginApp, private tuning::Session {
     int searchChild,searchInput;
     uint64_t searchAfter;
     char searchHost[16];
+    bool searchRequested;
+    unsigned displayedGateway;
     int tireChild,tireInput;
     unsigned tireUsed;
     uint64_t tireRetry,tireCompleteAt;
@@ -250,6 +252,7 @@ class SupraLink: public bmw::PluginApp, private tuning::Session {
         input=-1; used=0;
         hold.clear();
         primary=snapshot();
+        topics.forgetGateway();
         data=snapshot();
         if(topics.page==G_METER_PAGE) {
             meter.interrupt(); meterSince=milliseconds();
@@ -729,13 +732,39 @@ class SupraLink: public bmw::PluginApp, private tuning::Session {
         updateModel(5406u,bmw::BasicString<char>(message));
     }
     void connectionHint() {
+        displayedGateway=0;
         const char* hint=topics.connectionIssue==topics::Screen::NoIssue ? "" :
             topics.connectionIssue==topics::Screen::MultipleGateways ? "Check ENET networks" :
             topics.connectionIssue==topics::Screen::NoReadings ? "Check ignition" :
             "Check adapter power";
         updateModel(5407u,bmw::BasicString<char>(hint));
     }
+    // The gateway that actually supplied fresh data takes precedence over
+    // broadcast identification, including recovery while a search was running.
+    bool showConnectedGateway(uint64_t now) {
+        const unsigned char* ip=child>0 && input>=0 ? topics.connectedGateway(now) : 0;
+        if(!ip) {
+            if(displayedGateway) {
+                connectionHint();
+                searchText("");
+            }
+            return false;
+        }
+        unsigned address=0;
+        memcpy(&address,ip,4);
+        if(displayedGateway!=address) {
+            char text[16];
+            hustats::address(text,sizeof text,ip);
+            updateModel(5407u,bmw::BasicString<char>("Gateway connected"));
+            searchText(text);
+            displayedGateway=address;
+        }
+        return true;
+    }
     void cancelSearch() {
+        searchRequested=false;
+        displayedGateway=0;
+        searchAfter=0;
         searchHost[0]=0;
         if(searchInput>=0) {
             if(searchChild>0) kill(searchChild,15);
@@ -749,6 +778,8 @@ class SupraLink: public bmw::PluginApp, private tuning::Session {
             return true;
         }
         const uint64_t now=milliseconds();
+        searchRequested=true;
+        if(showConnectedGateway(now)) return true;
         if(searchChild>0 || now<searchAfter) return true;
         searchAfter=now+2000;
         // A separate UDP-only worker keeps the dispatcher and a working
@@ -776,9 +807,10 @@ class SupraLink: public bmw::PluginApp, private tuning::Session {
         const int n=read(searchInput,&found,sizeof found);
         close(searchInput);
         searchInput=-1;
+        if(showConnectedGateway(milliseconds())) return;
         if(n!=sizeof found) { searchText("Search unavailable"); return; }
         if(found.source!=ENET_DISCOVERED) {
-            searchText(found.source==ENET_MULTIPLE?"Multiple gateways":"No gateway found");
+            searchText(found.source==ENET_MULTIPLE?"Multiple gateways":"No discovery reply");
             return;
         }
         searchText("Gateway found");
@@ -786,7 +818,7 @@ class SupraLink: public bmw::PluginApp, private tuning::Session {
         // failed link needs restarting. Never interrupt healthy MOST or ENET.
         if(!topics.useGatewayResult(child>0 && input>=0) ||
            preferences.connection()==DashboardPreferences::MostOnly) return;
-        snprintf(searchHost,sizeof searchHost,"%u.%u.%u.%u",found.ip[0],found.ip[1],found.ip[2],found.ip[3]);
+        hustats::address(searchHost,sizeof searchHost,found.ip);
         stopChild();
         retry=0;
     }
@@ -1123,7 +1155,8 @@ public:
     SupraLink(bmw::IDispatcher& d,bmw::BasicString<char> n,unsigned a,unsigned b,bmw::RHMIInterfaceVersion v,
               const bmw::Bundle& cfg,const bmw::Bundle& res)
        : PluginApp(d,n,a,b,v,cfg,res),child(-1),input(-1),watcher(0),streamGeneration(0),watching(false),sentPage(0),sentGeneration(0),load(),sentLoad(CONTROL_PART_LOAD),newGVisit(false),tireSettings(),focusedTireField(tires::NoField),tireState(0),used(0),pending(),primary(),
-         searchChild(-1),searchInput(-1),searchAfter(0),searchHost(),tireChild(-1),tireInput(-1),tireUsed(0),tireRetry(0),tireCompleteAt(0),tirePending(),factory(),visible(false),preferences(),
+         searchChild(-1),searchInput(-1),searchAfter(0),searchHost(),searchRequested(false),displayedGateway(0),
+         tireChild(-1),tireInput(-1),tireUsed(0),tireRetry(0),tireCompleteAt(0),tirePending(),factory(),visible(false),preferences(),
          generation(0),images(),pedals(),fuel(milliseconds),acceleration(accelerationChanged,this),meterSince(0),cdsFault(0),retry(0),peak(),data(),boostArcNeedsPublish(true),mhdClearAt(0),mgSent(),mgSentValid(false),dashboardVisible(false),pageFramePending(false),hideAt(0),dashboardFocused(false),dashboardFocusKnown(false),fullscreenVisible(false),footerLayout(0),restoreFooter(false),tuningMenuState(0),returnToOptions(false),
          statsSample(),statsView(),statsSerial(0),statsOpenSerial(0),statsBuiltAt(0),statsOpen(false),previous_text(),previous_band() {
         control[0]=control[1]=-1; topics.watch=&watch; topics.stats=&statsView; topics.mhd=&mhd; topics.bm3=&bm3; topics.mg=&mg;
@@ -1969,6 +2002,7 @@ public:
             if((input<0 || topics.connectionIssue==topics::Screen::NoIssue || poll(&f,1,0)<=0) &&
                worker_process::finished(searchChild)) finishSearch();
         }
+        if(searchRequested && searchInput<0) showConnectedGateway(milliseconds());
         return true;
     }
 };

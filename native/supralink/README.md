@@ -266,7 +266,9 @@ The worker allows a shared 600 ms window for a unique on-subnet DIAGADR10 sender
 
 The discovery code adapts [iDriveDeck v0.8.1](https://github.com/inotbarnacle/iDriveDeck/tree/06931b40211482b0e99132efbc12626d4975e34a/source/native/src/common) (`diagnostic_gateway.h` and `diag_link.c`, MIT, copyright 2026 ID6 Apps contributors). SupraLink gives the local setting priority and can recover from a stale address in either file.
 
-**Options → Developers options → Search for gateway** starts a separate UDP-only search outside the automatic cooldown. A unique reply can restart a failed collector with a temporary target. A working connection continues undisturbed and MOST only does not search. The dashboard shows a notice for up to five seconds per outage. Retries and page changes do not restart it. The search preview keeps the connection hint until fresh diagnostic data arrives or the connection mode changes.
+**Options → Developers options → Search for gateway** first checks the active collector. A successful ENET reading within the 1.8-second diagnostic freshness window identifies the connected gateway and its IP. A page acknowledgement, retained gauge value or MOST reading cannot verify an ENET address. A new session must supply its own reading.
+
+Otherwise the button starts a separate UDP-only search outside the automatic cooldown. Fresh ENET data takes precedence if it arrives during discovery. A unique reply can restart a failed collector with a temporary target. A working connection continues undisturbed and MOST only does not search. The dashboard shows a notice for up to five seconds per outage. Retries and page changes do not restart it. The search preview keeps the connection hint until fresh diagnostic data arrives or the connection mode changes.
 
 Package the result in a separate output directory from the emulator build. The resulting ZIP contains the six native files of the SupraLink folder. The stock Windows installer embeds its own apps at build time.
 

@@ -81,6 +81,15 @@ struct Screen {
     freenotice::Notice notice;
     enum ConnectionIssue { NoIssue, EnetUnavailable, AutoUnavailable, NoReadings, MultipleGateways };
     ConnectionIssue connectionIssue;
+    // A page acknowledgement includes the target too. Only a usable read
+    // on this particular ENET session proves that it is a live gateway.
+    enet_target liveGateway;
+    unsigned gatewayGeneration;
+    uint64_t gatewayReadAt;
+    void forgetGateway() { gatewayReadAt=0; }
+    const unsigned char* connectedGateway(uint64_t now) const {
+        return factory_fresh(gatewayReadAt,now,DIAGNOSTIC_TTL_MS) ? liveGateway.ip : 0;
+    }
     // Keep the failed link eligible for recovery after the dashboard notice fades.
     bool showEnetNotice;
     uint64_t enetNoticeUntil;
@@ -97,14 +106,26 @@ struct Screen {
         }
     }
     void clearConnectionStatus() {
+        forgetGateway();
         if(showEnetNotice) force=true;
         connectionIssue=NoIssue;
         showEnetNotice=false;
         enetNoticeUntil=0;
     }
     void connectionStatus(const snapshot& s,bool automatic) {
+        if(s.link_generation!=gatewayGeneration ||
+           (s.recent_tires & (SNAPSHOT_DME_MOST | SNAPSHOT_ENET_FAILED))) forgetGateway();
         if(!(s.recent_tires & SNAPSHOT_ENET_FAILED)) {
-            if(s.valid & s.updated) clearConnectionStatus();
+            if(s.valid & s.updated) {
+                clearConnectionStatus();
+                if(!(s.recent_tires & SNAPSHOT_DME_MOST) && s.enet.ip[0] &&
+                   (s.enet.source==ENET_CONFIGURED || s.enet.source==ENET_DEFAULT ||
+                    s.enet.source==ENET_DISCOVERED)) {
+                    liveGateway=s.enet;
+                    gatewayGeneration=s.link_generation;
+                    gatewayReadAt=s.time;
+                }
+            }
             return;
         }
         const ConnectionIssue issue=(s.recent_tires & SNAPSHOT_ENET_AMBIGUOUS) ?
@@ -150,6 +171,7 @@ struct Screen {
     Screen():width(WIDTH),height(HEIGHT),page(0),direction(0),backgroundPage(0),began(0),painted(),lastHash(0),meterHash(0),hasFrame(false),force(true),
              bar(false),boostPeakPsi(0),paintedBoostPeakPsi(0),paintedUnits(-1),staleChannels(0),paintedStale(0),watch(0),paintedRevision(0),filteringLoad(false),trackingLoad(false),pendingColor(0),
              list(0),paintedList(0),stats(0),statsHash(0),connectionIssue(NoIssue),
+             liveGateway(),gatewayGeneration(0),gatewayReadAt(0),
              showEnetNotice(false),enetNoticeUntil(0),tuningRoute(OnDemand),tileLockNoticeUntil(0),mhd(0),mhdHash(0),bm3(0),mg(0) {
         memset(next,0,PIXELS); memset(back,0,PIXELS);
         memset(markers,0,sizeof markers); memset(paintedMarkers,0,sizeof paintedMarkers);
