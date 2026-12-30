@@ -147,6 +147,7 @@ func TestSupraLinkMovesOutOfTheBoostDeckFolder(t *testing.T) {
 	for name, contents := range settings {
 		files[name] = contents
 	}
+	files["libBoostDeck.so"] = []byte("_ZTV9SupraLink\x00")
 	writePlugin(t, dir, "BoostDeck", "100", files)
 	tx, err := installWithProgress(shellFixture{dir: dir}, bundled, saved, panel{1280, 480}, false, nil, &saved, apps[0])
 	if err != nil {
@@ -193,6 +194,7 @@ func TestSupraLinkUpgradeRollsBackUnsafeTireSettings(t *testing.T) {
 			connector := map[string]string{"SupraLink": "130", "BoostDeck": "100"}[folder]
 			files := map[string][]byte{}
 			if folder == "BoostDeck" {
+				files["libBoostDeck.so"] = []byte("_ZTV9SupraLink\x00")
 				files["BoostDeck.xml"] = []byte(`<pluginApps><pluginApp text="SupraLink"/></pluginApps>`)
 			}
 			slot := writePlugin(t, dir, folder, connector, files)

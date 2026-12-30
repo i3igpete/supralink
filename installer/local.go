@@ -269,7 +269,35 @@ func localXML(data []byte, root string) (string, error) {
 // plugin from different builds, and image databases above the HMI limit.
 // tools/dashboard_payload.py checks the menus and images in more detail.
 func checkLocalPayload(files map[string][]byte) error {
-	collector, plugin := files["supralink-collector-qnx"], files["libSupraLink.so"]
+	pair, err := verifyPluginManifest(files["SupraLink.manifest"], apps[0])
+	if err != nil {
+		return err
+	}
+	// Swipe gestures need the widget database the manifest names. One it
+	// does not name would not be installed, so it is left out.
+	if declared, err := manifestUsesWidgetDB(files["SupraLink.manifest"]); err != nil {
+		return fmt.Errorf("SupraLink.manifest: %w", err)
+	} else if !declared {
+		delete(files, widgetDB)
+	} else if widgets := files[widgetDB]; widgets == nil {
+		return fmt.Errorf("SupraLink.manifest names %s, but the ZIP does not contain it next to the other files.", widgetDB)
+	} else if _, err := zip.NewReader(bytes.NewReader(widgets), int64(len(widgets))); err != nil {
+		return fmt.Errorf("%s is not a ZIP archive.", widgetDB)
+	}
+	if _, err := pluginLabel(files["SupraLink.xml"]); err != nil {
+		return fmt.Errorf("SupraLink.xml is not valid XML: %w", err)
+	}
+	images := files["SupraLink_ALL_Images.zip"]
+	if len(images) >= 1000*1024 {
+		return fmt.Errorf("The image database must stay below 1000 KiB for the head unit (it has %d bytes).", len(images))
+	}
+	if _, err := zip.NewReader(bytes.NewReader(images), int64(len(images))); err != nil {
+		return errors.New("SupraLink_ALL_Images.zip is not a ZIP archive.")
+	}
+	return checkNativePair(files["supralink-collector-qnx"], files["libSupraLink.so"], pair)
+}
+
+func checkNativePair(collector, plugin []byte, pair string) error {
 	if err := armBinary(collector, elf.ET_EXEC); err != nil {
 		return fmt.Errorf("supralink-collector-qnx %w", err)
 	}
@@ -286,36 +314,6 @@ func checkLocalPayload(files map[string][]byte) error {
 	}
 	if worker, dashboard := abiVersions(collector), abiVersions(plugin); len(worker) != 1 || !slices.Equal(worker, dashboard) {
 		return errors.New("The collector and plugin come from different builds. Rebuild them together.")
-	}
-	pair, err := localXML(files["SupraLink.manifest"], "plugin")
-	if err != nil {
-		return fmt.Errorf("SupraLink.manifest is not valid XML: %w", err)
-	}
-	var m manifest
-	if err := xml.Unmarshal(files["SupraLink.manifest"], &m); err != nil ||
-		strings.TrimSpace(m.Name) != apps[0].name || strings.TrimSpace(m.Connector) != apps[0].connector {
-		return fmt.Errorf("SupraLink.manifest must name SupraLink with connector %s.", apps[0].connector)
-	}
-	// Swipe gestures need the widget database the manifest names. One it
-	// does not name would not be installed, so it is left out.
-	if declared, err := manifestUsesWidgetDB(files["SupraLink.manifest"]); err != nil {
-		return fmt.Errorf("SupraLink.manifest: %w", err)
-	} else if !declared {
-		delete(files, widgetDB)
-	} else if widgets := files[widgetDB]; widgets == nil {
-		return fmt.Errorf("SupraLink.manifest names %s, but the ZIP does not contain it next to the other files.", widgetDB)
-	} else if _, err := zip.NewReader(bytes.NewReader(widgets), int64(len(widgets))); err != nil {
-		return fmt.Errorf("%s is not a ZIP archive.", widgetDB)
-	}
-	if _, err := localXML(files["SupraLink.xml"], "pluginApps"); err != nil {
-		return fmt.Errorf("SupraLink.xml is not valid XML: %w", err)
-	}
-	images := files["SupraLink_ALL_Images.zip"]
-	if len(images) >= 1000*1024 {
-		return fmt.Errorf("The image database must stay below 1000 KiB for the head unit (it has %d bytes).", len(images))
-	}
-	if _, err := zip.NewReader(bytes.NewReader(images), int64(len(images))); err != nil {
-		return errors.New("SupraLink_ALL_Images.zip is not a ZIP archive.")
 	}
 	actual := digest(collector) + " " + digest(plugin)
 	if pair == "" {

@@ -9,11 +9,14 @@ import (
 )
 
 type request struct {
+	transaction                         func(string) error
 	CheckedGateway                      string
 	DefaultConfirmed                    bool
 	Adapter, Detected                   string
 	progress                            func(int, string)
 	DownloadID                          string
+	RemovalID                           string
+	KeepSettings                        bool
 	Apps                                []string
 	Head, Gateway, Local, Fingerprint   string
 	ServicePassword                     string
@@ -24,6 +27,7 @@ type request struct {
 }
 
 type outcome struct {
+	RemovalID                                         string `json:",omitempty"`
 	CheckedGateway                                    string
 	Detected                                          string
 	GatewayWarning                                    string `json:",omitempty"`
@@ -124,10 +128,19 @@ func resolveEndpoint(in request) (endpoint, netip.Prefix, error) {
 
 func perform(in request, build dashboardBuild) (response outcome) {
 	fail := func(err error) outcome { return outcome{Message: err.Error()} }
-	if in.EntryNav || in.Fullscreen || in.Uninstall || len(in.Apps) != 1 || in.Apps[0] != apps[0].name {
+	if in.EntryNav || in.Fullscreen || in.CarPlay || in.WiFi || len(in.Apps) != 1 || in.Apps[0] != apps[0].name {
 		return fail(errors.New("This installer supports only the SupraLink dashboard."))
 	}
-	selection, err := installMenus(in)
+	if in.Uninstall {
+		if in.DownloadID != "" || (!in.CheckOnly && (in.RemovalID == "" || in.Head == "" || in.Fingerprint == "")) {
+			return fail(errors.New("Check the installed SupraLink version and confirm removal first."))
+		}
+		// Removal needs a trusted HMI, independent of any dashboard download or diagnostic gateway.
+		in.Gateway = ""
+	} else if in.RemovalID != "" || in.KeepSettings {
+		return fail(errors.New("Choose one installer operation."))
+	}
+	selection, err := choose(in.Apps)
 	if err != nil {
 		return fail(err)
 	}
@@ -167,7 +180,9 @@ func perform(in request, build dashboardBuild) (response outcome) {
 	runner.split = strings.Contains(strings.ToLower(string(kernel)), "hu-jacinto")
 	settings.Split = runner.split
 	if in.Uninstall {
-		return removeShiftDeck(runner, selection)
+		result := removeSupraLink(runner, in)
+		result.Head, result.Local, result.Fingerprint = target.Head, target.Local, observed
+		return result
 	}
 	if in.progress != nil {
 		in.progress(10, "Checking firmware and display")
@@ -205,7 +220,7 @@ func perform(in request, build dashboardBuild) (response outcome) {
 		return outcome{State: "checked", Message: message, GatewayWarning: warning, CheckedGateway: ip,
 			Head: target.Head, Local: target.Local, Gateway: in.Gateway, Detected: target.Gateway, Fingerprint: observed}
 	}
-	backup, err := installWithProgress(runner, build.source, ip, result.screen, false, in.progress, result.savedGateway, selection...)
+	backup, err := installRelease(runner, build.release, build.source, ip, result.screen, false, in.progress, result.savedGateway, selection...)
 	response = installationOutcome(backup, err)
 	if err == nil && warning != "" {
 		response.Message += " Wrote the default gateway " + ip + "."

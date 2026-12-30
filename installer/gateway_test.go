@@ -40,8 +40,9 @@ func TestLegacyGatewayMigration(t *testing.T) {
 			dir := shellFixtureDir(t)
 			r := shellFixture{dir: dir}
 			writePlugin(t, dir, legacySlot, "100", map[string][]byte{
-				"BoostDeck.xml":  []byte("<pluginApps><pluginApp text=\"" + name + "\"/></pluginApps>"),
-				"gateway-ip.txt": []byte("10.30.20.1\n"),
+				"BoostDeck.xml":   []byte("<pluginApps><pluginApp text=\"" + name + "\"/></pluginApps>"),
+				"libBoostDeck.so": []byte("_ZTV9" + name + "\x00"),
+				"gateway-ip.txt":  []byte("10.30.20.1\n"),
 			})
 			if err := os.WriteFile(filepath.Join(dir, "gateway-ip.txt"), []byte("169.254.1.7\n"), 0644); err != nil {
 				t.Fatal(err)

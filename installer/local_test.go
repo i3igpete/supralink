@@ -216,7 +216,7 @@ func TestLocalBuildRequiresOneXMLRoot(t *testing.T) {
 			}
 		}
 	}
-	for _, layout := range []string{"plain text", "<other/>", "<pluginApps/><pluginApps/>"} {
+	for _, layout := range []string{"plain text", "<other/>", "<pluginApps/><pluginApps/>", "<pluginApps/>", "<pluginApps><pluginApp/><pluginApp/></pluginApps>"} {
 		files := localFixture(t, "layout")
 		files["SupraLink.xml"] = []byte(layout)
 		if err := checkLocalPayload(files); err == nil {

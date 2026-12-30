@@ -187,10 +187,14 @@ func main() {
 				reply(outcome{Message: "Choose your apps and try again."})
 				return
 			}
-			build, err := downloads.build(in.DownloadID)
-			if err != nil {
-				reply(outcome{Message: err.Error()})
-				return
+			build := bundledBuild()
+			if !in.Uninstall {
+				var err error
+				build, err = downloads.build(in.DownloadID)
+				if err != nil {
+					reply(outcome{Message: err.Error()})
+					return
+				}
 			}
 			if !in.CheckOnly && r.Header.Get("Accept") == "application/x-ndjson" {
 				w.Header().Set("Content-Type", "application/x-ndjson")
@@ -201,6 +205,12 @@ func main() {
 						Phase   string
 					}{percent, phase})
 					_ = http.NewResponseController(w).Flush()
+				}
+				in.transaction = func(path string) error {
+					if err := enc.Encode(struct{ BackupPath string }{path}); err != nil {
+						return err
+					}
+					return http.NewResponseController(w).Flush()
 				}
 				in.progress(0, "Connecting to the head unit")
 				result := perform(in, build)
