@@ -38,7 +38,7 @@ func (f *removalFixture) run(cmd string, input []byte, limit int) ([]byte, error
 			return nil, errors.New("managed")
 		}
 		return nil, nil
-	case strings.HasPrefix(cmd, "test ! -e "+root+"/SupraLink-settings"):
+	case strings.HasPrefix(cmd, "test ! -e "+installLock), strings.HasPrefix(cmd, "test ! -e "+root+"/SupraLink-settings"):
 		return nil, nil
 	case strings.Contains(cmd, "echo present"):
 		if f.fault == "link" {
@@ -236,7 +236,7 @@ func TestRemovalPrefersMatchingReleaseMarker(t *testing.T) {
 }
 
 func TestReinstallRechecksOwnershipAfterStaging(t *testing.T) {
-	for _, fault := range []string{"managed", "replacement"} {
+	for _, fault := range []string{"managed", "replacement", "manifest", "gateway"} {
 		t.Run(fault, func(t *testing.T) {
 			dir := shellFixtureDir(t)
 			saved := nbtappsPackage
@@ -253,16 +253,22 @@ func TestReinstallRechecksOwnershipAfterStaging(t *testing.T) {
 				}
 				changed = true
 				var err error
-				if fault == "managed" {
+				switch fault {
+				case "managed":
 					err = os.Mkdir(nbtappsPackage, 0700)
-				} else {
+				case "manifest":
+					err = os.WriteFile(filepath.Join(live, "BoostDeck.manifest"), []byte("<plugin><name>Other</name></plugin>"), 0600)
+				case "gateway":
+					err = os.WriteFile(filepath.Join(live, "gateway-ip.txt"), []byte("10.30.17.9\n"), 0600)
+				default:
 					err = os.WriteFile(filepath.Join(live, "libBoostDeck.so"), []byte("stock"), 0600)
 				}
 				if err != nil {
 					t.Fatal(err)
 				}
 			}
-			_, err := installWithProgress(shellFixture{dir: dir}, bundled, "169.254.21.3", panel{1280, 480}, false, progress, nil, apps[0])
+			noGateway := ""
+			_, err := installWithProgress(shellFixture{dir: dir}, bundled, "169.254.21.3", panel{1280, 480}, false, progress, &noGateway, apps[0])
 			if !changed || err == nil {
 				t.Fatalf("changed=%v err=%v", changed, err)
 			}
@@ -353,6 +359,50 @@ func TestRemovalPreview(t *testing.T) {
 	}
 }
 
+func TestRemovalRejectsAmbiguousXML(t *testing.T) {
+	for _, file := range []string{"SupraLink.xml", "SupraLink.manifest"} {
+		dir := shellFixtureDir(t)
+		files := localFixture(t, "SupraLink")
+		files[file] = append(files[file], "<other/>"...)
+		writePlugin(t, dir, "SupraLink", "130", files)
+		got := removeSupraLink(shellFixture{dir: dir}, request{CheckOnly: true})
+		if got.State != "" || got.RemovalID != "" {
+			t.Errorf("accepted a second root in %s: %+v", file, got)
+		}
+	}
+	dir := shellFixtureDir(t)
+	files := localFixture(t, "SupraLink")
+	files["SupraLink.manifest"] = bytes.Replace(files["SupraLink.manifest"], []byte("<plugin>"), []byte("<plugin><name>Other</name>"), 1)
+	if err := checkLocalPayload(files); err == nil {
+		t.Error("import accepted conflicting manifest names")
+	}
+	writePlugin(t, dir, "SupraLink", "130", files)
+	if got := removeSupraLink(shellFixture{dir: dir}, request{CheckOnly: true}); got.State != "" {
+		t.Fatal("accepted conflicting manifest names", got)
+	}
+}
+
+func TestRemovalRecognizesVerifiedLocalBuild(t *testing.T) {
+	dir := shellFixtureDir(t)
+	files := localFixture(t, "Custom dashboard")
+	files["SupraLink.manifest"] = bytes.Replace(files["SupraLink.manifest"], []byte("<name>SupraLink</name>"), []byte("<name> SupraLink </name>"), 1)
+	if err := checkLocalPayload(files); err != nil {
+		t.Fatal(err)
+	}
+	runner := shellFixture{dir: dir}
+	live := writePlugin(t, dir, "SupraLink", "130", files)
+	preview := removeSupraLink(runner, request{CheckOnly: true})
+	if preview.State != "removable" {
+		t.Fatal(preview)
+	}
+	if err := os.WriteFile(filepath.Join(live, "libSupraLink.so"), []byte("other"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if got := removeSupraLink(runner, request{CheckOnly: true}); got.State != "" {
+		t.Fatal("accepted a custom label with a mismatched library", got)
+	}
+}
+
 func TestRemovalReleaseMarker(t *testing.T) {
 	// Use an untagged plugin even when packaging a previously released dashboard.
 	for _, fault := range []string{"version", "stale version"} {
@@ -399,6 +449,10 @@ func TestRemovalAndReinstall(t *testing.T) {
 				dir := shellFixtureDir(t)
 				runner := shellFixture{dir: dir}
 				files := supraLinkSettingsFixture([]byte("road"))
+				files["gateway-ip.txt"] = []byte("10.30.17.8\n")
+				if err := os.WriteFile(filepath.Join(dir, "gateway-ip.txt"), []byte("169.254.21.3\n"), 0600); err != nil {
+					t.Fatal(err)
+				}
 				files[slot+".xml"] = []byte(`<pluginApps><pluginApp text="SupraLink"/></pluginApps>`)
 				files["lib"+slot+".so"] = []byte("_ZTV9SupraLink\x00")
 				id := "100"
@@ -427,9 +481,18 @@ func TestRemovalAndReinstall(t *testing.T) {
 				if again := removeSupraLink(runner, request{CheckOnly: true}); again.State != "absent" {
 					t.Fatal("unexpected second preview", again)
 				}
-				if _, err := installRelease(runner, "v1.2.3", bundled, "169.254.21.3", panel{1280, 480}, false, nil, nil, apps[0]); err != nil {
+				wantGateway := "169.254.21.3"
+				if keep {
+					wantGateway = "10.30.17.8"
+				}
+				gateway, err := savedGateway(runner)
+				if err != nil || gateway != wantGateway {
+					t.Fatalf("reinstall gateway %q, want %q: %v", gateway, wantGateway, err)
+				}
+				if _, err := installRelease(runner, "v1.2.3", bundled, gateway, panel{1280, 480}, false, nil, &gateway, apps[0]); err != nil {
 					t.Fatal(err)
 				}
+				checkFiles(t, filepath.Join(dir, "Plugins", "SupraLink"), map[string][]byte{"gateway-ip.txt": []byte(wantGateway + "\n")})
 				for _, name := range supraLinkSettings {
 					got, err := os.ReadFile(filepath.Join(dir, "Plugins", "SupraLink", name))
 					if keep && (err != nil || !bytes.Equal(got, files[name])) || !keep && !os.IsNotExist(err) {
@@ -445,6 +508,69 @@ func TestRemovalAndReinstall(t *testing.T) {
 					}
 				}
 			})
+		}
+	}
+}
+
+func TestKeptGatewayRecheckedBeforeReinstall(t *testing.T) {
+	dir := shellFixtureDir(t)
+	runner := shellFixture{dir: dir}
+	saved := filepath.Join(dir, "SupraLink-settings")
+	if err := os.Mkdir(saved, 0700); err != nil {
+		t.Fatal(err)
+	}
+	path := filepath.Join(saved, "gateway-ip.txt")
+	write := func(address string) {
+		t.Helper()
+		if err := os.WriteFile(path, []byte(address+"\n"), 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	write("10.30.17.8")
+	if _, err := savedGateway(runner); err == nil {
+		t.Fatal("trusted an unmarked settings folder")
+	}
+	if err := os.WriteFile(filepath.Join(saved, ".supralink"), nil, 0600); err != nil {
+		t.Fatal(err)
+	}
+	original, err := savedGateway(runner)
+	if err != nil || original != "10.30.17.8" {
+		t.Fatal(original, err)
+	}
+	progress := func(percent int, _ string) {
+		if percent == 75 {
+			write("10.30.17.9")
+		}
+	}
+	_, err = installWithProgress(runner, bundled, original, panel{1280, 480}, false, progress, &original, apps[0])
+	if err == nil || !strings.Contains(err.Error(), "gateway changed") {
+		t.Fatalf("expected a gateway change, got %v", err)
+	}
+	checkFiles(t, saved, map[string][]byte{"gateway-ip.txt": []byte("10.30.17.9\n")})
+	if _, err := install(runner, bundled, "172.21.2.5", panel{1280, 480}, false, apps[0]); err != nil {
+		t.Fatal(err)
+	}
+	checkFiles(t, filepath.Join(dir, "Plugins", "SupraLink"), map[string][]byte{"gateway-ip.txt": []byte("172.21.2.5\n")})
+}
+
+func TestRemovalPreviewReportsInterruptedInstall(t *testing.T) {
+	dir := shellFixtureDir(t)
+	lock := filepath.Join(dir, filepath.Base(installLock))
+	if err := os.Symlink("missing", lock); err != nil {
+		t.Fatal(err)
+	}
+	for _, kind := range []string{"link", "directory"} {
+		if kind == "directory" {
+			if err := os.Remove(lock); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.Mkdir(lock, 0700); err != nil {
+				t.Fatal(err)
+			}
+		}
+		got := removeSupraLink(shellFixture{dir: dir}, request{CheckOnly: true})
+		if got.State != "" || !strings.Contains(got.Message, installLock) {
+			t.Errorf("%s: %+v", kind, got)
 		}
 	}
 }

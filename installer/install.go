@@ -219,11 +219,15 @@ type remoteRunner interface {
 	run(cmd string, input []byte, limit int) ([]byte, error)
 }
 
-// Prefer the current slot, then a confirmed legacy SupraLink installation,
-// then the shared setting. A genuine BoostDeck owns its own gateway.
+const savedSettings = root + "/SupraLink-settings"
+const validSettings = `test -d "$saved" && test ! -L "$saved" && test -f "$saved/.supralink" && test ! -L "$saved/.supralink"`
+
+// Prefer live installations, then settings kept during removal, then the
+// shared setting. A genuine BoostDeck owns its own gateway.
 func savedGateway(r remoteRunner) (string, error) {
 	legacy := root + "/Plugins/" + legacySlot + "/gateway-ip.txt"
-	for _, path := range []string{root + "/Plugins/SupraLink/gateway-ip.txt", legacy, root + "/gateway-ip.txt"} {
+	kept := savedSettings + "/gateway-ip.txt"
+	for _, path := range []string{root + "/Plugins/SupraLink/gateway-ip.txt", legacy, kept, root + "/gateway-ip.txt"} {
 		if path == legacy {
 			ours, err := legacySupraLink(r)
 			if err != nil {
@@ -233,7 +237,11 @@ func savedGateway(r remoteRunner) (string, error) {
 				continue
 			}
 		}
-		data, err := r.run("if test -L "+path+"; then exit 1; elif test -e "+path+"; then test -f "+path+" && echo present && cat "+path+"; fi", nil, 32)
+		command := "if test -L " + path + "; then exit 1; elif test -e " + path + "; then test -f " + path + " && echo present && cat " + path + "; fi"
+		if path == kept {
+			command = "saved=" + savedSettings + `; if test -e "$saved" || test -L "$saved"; then ` + validSettings + " || exit 1; fi; " + command
+		}
+		data, err := r.run(command, nil, 32)
 		if err != nil {
 			return "", errors.New("Cannot read the saved gateway. Check the gateway setting before installing.")
 		}
@@ -427,6 +435,8 @@ func digest(b []byte) string { sum := sha256.Sum256(b); return hex.EncodeToStrin
 
 type plugin struct{ name, worker, connector string }
 
+var legacyPlugin = plugin{legacySlot, "boostdeck-collector-qnx", "100"}
+
 var apps = []plugin{
 	{"SupraLink", "supralink-collector-qnx", "130"},
 	{"ShiftDeck", "shift-deck-qnx", "104"},
@@ -441,7 +451,7 @@ var apps = []plugin{
 	{"HudTest", "hud-shape-qnx", "107"},
 	{"WarmDeck", "warmdeck-collector-qnx", "115"},
 	{"HybridDeck", "hybriddeck-collector-qnx", "117"},
-	{legacySlot, "boostdeck-collector-qnx", "100"},
+	legacyPlugin,
 }
 
 // SupraLink keeps these files in its plugin folder. An upgrade carries them
@@ -525,7 +535,7 @@ func checkConnectors(r remoteRunner, selection ...plugin) error {
 		}
 		for _, app := range selection {
 			own := path == root+"/Plugins/"+app.name+"/"+app.name+".manifest"
-			if app.connector != "" && strings.TrimSpace(m.Connector) == app.connector && (m.Name != app.name || !own) {
+			if app.connector != "" && strings.TrimSpace(m.Connector) == app.connector && (strings.TrimSpace(m.Name) != app.name || !own) {
 				return fmt.Errorf("connector %s is already used by %s", app.connector, path)
 			}
 			if app.name == apps[0].name && strings.TrimSpace(m.Name) == app.name && !own {
@@ -554,6 +564,10 @@ func legacySupraLink(r remoteRunner) (bool, error) {
 	}
 	if label != "SupraLink" {
 		return false, nil
+	}
+	raw, err = readPluginFile(r, live, "BoostDeck.manifest", 65536)
+	if _, manifestErr := verifyPluginManifest(raw, legacyPlugin); err != nil || manifestErr != nil {
+		return false, errors.New("Cannot verify the legacy SupraLink manifest. The existing app was left in place.")
 	}
 	lib, err := readPluginFile(r, live, "libBoostDeck.so", 32<<20)
 	if err != nil || !legacyLibrary(lib) {
@@ -1083,6 +1097,10 @@ mkdir -p "$root/Plugins" || fail 'Could not create the Plugins folder.'
 for entry in $apps; do
     if test "$removing" = true || test "${entry%%:*}" = SupraLink; then
         test ! -e "$package" && test ! -L "$package" || fail 'Use NBTApps to manage SupraLink.'
+        if test -e "$saved" || test -L "$saved"; then
+            test "$removing" = false && ` + validSettings + ` ||
+                fail "Cannot verify the saved SupraLink settings."
+        fi
         break
     fi
 done
@@ -1100,6 +1118,7 @@ done
 		if slices.Contains(names, legacySlot+":") {
 			paths += ` "$root/Plugins/$legacy/gateway-ip.txt"`
 		}
+		paths += ` "$saved/gateway-ip.txt"`
 		// Preserve line endings during command substitution with a trailing dot.
 		fmt.Fprintf(&script, "expected='%s'\ncr='\r'\nlf='\n'\nfor file in %s \"$root/gateway-ip.txt\"; do\n", *saved, paths)
 		script.WriteString(`    test ! -L "$file" || fail 'Cannot verify saved gateway.'
@@ -1140,7 +1159,8 @@ for entry in $apps; do
                 fail "Could not verify the backup files."
             if test "$keep" = true; then
                 mkdir "$tx/settings" && : > "$tx/settings/.supralink" || fail "Cannot stage settings."
-                for pref in $settings; do
+                # The gateway is staged separately on install so an explicit override wins.
+                for pref in $settings gateway-ip.txt; do
                     from="$old/$pref"
                     if test ! -e "$from" && test ! -L "$from"; then continue; fi
                     test -f "$from" && test ! -L "$from" && cat "$from" > "$tx/settings/$pref" ||
@@ -1155,8 +1175,6 @@ for entry in $apps; do
     fi
     if test "$app" = SupraLink; then
         if test -e "$saved" || test -L "$saved"; then
-            test -d "$saved" && test ! -L "$saved" && test -f "$saved/.supralink" && test ! -L "$saved/.supralink" ||
-                fail "Cannot verify the saved SupraLink settings."
             "$ops" move "$saved" "$tx/restored-settings" || fail "Cannot stage saved settings."
         fi
         for pref in $settings; do

@@ -43,6 +43,9 @@ func removalHost(r remoteRunner) error {
 }
 
 func pluginLabel(layout []byte) (string, error) {
+	if _, err := localXML(layout, "pluginApps"); err != nil {
+		return "", err
+	}
 	var description struct {
 		XMLName xml.Name `xml:"pluginApps"`
 		Apps    []struct {
@@ -64,6 +67,25 @@ func legacyLibrary(lib []byte) bool {
 func readPluginFile(r remoteRunner, dir, name string, limit int) ([]byte, error) {
 	p := dir + "/" + name
 	return r.run("test -f "+p+" && test ! -L "+p+" && cat "+p, nil, limit)
+}
+
+// Scalar XML fields silently keep the last value when a tag is repeated.
+// Require a single identity before moving either plugin directory.
+func verifyPluginManifest(raw []byte, app plugin) (string, error) {
+	var identity struct {
+		Names      []string `xml:"name"`
+		Connectors []string `xml:"config>dependencies>pluginAppConnector>id"`
+	}
+	pair, err := localXML(raw, "plugin")
+	if err != nil {
+		return "", fmt.Errorf("%s.manifest is not valid XML: %w", app.name, err)
+	}
+	if xml.Unmarshal(raw, &identity) != nil ||
+		len(identity.Names) != 1 || strings.TrimSpace(identity.Names[0]) != app.name ||
+		len(identity.Connectors) != 1 || strings.TrimSpace(identity.Connectors[0]) != app.connector {
+		return "", fmt.Errorf("%s.manifest must name %s with connector %s.", app.name, app.name, app.connector)
+	}
+	return pair, nil
 }
 
 func inspectRemoval(r remoteRunner) (removalTarget, error) {
@@ -96,11 +118,8 @@ func inspectRemoval(r remoteRunner) (removalTarget, error) {
 			continue
 		}
 		raw, err := readPluginFile(r, dir, slot+".manifest", 65536)
-		var m struct {
-			XMLName xml.Name `xml:"plugin"`
-			manifest
-		}
-		if label != "SupraLink" || err != nil || xml.Unmarshal(raw, &m) != nil || m.Name != slot || strings.TrimSpace(m.Connector) != app.connector {
+		pair, parseErr := verifyPluginManifest(raw, app)
+		if err != nil || parseErr != nil {
 			return target, fmt.Errorf("The %s menu does not match a SupraLink installation.", slot)
 		}
 		if target.slot != "" {
@@ -109,6 +128,17 @@ func inspectRemoval(r remoteRunner) (removalTarget, error) {
 		lib, err := readPluginFile(r, dir, "lib"+slot+".so", 32<<20)
 		if err != nil || len(lib) == 0 || (slot == legacySlot && !legacyLibrary(lib)) {
 			return target, fmt.Errorf("Cannot verify the %s plugin library.", slot)
+		}
+		if label != "SupraLink" {
+			// A local build may customize the menu label. Require the same
+			// native identity as import and never relax the shared slot check.
+			if slot != "SupraLink" {
+				return target, errors.New("Cannot identify the BoostDeck menu.")
+			}
+			worker, err := readPluginFile(r, dir, "supralink-collector-qnx", 32<<20)
+			if err != nil || checkNativePair(worker, lib, pair) != nil {
+				return target, errors.New("Cannot verify the local SupraLink build.")
+			}
 		}
 		hash := digest(lib)
 		version := pluginVersions[hash]
@@ -220,6 +250,10 @@ func removeSupraLink(r lockedRunner, in request) (out outcome) {
 		return outcome{Message: err.Error()}
 	}
 	if in.CheckOnly {
+		// The write path calls inspectRemoval while it owns this lock.
+		if _, err := r.run("test ! -e "+installLock+" && test ! -L "+installLock, nil, 128); err != nil {
+			return outcome{Message: "Cannot rule out an active or interrupted installation. Check " + installLock + " before retrying."}
+		}
 		target, err := inspectRemoval(r)
 		if err != nil {
 			return outcome{Message: err.Error()}

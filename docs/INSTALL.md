@@ -79,7 +79,7 @@ For a wired `169.254.x.x` connection, leave **Vehicle adapter** on **Automatic Â
 
 - **Head unit IP** is the address Windows uses for SSH. Enter it if the adapter does not forward identification replies. If the connection is routed through an adapter and the head is outside its subnet, leave the adapter selector on Automatic and enter the known head address manually.
 - **Gateway IP from iDrive** is the diagnostic gateway reachable *from the head unit*. Enter it only if known. A private gateway discovered from Windows is used only for the PC check. Finding the head unit alone leaves gateway connectivity unverified.
-- A blank gateway field keeps the setting in the current SupraLink folder, then checks for an older SupraLink installation in the BoostDeck folder, then uses the shared setting. A separate BoostDeck installation keeps its own gateway. On a fresh install the installer uses a discovered link-local gateway or warns before writing `169.254.21.3`. A failed wired gateway check blocks installation. The installer checks for changes again after uploading the files and before replacing the dashboard. If the saved gateway changes, repeat **Check compatibility**. If the address is uncertain, cancel installation and verify the connection first.
+- A blank gateway field checks the current SupraLink folder, a verified legacy SupraLink in the BoostDeck folder, settings kept during removal, then the shared setting, in that order. An address entered in **Gateway IP from iDrive** overrides the saved address. A separate BoostDeck installation keeps its own gateway. On a fresh install the installer uses a discovered link-local gateway or warns before writing `169.254.21.3`. A failed wired gateway check blocks installation. The installer checks for changes again after uploading the files and before replacing the dashboard. If the saved gateway changes, repeat **Check compatibility**. If the address is uncertain, cancel installation and verify the connection first.
 
 ### 3. Check compatibility
 
@@ -104,7 +104,7 @@ For a wired `169.254.x.x` connection, leave **Vehicle adapter** on **Automatic Â
 3. Watch the steps: staging, backup, publishing and file verification. Keep iDrive awake until the installer reports success.
 4. After the installer verifies the dashboard files on the head unit, a green check appears beside **SupraLink installed**. Choose **Copy** to save the backup path, for example `/var/opt/hmi/data/ID5/GaugeDeck-â€¦`. Choose **Done** or **Ã—** to close the dialog. **Restart instructions** reopens it until you start another check or change the selection.
 
-The installer copies the dashboard into `/var/opt/hmi/data/ID5/Plugins/SupraLink`. Besides that folder it only creates the backup folder and, if you come from v0.1.0-beta.6 or older, moves the old copy out of BoostDeck's folder into that backup. If publishing fails, the installer attempts to restore the previous state. If it reports that rollback needs inspection, save the error and backup path and stop before retrying.
+The installer copies the dashboard into `/var/opt/hmi/data/ID5/Plugins/SupraLink`. When upgrading from v0.1.0-beta.6 or older it moves the legacy copy out of BoostDeck's folder into the backup. On reinstall, the installer moves preferences kept in `/var/opt/hmi/data/ID5/SupraLink-settings` into `restored-settings` inside the new backup and copies them to the dashboard. If publishing fails, the installer attempts to restore the previous state. If it reports that rollback needs inspection, save the error and backup path and stop before retrying.
 
 **Installation failed** means the installer detected an error, such as a file that did not match the staged copy. **Installation unconfirmed** means the installer lost the final result or could not verify the published files. SupraLink may already be installed. Check the head unit before trying again.
 
@@ -168,12 +168,12 @@ If something does not work, see [Troubleshooting](#troubleshooting). If it works
 
 **Installed with NBTApps.** Remove SupraLink in the NBTApps app. This also deletes its settings.
 
-**Installed with the Windows installer.** Use a Windows installer that includes **Uninstall SupraLink**. Removal needs no dashboard download or gateway compatibility check. Automatic discovery can still query the gateway to locate the head unit. You can also enter the head unit IP directly in **Connection settings**. These steps still need validation on a parked T24081I.
+**Installed with the Windows installer.** Use a Windows installer that includes **Uninstall SupraLink**. Removal needs no dashboard download or gateway compatibility check. Automatic discovery can still query the gateway to locate the head unit. In **Connection settings**, select your vehicle adapter for private-network discovery or enter the head unit IP directly.
 
 1. Park, wake iDrive and [connect over ENET and enable SSH with Bavarian SSH Client](#2-connect-at-the-car).
 2. Under **Vehicle connection**, choose **Uninstall SupraLink**. Confirm the head unit and sign in if prompted. This first check makes no changes.
 3. Review the detected version and folder. Some builds show an unknown version, and beta.3 and beta.4 share the same plugin. If the installer finds a legacy copy in BoostDeck's folder, removing it leaves that slot empty. Reinstall BoostDeck separately if you want it back.
-4. Leave **Restore settings on the next Windows install** checked to reuse your preferences, or clear it to start with defaults. Either way the complete backup on the head unit includes the original settings. Cancel to leave the installation unchanged.
+4. Leave **Restore settings on the next Windows install** checked to keep your preferences and dashboard gateway in `/var/opt/hmi/data/ID5/SupraLink-settings`. Clear it to start with default preferences and use the normal gateway selection described above. The complete backup includes the original settings either way. Cancel to leave the installation unchanged.
 5. Confirm **Uninstall SupraLink** and sign in again if prompted. Save the backup path. The installer moves the folder to `old-SupraLink` (or `old-BoostDeck` for a legacy copy) inside that folder and checks the backup and active plugin path.
 6. [Restart iDrive](#5-restart-idrive). Check that **My Vehicle** no longer lists SupraLink and that your other apps still open.
 
