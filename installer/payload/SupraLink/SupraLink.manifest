@@ -11,3 +11,5 @@
     <parameters><DescFile>{pluginDir}/SupraLink.xml</DescFile><ImageDBFile>{pluginDir}/SupraLink_ALL_Images.zip</ImageDBFile><WidgetDBFile>{pluginDir}/SupraLink_ALL_Widgets.zip</WidgetDBFile></parameters>
   </config>
 </plugin>
+
+<!-- SupraLink native SHA256 218a4e633dbb3cd1b04975acd87deec7eb493fb83f1ff465e99da3f88957f161 05f7dea4094f24bfe58ac71ef2766e9b0dd28beed1665d6fb7f83e855eca09df -->

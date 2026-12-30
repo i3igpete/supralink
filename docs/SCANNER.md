@@ -2,7 +2,25 @@
 
 A standalone Windows x64 console tool for a parked B58 GR Supra. The primary mode uses wired ENET as the laptop network connection to the head unit. Only a temporary helper inside the head unit talks to the DME over MOST. The tool does not change the installed SupraLink app, enable SSH or fall back to the gateway.
 
-[See the measured results from three scans](diagnostics/README.md) · [Windows source](../installer/cmd/scanner/) · [MOST reader](../native/scanner/main.c)
+[See the original survey and follow-up readings](diagnostics/README.md) · [Windows source](../installer/cmd/scanner/) · [MOST reader](../native/scanner/main.c)
+
+## 18-request follow-up
+
+Use the separate **SupraLink DME18 v0.1.0** Windows x64 package for the [18 additional DME identifiers](diagnostics/README.md#18-follow-up-requests). The standard v0.1.3 scanner and its bundled MOST reader do not include them.
+
+If Windows blocks the launcher after download, verify the ZIP against the SHA-256 from the build. For a trusted, matching file, open the ZIP's **Properties**, select **Unblock** if available, then extract again.
+
+1. Extract the whole ZIP and open **Run-DME18.cmd**. Choose **4** for an optional offline demonstration. Simulated results stay separate from vehicle comparisons.
+2. Park at idle, cold or warm. Close gauges and other diagnostic tools, connect wired ENET and keep the same engine state for both passes where practical. No second temperature cycle is required to check responses.
+3. Choose **1** for both passes. Select the wired adapter and confirm the head-unit address for MOST. Follow the **PARKED** and trusted SSH fingerprint prompts described [below](#first-run). This requires existing SSH access on NBTevo_T24081I. Wait for temporary reader cleanup.
+4. At the pause press Enter to run HSFZ. Confirm the adapter, type **PARKED** again and check the gateway address. HSFZ connects directly to the gateway. Neither route substitutes for the other.
+5. Use **2** to repeat MOST or **3** to repeat HSFZ in the same session. **Q** exits. Each attempt has its own numbered folder under `%USERPROFILE%\Documents\SupraLink Scans\DME18-...`. Keep both JSONL journals and the comparison CSV. Journals contain timestamps, so review them before sharing.
+
+Each pass sends one UDS service `22` read per candidate to DME `0x12`. The journal also records the scanner's connection checks (RPM on both routes, boost and coolant on MOST). **Raw only** means the ECU echoed the DID with at least one data byte. The launcher exports raw bytes. The [December 28 results](diagnostics/README.md#conversions-and-readings) apply DME8FF_R conversions offline. An empty payload, a rejection and a timeout are different outcomes. Idle readings can stay constant even for supported signals.
+
+The launcher pairs the latest available reports by request, including partial exports. For example, `Comparison-MOST1-HSFZ3.csv` pairs attempts 1 and 3. **Not queried** marks skipped rows. A connection failure or a truncated CSV leaves the previous comparison intact. The launcher skips incomplete files and lets you retry. Check attempt numbers and any partial reports before updating the catalog.
+
+To build from source on Windows x64, use the Go toolchain below, Ubuntu WSL and the [native build prerequisites](../README.md#development) including the staged T24081I libraries. Run `.\tools\build-dme18.ps1` from the repository root. Use `-Inputs` for a separate local-inputs directory. The script builds and checks a dedicated ARM reader, runs Go tests and a simulated pass, and writes the ZIP under `build/dme18/`.
 
 ## Build and open on Windows
 

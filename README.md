@@ -143,6 +143,7 @@ Open **My Vehicle → SupraLink**.
 | **Shift lights → RPM shift lights** | Shows the twelve-segment shift strip across the top of Home. | On |
 | **Shift lights → Shift points** | **Lights from**, **Red from** and **Flash from**, in steps of 100 RPM. | 4,500, 6,200 and 6,500 RPM |
 | **Shift lights → Flash for red alerts** | Flashes the strip red while a reading is red. | Off |
+| **[Tuning options](docs/TUNING.md)** | Select MHD+, bootmod3 or MG Flasher for an already tuned vehicle. | Stock |
 | **Developers options → Diagnostic connection** | **Auto** reads over MOST and falls back to ENET. **MOST only** and **ENET only** keep one route. | Auto |
 | **Developers options → Show STALE** | Tags a held reading STALE until it expires. | On |
 | **Developers options → Show head unit stats** | Adds the Head unit stats page after G Meter. | Off |
@@ -156,16 +157,18 @@ SupraLink keeps these settings in its plugin folder. The Windows installer carri
 <tr><th align="left" valign="top" width="24%">Tested on the host</th><td valign="top">Beta.9 passed host tests for grouped ignition readings, load filtering, gateway handoff and dashboard rendering. A simulated upgrade from beta.8 preserved the dashboard settings and backed up the previous files.</td></tr>
 <tr><th align="left" valign="top" width="24%">Still to check in a car</th><td valign="top">The numbered beta.9 release, ignition thresholds under load, gateway handoff, swipe and controller navigation in both views, including the optional sixth tab, head-unit readings and load, fuel level and peak flow, shift points, G meter behavior and installation through NBTApps. See the <a href="native/supralink/README.md#t24081i-parked-display-check">test notes</a>.</td></tr>
 <tr><th align="left" valign="top" width="24%">MOST follow-up</th><td valign="top">Beta.8 fixes gaps reproduced during page changes. The AFR dropout during revs reported in <a href="https://github.com/kchan438/supralink/issues/41">#41</a> still needs a parked check.</td></tr>
-<tr><th align="left" valign="top" width="24%">Planned</th><td valign="top">Settings that survive reinstalls and a USB export (<a href="https://github.com/kchan438/supralink/issues/45">#45</a>), MHD+ map controls (<a href="https://github.com/kchan438/supralink/issues/33">#33</a>) and a plain-language developer guide (<a href="https://github.com/kchan438/supralink/issues/47">#47</a>).</td></tr>
+<tr><th align="left" valign="top" width="24%">Planned</th><td valign="top">Settings that survive reinstalls and a USB export (<a href="https://github.com/kchan438/supralink/issues/45">#45</a>), parked validation of tuning integrations (<a href="https://github.com/kchan438/supralink/issues/87">#87</a>) and a plain-language developer guide (<a href="https://github.com/kchan438/supralink/issues/47">#47</a>).</td></tr>
 </table>
 
 Release notes for each version are on the [Releases](https://github.com/kchan438/supralink/releases) page.
 
 ## B58 diagnostic catalog and Windows scanner
 
-[Browse all 578 DME requests](docs/diagnostics/README.md) from three parked GR Supra scans. Both MOST runs returned 429 positive replies. HSFZ returned 380 positives and 124 negative replies, all consistent with MOST. The remaining 74 HSFZ requests timed out. The catalog includes decoded samples, raw replies in a searchable offline report, and a spreadsheet-friendly export.
+[Browse 596 DME requests and 600 measurements](docs/diagnostics/README.md) from five parked GR Supra scans. The catalog covers 561 enhanced B58 identifiers and 35 standard OBD PIDs. Across both dates, 447 requests returned data on MOST and 398 on HSFZ. All 18 additions from December 28 returned data on both routes.
 
-[Run your own check on Windows](docs/SCANNER.md) with the standalone scanner. It exports Excel and JSONL for MOST or HSFZ, one transport per run. The offline demo works without a car.
+[Search the CSV on GitHub](docs/diagnostics/idle-comparison.csv) by request, measurement or reply bytes. For scan filters and a raw-byte toggle, open the [offline HTML report](docs/diagnostics/idle-comparison.html), choose **Download raw file**, then open the saved file in your browser.
+
+On Windows, use the [standard scanner](docs/SCANNER.md) for the original 578 requests or the [DME18 launcher](docs/SCANNER.md#18-request-follow-up) for the 18 additions. Both include an offline demo.
 
 ## Questions
 
@@ -180,7 +183,9 @@ No. Since v0.1.0-beta.7, SupraLink has its own folder and connector and installs
 <summary><b>Can SupraLink harm my car?</b></summary>
 <br>
 
-SupraLink only reads from the car's control units and never writes to them. The risk is on the head unit: the plugin runs inside the program that draws iDrive, so a fault can keep iDrive from starting properly. The Windows installer works in a reversible transaction and keeps the version it replaced. Keep its backup path, and read [going back to the previous version](docs/INSTALL.md#going-back-to-the-previous-version).
+Normal dashboard telemetry is read-only. **Tuning controls can write vehicle settings.** Stock disables tuning communication. Selecting a platform changes the interface only. Review the [tuning controls and compatibility limits](docs/TUNING.md) before using them. Vehicle support is unverified.
+
+The plugin runs inside the program that draws iDrive, so a fault can keep iDrive from starting properly. The Windows installer works in a reversible transaction and keeps the version it replaced. Keep its backup path, and read [going back to the previous version](docs/INSTALL.md#going-back-to-the-previous-version).
 </details>
 
 <details>
@@ -260,6 +265,8 @@ The Windows packager verifies x64 and ARM64 executables and their embedded paylo
 Please do not commit head unit firmware or files copied from a car. Tests use synthetic data only.
 
 ## Credits and license
+
+Ajdin Hakic contributed the three tuning integrations, artwork and [original previews](docs/TUNING.md#source-and-credits) in [#58](https://github.com/kchan438/supralink/pull/58).
 
 SupraLink builds on ID6 Apps and iDriveDeck. Some native components in this repository came from the iDriveDeck v0.7.18 Windows release. [NBTApps](https://github.com/tom-pryor/nbtapps) supports wireless installation of signed packages. See the [project license](LICENSE), the [upstream licenses](licenses/) and the [Windows third-party notices](windows/Licenses/).
 

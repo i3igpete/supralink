@@ -200,7 +200,7 @@ func TestRemovalInteractiveInterruptions(t *testing.T) {
 					t.Fatal(err)
 				}
 			}
-			prefix, body := transactionParts(root+"/"+tx, nil, true, false)
+			prefix, body := transactionParts(root+"/"+tx, nil, true, false, nil)
 			asked := false
 			result, err := (shellFixture{dir: dir}).exchange(append(prefix, lockReady...), func() ([]byte, error) {
 				asked = true
@@ -262,7 +262,7 @@ func TestReinstallRechecksOwnershipAfterStaging(t *testing.T) {
 					t.Fatal(err)
 				}
 			}
-			_, err := installWithProgress(shellFixture{dir: dir}, bundled, "169.254.21.3", panel{1280, 480}, false, progress, apps[0])
+			_, err := installWithProgress(shellFixture{dir: dir}, bundled, "169.254.21.3", panel{1280, 480}, false, progress, nil, apps[0])
 			if !changed || err == nil {
 				t.Fatalf("changed=%v err=%v", changed, err)
 			}
@@ -315,7 +315,7 @@ func TestRemovalHandshake(t *testing.T) {
 func TestRemovalEOFReleasesLock(t *testing.T) {
 	dir := shellFixtureDir(t)
 	tx := root + "/GaugeDeck-1111111111111111"
-	prefix, body := transactionParts(tx, nil, true, true)
+	prefix, body := transactionParts(tx, nil, true, true, nil)
 	for _, partial := range []string{"", "{\napps='SupraLink:'\n" + string(body)} {
 		script := append(bytes.Clone(prefix), "echo locked\n"+partial...)
 		out, err := (shellFixture{dir: dir}).run("/bin/sh -s", script, 2048)
@@ -427,7 +427,7 @@ func TestRemovalAndReinstall(t *testing.T) {
 				if again := removeSupraLink(runner, request{CheckOnly: true}); again.State != "absent" {
 					t.Fatal("unexpected second preview", again)
 				}
-				if _, err := installRelease(runner, "v1.2.3", bundled, "169.254.21.3", panel{1280, 480}, false, nil, apps[0]); err != nil {
+				if _, err := installRelease(runner, "v1.2.3", bundled, "169.254.21.3", panel{1280, 480}, false, nil, nil, apps[0]); err != nil {
 					t.Fatal(err)
 				}
 				for _, name := range supraLinkSettings {

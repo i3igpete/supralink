@@ -258,7 +258,7 @@ func removeSupraLink(r lockedRunner, in request) (out outcome) {
 		}
 	}
 	progress(40, "Rechecking the confirmed installation")
-	prefix, body := transactionParts(tx, nil, true, in.KeepSettings)
+	prefix, body := transactionParts(tx, nil, true, in.KeepSettings, nil)
 	var target removalTarget
 	approved := false
 	moved, err := r.runLocked(append(prefix, lockReady...), func() ([]byte, error) {

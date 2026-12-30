@@ -12,6 +12,7 @@ import (
 	"io"
 	"io/fs"
 	"net"
+	"net/netip"
 	"regexp"
 	"slices"
 	"strings"
@@ -43,13 +44,18 @@ const legacySlot = "BoostDeck"
 var nbtappsPackage = "/var/opt/nbtapp/apps/com.github.kchan438.supralink"
 
 type vehicleInput struct {
+	confirmGateway                                                func(string, string) bool
+	AdapterPrefix                                                 netip.Prefix
+	AdapterGateway                                                string
 	registry                                                      *firmwareRegistry
 	Head, Gateway, Local, Version, Fingerprint, DisplayResolution string
 	ServicePassword                                               string
-	WiFi, Split                                                   bool
+	PrivateAdapter, Split                                         bool
 }
 
 type inspection struct {
+	gateway, gatewayWarning, pcGateway           string
+	savedGateway                                 *string // nil for an explicit override, empty value for no saved setting
 	Version, Result, Fingerprint, Display, Touch string
 	Ready, CanRecover                            bool
 	screen                                       panel
@@ -213,6 +219,37 @@ type remoteRunner interface {
 	run(cmd string, input []byte, limit int) ([]byte, error)
 }
 
+// Prefer the current slot, then a confirmed legacy SupraLink installation,
+// then the shared setting. A genuine BoostDeck owns its own gateway.
+func savedGateway(r remoteRunner) (string, error) {
+	legacy := root + "/Plugins/" + legacySlot + "/gateway-ip.txt"
+	for _, path := range []string{root + "/Plugins/SupraLink/gateway-ip.txt", legacy, root + "/gateway-ip.txt"} {
+		if path == legacy {
+			ours, err := legacySupraLink(r)
+			if err != nil {
+				return "", err
+			}
+			if !ours {
+				continue
+			}
+		}
+		data, err := r.run("if test -L "+path+"; then exit 1; elif test -e "+path+"; then test -f "+path+" && echo present && cat "+path+"; fi", nil, 32)
+		if err != nil {
+			return "", errors.New("Cannot read the saved gateway. Check the gateway setting before installing.")
+		}
+		if len(data) == 0 {
+			continue
+		}
+		raw, ok := strings.CutPrefix(string(data), "present\n")
+		ip := strings.TrimSuffix(strings.TrimSuffix(raw, "\n"), "\r")
+		if _, err := usableIP(ip); !ok || err != nil {
+			return "", errors.New("Invalid saved gateway. Enter the correct dashboard gateway in Connection settings.")
+		}
+		return ip, nil
+	}
+	return "", nil
+}
+
 func isNBTPlatform(info []byte) bool {
 	platform := strings.Fields(string(info))
 	return len(platform) >= 4 && platform[0] == "QNX" && platform[2] == "6.5.0" && platform[len(platform)-1] == "armle"
@@ -331,17 +368,45 @@ func inspect(r remoteRunner, in vehicleInput, gatewayCheck func(string, string) 
 	if touchCoding.Match(coding) {
 		result.Touch = "Touch coded for factory CarPlay. Tap behavior in the gauge menus needs a parked check."
 	}
-	if _, err := usableIP(in.Gateway); err != nil || (in.Gateway == in.Head && !in.WiFi) {
+	// Only the validated HMI node owns the dashboard settings. On split
+	// systems this is not the node that accepted the SSH connection.
+	configured := in.Gateway
+	if configured == "" {
+		saved, err := savedGateway(r)
+		if err != nil {
+			result.Result = err.Error()
+			return result
+		}
+		result.savedGateway = &saved
+		configured = saved
+	}
+	result.gateway, result.gatewayWarning = installGateway(configured, in.AdapterGateway)
+	if in.confirmGateway != nil && !in.confirmGateway(result.gateway, result.gatewayWarning) {
+		result.Result = "The dashboard gateway changed. Check compatibility again before installing."
+		return result
+	}
+	if _, err := usableIP(result.gateway); err != nil || result.gateway == in.Head || in.AdapterGateway == in.Head {
 		result.Result = "Enter separate head unit and diagnostic gateway ENET addresses."
 		return result
 	}
-	if !in.WiFi {
-		hu, err := gatewayCheck(in.Local, in.Gateway)
+	if !in.PrivateAdapter || in.AdapterPrefix.IsValid() {
+		result.pcGateway = pcGateway(in.AdapterPrefix, result.gateway, in.AdapterGateway)
+	}
+	if result.pcGateway == "" && (!in.PrivateAdapter || in.AdapterGateway != "") {
+		result.Result = "No gateway on this vehicle subnet. Check the vehicle adapter and gateway addresses."
+		return result
+	}
+	if result.pcGateway != "" {
+		hu, err := gatewayCheck(in.Local, result.pcGateway)
 		if err != nil {
 			result.Result = "Could not reach the diagnostic gateway on port 6801. Check the gateway IP and ENET connection."
 			return result
 		}
-		if hu != "" && hu != in.Head && !in.Split && !isStandardHeadPair(hu, in.Head) {
+		// A translating adapter may report an internal address outside
+		// the PC's subnet. A different on-link head is a real conflict.
+		reported, _ := usableIP(hu)
+		translated := in.PrivateAdapter && reported.IsValid() && !in.AdapterPrefix.Contains(reported)
+		if hu != "" && hu != in.Head && !translated && !isStandardHeadPair(hu, in.Head) {
 			result.Result = "The gateway reports a different head unit IP. Check the ENET connection."
 			return result
 		}
@@ -381,7 +446,11 @@ var apps = []plugin{
 
 // SupraLink keeps these files in its plugin folder. An upgrade carries them
 // over from the previous SupraLink, including one in the legacy BoostDeck slot.
-var supraLinkSettings = []string{"tire-profile", "supralink.prefs", "warning-limits", "bar-colors", "value-display", "peak-markers", "shift-points", "head-unit-stats", "free-notice"}
+var supraLinkSettings = []string{
+	"tire-profile", "supralink.prefs", "warning-limits", "bar-colors", "value-display",
+	"peak-markers", "shift-points", "head-unit-stats", "free-notice",
+	"tuning-suite", "mg-flasher-profile", "tuning-preferences",
+}
 
 func checkAppLayouts(screen panel, selection []plugin) error {
 	for _, app := range selection {
@@ -560,14 +629,14 @@ func (e *blockedInstall) Error() string {
 }
 
 func install(r lockedRunner, source fs.FS, gateway string, screen panel, recoverLock bool, selection ...plugin) (string, error) {
-	return installWithProgress(r, source, gateway, screen, recoverLock, nil, selection...)
+	return installWithProgress(r, source, gateway, screen, recoverLock, nil, nil, selection...)
 }
 
-func installWithProgress(r lockedRunner, source fs.FS, gateway string, screen panel, recoverLock bool, progress func(int, string), selection ...plugin) (string, error) {
-	return installRelease(r, "", source, gateway, screen, recoverLock, progress, selection...)
+func installWithProgress(r lockedRunner, source fs.FS, gateway string, screen panel, recoverLock bool, progress func(int, string), saved *string, selection ...plugin) (string, error) {
+	return installRelease(r, "", source, gateway, screen, recoverLock, progress, saved, selection...)
 }
 
-func installRelease(r lockedRunner, release string, source fs.FS, gateway string, screen panel, recoverLock bool, progress func(int, string), selection ...plugin) (string, error) {
+func installRelease(r lockedRunner, release string, source fs.FS, gateway string, screen panel, recoverLock bool, progress func(int, string), saved *string, selection ...plugin) (string, error) {
 	if progress == nil {
 		progress = func(int, string) {}
 	}
@@ -687,7 +756,7 @@ func installRelease(r lockedRunner, release string, source fs.FS, gateway string
 	if migrateLegacy {
 		// Staging can take long enough for another installer to replace the
 		// shared BoostDeck slot. Check ownership again while holding the lock.
-		prefix, body := transactionParts(tx, nil, false, false)
+		prefix, body := transactionParts(tx, entries, false, false, saved)
 		_, err = r.runLocked(append(prefix, lockReady...), func() ([]byte, error) {
 			retire, err := legacySupraLink(r)
 			if err != nil {
@@ -699,7 +768,7 @@ func installRelease(r lockedRunner, release string, source fs.FS, gateway string
 			return approvedTransaction(entries, body), nil
 		})
 	} else {
-		_, err = r.run("/bin/sh -s", menuTransactionScript(tx, entries), 1024)
+		_, err = r.run("/bin/sh -s", menuTransactionScript(tx, entries, saved), 1024)
 	}
 	if err != nil {
 		// A disconnect can lose the reply after the transaction committed.
@@ -770,7 +839,7 @@ func uninstall(r remoteRunner, selection []plugin) (string, int, error) {
 	if err := stageFileOps(r, tx); err != nil {
 		return tx, 0, err
 	}
-	moved, err := r.run("/bin/sh -s", menuTransactionScript(tx, names), 1024)
+	moved, err := r.run("/bin/sh -s", menuTransactionScript(tx, names, nil), 1024)
 	if err != nil {
 		return tx, 0, fmt.Errorf("uninstall was interrupted: %w", err)
 	}
@@ -886,7 +955,7 @@ done
 }
 
 func publicationScript(tx string, selection ...plugin) []byte {
-	return menuTransactionScript(tx, publicationEntries(selection))
+	return menuTransactionScript(tx, publicationEntries(selection), nil)
 }
 
 func publicationEntries(selection []plugin) []string {
@@ -916,8 +985,8 @@ func publicationEntries(selection []plugin) []string {
 	return names
 }
 
-func menuTransactionScript(tx string, names []string) []byte {
-	prefix, body := transactionParts(tx, names, false, false)
+func menuTransactionScript(tx string, names []string, saved *string) []byte {
+	prefix, body := transactionParts(tx, names, false, false, saved)
 	return append(prefix, body...)
 }
 
@@ -936,7 +1005,7 @@ func transactionUnconfirmed(err error) bool {
 		strings.Contains(err.Error(), "Could not release the install lock")
 }
 
-func transactionParts(tx string, names []string, removing, keep bool) ([]byte, []byte) {
+func transactionParts(tx string, names []string, removing, keep bool, saved *string) ([]byte, []byte) {
 	var script bytes.Buffer
 	fmt.Fprintf(&script, "removing=%t\nkeep=%t\npackage=%s\n", removing, keep, nbtappsPackage)
 	fmt.Fprintf(&script, "root=%s\ntx=%s\nops=\"$tx/%s\"\napps='%s'\nsettings='%s'\nlegacy=%s\n", root, tx, fileOpsName, strings.Join(names, " "), strings.Join(supraLinkSettings, " "), legacySlot)
@@ -1017,6 +1086,37 @@ for entry in $apps; do
         break
     fi
 done
+`)
+	// Check the same precedence as savedGateway while holding the lock,
+	// before moving any live files. Only include legacy installs we retire.
+	if saved != nil {
+		if *saved != "" {
+			if _, err := usableIP(*saved); err != nil {
+				script.WriteString("fail 'Invalid saved gateway.'\n")
+				return prefix, script.Bytes()
+			}
+		}
+		paths := `"$root/Plugins/SupraLink/gateway-ip.txt"`
+		if slices.Contains(names, legacySlot+":") {
+			paths += ` "$root/Plugins/$legacy/gateway-ip.txt"`
+		}
+		// Preserve line endings during command substitution with a trailing dot.
+		fmt.Fprintf(&script, "expected='%s'\ncr='\r'\nlf='\n'\nfor file in %s \"$root/gateway-ip.txt\"; do\n", *saved, paths)
+		script.WriteString(`    test ! -L "$file" || fail 'Cannot verify saved gateway.'
+    if test ! -e "$file"; then continue; fi
+    test -f "$file" && actual=$(cat "$file" && echo .) || fail 'Cannot verify saved gateway.'
+    test -n "$expected" || fail 'Dashboard gateway changed. Check compatibility again.'
+    case "$actual" in
+        "$expected."|"$expected$lf."|"$expected$cr."|"$expected$cr$lf.") ;;
+        *) fail 'Dashboard gateway changed. Check compatibility again.' ;;
+    esac
+    expected=''
+    break
+done
+test -z "$expected" || fail 'Dashboard gateway changed. Check compatibility again.'
+`)
+	}
+	script.WriteString(`
 for entry in $apps; do
     app=${entry%%:*}
     worker=${entry#*:}

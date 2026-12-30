@@ -164,6 +164,13 @@ func main() {
 			view.ChartResult, view.ChartError, view.NewestID, view.AddedID = chartResult, chartError, newestID, addedID
 			view.NoConnection = errors.Is(err, errNoConnection)
 			reply(view)
+		case "adapters":
+			list, err := vehicleAdapters()
+			if err != nil {
+				reply(outcome{Message: err.Error()})
+				return
+			}
+			reply(list)
 		case "local-keys":
 			reply(inspection{Result: localKeyStatus(openLocalAgent)})
 		case "install":

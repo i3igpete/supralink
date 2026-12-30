@@ -15,6 +15,18 @@ def run(mode, requests, fail=False):
         data = data[7+n:]
     return replies
 
+if len(sys.argv) > 2 and Path(sys.argv[2]).parent.name == "dme18":
+    keys = [line[2:8] for line in Path(sys.argv[2]).read_text().splitlines()]
+    assert len(set(keys)) == len(keys) == 21
+    assert all(k.startswith("22") for k in keys)
+    replies = run("up", " ".join(keys))
+    assert len(replies) == 21 and all(status == 0 for status, _ in replies)
+    assert replies[0] == (0,"6248071388")
+    for bad in ("2e4aab", "22ffff", "01000C", "224436", "2248"):
+        assert run("up", bad, True) == []
+    print("PASS: 3 control reads, 18 DME candidates and rejected out-of-scope requests on fake MOST")
+    sys.exit(0)
+
 assert run("up","224807 01000C 224306") == [(0,"6248071388"), (0,"410c1af8"), (0,"7f2231")]
 for bad in ("2e4807","22ffff","01010c","2248"):
     assert run("up",bad,True) == []

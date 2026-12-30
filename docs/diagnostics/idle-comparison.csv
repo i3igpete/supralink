@@ -1,4 +1,4 @@
-﻿Request,Measurement,Unit,Earlier MOST response,Earlier MOST result,Earlier MOST value,Earlier MOST ms,Earlier MOST hex,Warm MOST response,Warm MOST result,Warm MOST value,Warm MOST ms,Warm MOST hex,Warm HSFZ response,Warm HSFZ result,Warm HSFZ value,Warm HSFZ ms,Warm HSFZ hex
+﻿Request,Measurement,Unit,Earlier MOST response,Earlier MOST result,Earlier MOST value,Earlier MOST ms,Earlier MOST hex,Paired MOST response,Paired MOST result,Paired MOST value,Paired MOST ms,Paired MOST hex,Paired HSFZ response,Paired HSFZ result,Paired HSFZ value,Paired HSFZ ms,Paired HSFZ hex
 0104,Calculated Load,%,positive,Decoded,9.01960784314,55,410417,positive,Decoded,6.27450980392,54,410410,positive,Decoded,6.27450980392,15,410410
 0105,Engine Coolant Temp,°C,positive,Decoded,46,64,410556,positive,Decoded,101,56,41058D,positive,Decoded,104,7,410590
 0106,Short-Term Fuel Trim - Bank 1,%,positive,Decoded,0,60,410680,positive,Decoded,-0.78125,58,41067F,positive,Decoded,0,18,410680
@@ -124,6 +124,7 @@
 224A33,Uneven running cylinder 4,rad/s²,positive,Decoded,-0.5625,64,624A33FFF7,positive,Decoded,1.4375,59,624A330017,positive,Decoded,-2.75,21,624A33FFD4
 224A34,Uneven running cylinder 5,rad/s²,positive,Decoded,-0.1875,56,624A34FFFD,positive,Decoded,-0.5625,56,624A34FFF7,positive,Decoded,0.375,13,624A340006
 224A35,Uneven running cylinder 6,rad/s²,positive,Decoded,-2.3125,57,624A35FFDB,positive,Decoded,-0.375,58,624A35FFFA,positive,Decoded,-2.125,18,624A35FFDE
+224A36,Knock detection flag (2026-12-28),-,,Not queried,,,,positive,Decoded,0,51,624A3600,positive,Decoded,0,19,624A3600
 224A37,Normalized reference level knock control cylinder 1,V*ms,positive,Decoded,0.044100189209,67,624A370000E1CB,positive,Decoded,0.0309906005859,56,624A3700009EAC,Timeout,Timeout,,2500,
 224A38,Normalized reference level knock control cylinder 2,V*ms,positive,Decoded,0.0285064697266,55,624A38000091F4,positive,Decoded,0.0211311340332,59,624A3800006C31,positive,Decoded,0.0250473022461,22,624A380000803E
 224A39,Normalized reference level knock control cylinder 3,V*ms,positive,Decoded,0.039493560791,59,624A390000CA35,positive,Decoded,0.0282012939453,70,624A3900009064,Timeout,Timeout,,2501,
@@ -149,6 +150,7 @@
 224A94,Saved camshaft target angle exhaust,° KW,positive,Decoded,0.796875,60,624A940033,positive,Decoded,0.796875,56,624A940033,positive,Decoded,0.796875,37,624A940033
 224A9D,Multiplicative mixture correction of the mixture adaptation,-,positive,Decoded,1.00289916992,59,624A9D805F,positive,Decoded,0.995361328125,62,624A9D7F68,positive,Decoded,1.02587890625,23,624A9D8350
 224A9E,Multiplicative mixture correction of mixture adaptation bank 2,-,7F2231,NRC 31,,62,7F2231,7F2231,NRC 31,,51,7F2231,7F2231,NRC 31,,16,7F2231
+224AAB,Wastegate actuator duty cycle (WGDC) (2026-12-28),%,,Not queried,,,,positive,Decoded,14.50042724609375,59,624AAB251F,positive,Decoded,14.50042724609375,22,624AAB251F
 224AB0,Boost pressure setpoint,hPa,positive,Decoded,1010.1171875,69,624AB06503,positive,Decoded,1010.46875,63,624AB0650C,positive,Decoded,1010.625,19,624AB06510
 224AB1,Vehicle speed,km/h,positive,Decoded,0,66,624AB10000,positive,Decoded,0,74,624AB10000,Timeout,Timeout,,2500,
 224ACC,Air damper - target position in steps,-,positive,Check sentinel,,55,624ACC7FFF,positive,Check sentinel,,60,624ACC7FFF,positive,Check sentinel,,20,624ACC7FFF
@@ -263,6 +265,7 @@
 225519,Maximum value Raw value of the intake air temperature,°C,positive,Decoded,23.96,69,6255190B9B,positive,Decoded,32.36,56,6255190BEF,positive,Decoded,36.36,13,6255190C17
 22551A,Model-calculated maximum intake air temperature,°C,positive,Decoded,55.96,53,62551A0CDB,positive,Decoded,82.76,56,62551A0DE7,positive,Decoded,85.96,19,62551A0E07
 22552E,Status of frictional connection in monitoring function,0/1,positive,Decoded,1,59,62552E01,positive,Decoded,1,55,62552E01,Timeout,Timeout,,2500,
+225530,Modeled acceleration for monitoring (2026-12-28),m/s²,,Not queried,,,,positive,Decoded,0.002,58,6255300002,positive,Decoded,0.008,17,6255300008
 225531,Coordinated target torque on the wheel,Nm,positive,Check sentinel,,60,625531FFFF,positive,Decoded,0,59,6255310000,Timeout,Timeout,,2502,
 225532,Translational acceleration,m/s²,positive,Decoded,0.04,58,6255320028,positive,Decoded,0.036,56,6255320024,positive,Decoded,0.03,15,625532001E
 225533,Acceleration of the secondary axis,m/s²,positive,Decoded,0,56,6255330000,positive,Decoded,0,56,6255330000,Timeout,Timeout,,2500,
@@ -275,6 +278,7 @@
 225541,Actual gear in the monitoring function from gear sensor,-,positive,Decoded,8,61,62554108,positive,Decoded,8,55,62554108,positive,Decoded,8,18,62554108
 225549,Voltage additional power storage,V,positive,Decoded,0,65,6255490000,positive,Decoded,0,57,6255490000,positive,Decoded,0,17,6255490000
 22554B,Irregular burns event counter,-,positive,Decoded,0,61,62554B00,positive,Decoded,0,53,62554B00,positive,Decoded,0,17,62554B00
+22554C,Mean knock retard across cylinders (2026-12-28),°CA,,Not queried,,,,positive,Decoded,0,58,62554C00,positive,Decoded,0,18,62554C00
 225559,Measured crankcase ventilation pressure,hPa,7F2231,NRC 31,,59,7F2231,7F2231,NRC 31,,57,7F2231,7F2231,NRC 31,,17,7F2231
 225562,Setpoint eccentric angle VVT,°,positive,Decoded,16.5,60,62556200A5,positive,Decoded,12.8,59,6255620080,positive,Decoded,13.4,17,6255620086
 22556F,Charge status of additional power storage,%,positive,Decoded,0,53,62556F00,positive,Decoded,0,68,62556F00,positive,Decoded,0,17,62556F00
@@ -289,6 +293,8 @@
 22558C,Adapted total loading of the particle filter,-,7F2231,NRC 31,,58,7F2231,7F2231,NRC 31,,62,7F2231,7F2231,NRC 31,,18,7F2231
 22558E,Mileage fuel delivery module,km,positive,Withheld,,60,,positive,Withheld,,55,,positive,Withheld,,18,
 22558F,Operating hours of fuel delivery module,h,positive,Withheld,,57,,positive,Withheld,,61,,Timeout,Timeout,,2500,
+225593,LIN fan request (2026-12-28),%,,Not queried,,,,positive,Decoded,0,57,6255930000,positive,Decoded,0,19,6255930000
+225594,LIN fan setpoint (2026-12-28),%,,Not queried,,,,positive,Decoded,0,61,6255940000,positive,Decoded,0,19,6255940000
 225598,Adapted ash mass in the particulate filter bank 2,-,7F2231,NRC 31,,55,7F2231,7F2231,NRC 31,,50,7F2231,Timeout,Timeout,,2502,
 225599,Adapted total loading of the particulate filter bank 2,-,7F2231,NRC 31,,57,7F2231,7F2231,NRC 31,,60,7F2231,Timeout,Timeout,,2500,
 22559C,Raw value position lower mechanical stop electrical wastegate (WG closed) bank 2,mm,7F2231,NRC 31,,55,7F2231,7F2231,NRC 31,,53,7F2231,7F2231,NRC 31,,22,7F2231
@@ -333,6 +339,8 @@
 225655,Default generator setpoint voltage (output value),V,7F2231,NRC 31,,53,7F2231,7F2231,NRC 31,,66,7F2231,7F2231,NRC 31,,13,7F2231
 225656,Volume flow of fuel,ml/s,positive,Decoded,0.36716372,60,6256560134,positive,Decoded,0.2622598,54,62565600DC,positive,Decoded,0.26702816,19,62565600E0
 225658,Filtered rail pressure actual value (absolute pressure),MPa,positive,Decoded,13.028,58,6256581972,positive,Decoded,12.792,60,62565818FC,positive,Decoded,13.02,10,625658196E
+22565B,Front left ride height offset (2026-12-28),mm,,Not queried,,,,positive,Decoded,-7.625,54,62565B07B3,positive,Decoded,-7.625,19,62565B07B3
+22565D,Rear left ride height offset (2026-12-28),mm,,Not queried,,,,positive,Decoded,-1.625,59,62565D07E3,positive,Decoded,-1.75,21,62565D07E2
 225665,Output duty cycle for the controller,%,positive,Decoded,6,57,6256650258,positive,Decoded,6,61,6256650258,positive,Decoded,6,17,6256650258
 2256A5,Lithium ion starter battery - voltage cell 1,V,7F2231,NRC 31,,53,7F2231,7F2231,NRC 31,,58,7F2231,7F2231,NRC 31,,18,7F2231
 2256A6,Lithium ion starter battery - voltage cell 2,V,7F2231,NRC 31,,59,7F2231,7F2231,NRC 31,,56,7F2231,7F2231,NRC 31,,18,7F2231
@@ -370,15 +378,19 @@
 2256FA,Maximum permissible vehicle acceleration,m/s²,positive,Decoded,5.534,55,6256FA159E,positive,Decoded,5.533,63,6256FA159D,Timeout,Timeout,,2502,
 225700,Desired torque transmission input main drive axle without driving dynamics filtering,Nm,positive,Decoded,0,60,6257000000,positive,Decoded,0,52,6257000000,positive,Decoded,0,14,6257000000
 225705,Assembly mode currently active,0/1,positive,Decoded,0,63,62570500,positive,Decoded,0,59,62570500,Timeout,Timeout,,2500,
+225717,Clutch torque before anti-jerk correction (2026-12-28),Nm,,Not queried,,,,positive,Decoded,-3.2,56,625717FFE0,positive,Decoded,-3.2,15,625717FFE0
 225734,Status of transmission interventions via CAN,-,7F2231,NRC 31,,56,7F2231,7F2231,NRC 31,,56,7F2231,7F2231,NRC 31,,14,7F2231
 22573A,Target differential pressure intake manifold,hPa,positive,Decoded,49.84375,59,62573A04FC,positive,Decoded,49.84375,64,62573A04FC,Timeout,Timeout,,2500,
 22573C,Differential pressure in front of the throttle valve between the start and the end of the dynamic test SSP,hPa,positive,Decoded,0,56,62573C0000,positive,Decoded,0,68,62573C0000,positive,Decoded,0,20,62573C0000
+225745,MSV delivery duration (2026-12-28),°CA,,Not queried,,,,positive,Decoded,36,60,6257450168,positive,Decoded,35.6,17,6257450164
+225746,MSV pre-control (2026-12-28),°CA,,Not queried,,,,positive,Decoded,36.4,54,625746016C,positive,Decoded,36,18,6257460168
 22575F,Relative SOC,-,positive,Decoded,0,57,62575F0000,positive,Decoded,0,66,62575F0000,positive,Decoded,0,18,62575F0000
 225761,Clutch temperature,-,positive,Decoded,0,56,6257610000,positive,Decoded,0,57,6257610000,positive,Decoded,0,16,6257610000
 22576A,Raw value position of upper mechanical stop from electrical wastegate (flat share open),mm,positive,Decoded,21.53900736,57,62576A5628,positive,Decoded,21.53607768,57,62576A5625,positive,Decoded,21.53607768,18,62576A5625
 22576B,Raw value position of the lower mechanical stop from the electrical wastegate (WG closed),mm,positive,Decoded,0.07421856,67,62576B004C,positive,Decoded,0.30859296,59,62576B013C,positive,Decoded,0.30859296,19,62576B013C
 225773,Ash influence,-,positive,Decoded,0,68,6257730000,positive,Decoded,0,57,6257730000,positive,Decoded,0,16,6257730000
 225774,Soot mass in the particle filter,g,7F2231,NRC 31,,61,7F2231,7F2231,NRC 31,,52,7F2231,7F2231,NRC 31,,18,7F2231
+225776,Adapted fuel quality (2026-12-28),-,,Not queried,,,,positive,Decoded,0.0625,61,62577610,positive,Decoded,0.0625,19,62577610
 225784,Operating time since the last successful regeneration,s,positive,Withheld,,66,,positive,Withheld,,55,,positive,Withheld,,12,
 225788,E-fan target speed from WMK,%,7F2231,NRC 31,,60,7F2231,7F2231,NRC 31,,54,7F2231,7F2231,NRC 31,,17,7F2231
 22578C,Temperature raw value of the intake air temperature sensor 3,°C,7F2231,NRC 31,,57,7F2231,7F2231,NRC 31,,54,7F2231,7F2231,NRC 31,,18,7F2231
@@ -388,6 +400,7 @@
 2257A1,Target air mass flow,kg/h,positive,Decoded,13.7,55,6257A10089,positive,Decoded,9.8,55,6257A10062,positive,Decoded,9.8,17,6257A10062
 2257A4,Total start counter,-,positive,Withheld,,56,,positive,Withheld,,74,,positive,Withheld,,13,
 2257A9,Raw pressure value pressure sensor gasoline particle filter,hPa,positive,Check sentinel,,57,6257A9FFFF,positive,Check sentinel,,68,6257A9FFFF,positive,Check sentinel,,18,6257A9FFFF
+2257AD,Corrected and filtered MAF (2026-12-28),kg/h,,Not queried,,,,positive,Decoded,0,56,6257AD0000,positive,Decoded,0,19,6257AD0000
 2257AE,Setpoint speed E-fan default WM,%,positive,Decoded,2.34375168,59,6257AE0600,positive,Decoded,0,58,6257AE0000,positive,Decoded,0,18,6257AE0000
 2257B5,Generator speed,1/min,positive,Decoded,1993,54,6257B507C9,positive,Decoded,1978,59,6257B507BA,positive,Decoded,1996,18,6257B507CC
 2257C3,Inlet spread,° KW,positive,Decoded,109.6,60,6257C30448,positive,Decoded,109.6,56,6257C30448,positive,Decoded,111,16,6257C30456
@@ -396,15 +409,19 @@
 2257D0,Filtering pressure difference ambient pressure - intake manifold pressure,hPa,positive,Decoded,53.203125,55,6257D00552,positive,Decoded,52.9296875,56,6257D0054B,positive,Decoded,53.515625,16,6257D0055A
 2257D1,Pressure at the suction jet pump,hPa,positive,Decoded,1010.234375,61,6257D16506,positive,Decoded,1010.234375,57,6257D16506,positive,Decoded,1010.3515625,16,6257D16509
 2257D2,Pressure ejector pump raw value,hPa,positive,Decoded,987.34375,63,6257D262BC,positive,Decoded,988.828125,60,6257D262E2,positive,Decoded,986.171875,18,6257D2629E
+2257DB,Manifold pressure setpoint (2026-12-28),hPa,,Not queried,,,,positive,Decoded,947.5,66,6257DB5EC0,positive,Decoded,947.34375,21,6257DB5EBC
 2257E1,Relative fuel mass,%,positive,Decoded,18.140625,63,6257E10183,positive,Decoded,12.984375,63,6257E10115,positive,Decoded,13.125,16,6257E10118
 2257E3,Time since the last refueling,min,positive,Withheld,,56,,positive,Withheld,,56,,positive,Withheld,,15,
 2257F0,Operating status of the electrical wastegate,-,positive,Decoded,2,55,6257F002,positive,Decoded,2,54,6257F002,positive,Decoded,2,14,6257F002
 2257FB,Duty cycle phaser inlet camshaft bank 1,%,positive,Decoded,6.29883264,67,6257FB0810,positive,Decoded,6.29883264,59,6257FB0810,positive,Decoded,6.29883264,23,6257FB0810
+225804,Calculated engine load (2026-12-28),%,,Not queried,,,,positive,Decoded,19.140625,56,62580431,positive,Decoded,18.75,17,62580430
 225805,"Motor temperature, linearized and converted",°C,positive,Decoded,45.36,57,6258050C71,positive,Decoded,100.86,57,6258050E9C,positive,Decoded,103.56,18,6258050EB7
+225806,Bank 1 lambda controller output (2026-12-28),-,,Not queried,,,,positive,Decoded,1.004119873046875,62,6258068087,positive,Decoded,1.001251220703125,18,6258068029
 225807,Factor from lambda control adaptation for bank 1,-,positive,Decoded,0.999969482422,55,6258077FFF,positive,Decoded,1.02682495117,54,625807836F,positive,Decoded,1.02456665039,15,6258078325
 225808,Lambda integrator bank 2,-,7F2231,NRC 31,,63,7F2231,7F2231,NRC 31,,56,7F2231,7F2231,NRC 31,,17,7F2231
 225809,Lambda adaptation total bank 2,-,7F2231,NRC 31,,61,7F2231,7F2231,NRC 31,,55,7F2231,7F2231,NRC 31,,16,7F2231
 22580A,Sensor temperature,°C,positive,Decoded,5,56,62580A0000,positive,Decoded,5,62,62580A0000,positive,Decoded,5,10,62580A0000
+22580B,Manifold absolute pressure (2026-12-28),hPa,,Not queried,,,,positive,Decoded,946.3671875,56,62580B5EA3,positive,Decoded,947.109375,15,62580B5EB6
 22580F,Intake air temperature,°C,positive,Decoded,21,54,62580F5C,positive,Decoded,32.25,54,62580F6B,positive,Decoded,36,19,62580F70
 225813,Relative air filling,%,positive,Decoded,18,56,62581318,positive,Decoded,12.75,53,62581311,positive,Decoded,12.75,15,62581311
 225816,Lambda setpoint based on the installation location of the lambda sensor,-,positive,Decoded,1,60,6258161000,positive,Decoded,1,59,6258161000,positive,Decoded,1,18,6258161000
@@ -543,6 +560,7 @@
 22594A,Level of the right half of the tank,l,positive,Decoded,15.5,57,62594A1F,positive,Decoded,15.5,56,62594A1F,positive,Decoded,15.5,19,62594A1F
 22594B,Control duty cycle of the fuel pump,%,positive,Decoded,26.11,60,62594B0A33,positive,Decoded,42.43,62,62594B1093,positive,Decoded,45.2,11,62594B11A8
 22594C,"Fuel temperature (sensor, model or fixed substitute value)",°C,positive,Decoded,27.76,59,62594C0BC1,positive,Decoded,62.26,54,62594C0D1A,positive,Decoded,71.26,18,62594C0D74
+22594F,LIN fan speed (2026-12-28),1/min,,Not queried,,,,positive,Decoded,0,55,62594F00,positive,Decoded,0,18,62594F00
 225956,Differential pressure ejector pump - environment,hPa,positive,Decoded,-23.3203125,56,625956FDAB,positive,Decoded,-22.03125,65,625956FDCC,positive,Decoded,-22.109375,17,625956FDCA
 225958,Component temperature raw value,°C,positive,Decoded,57.76,60,6259580CED,positive,Decoded,109.66,60,6259580EF4,positive,Decoded,115.96,18,6259580F33
 225960,Actual value of stroke adjustment,mm,positive,Decoded,0.343,57,6259600157,positive,Decoded,0.304,57,6259600130,positive,Decoded,0.282,17,625960011A

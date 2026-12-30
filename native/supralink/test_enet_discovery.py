@@ -37,6 +37,9 @@ class DropGroup(SwitchableGateway):
         super().serve_connection()
 
     def response(self, target, req, mode):
+        if target == 0x12 and req == "2f0101":
+            self.server.writes += 1
+            return None if self.server.drop_write else bytes.fromhex("6f0101")
         if getattr(self.server, "drop_group", False):
             if req == OVERVIEW_GROUP:
                 self.server.drop_group = False
@@ -58,6 +61,105 @@ def check(executable, temp, udp, server):
         _, peer = udp.recvfrom(32)
         for answer in answers:
             udp.sendto(answer, peer)
+
+    # The installer sees 192.168.8.1. The HU has a separate /20 and a
+    # previously configured, stale address on its own diagnostic network.
+    configured = Path(temp) / "configured"
+    configured.write_text("10.30.17.8\n")
+    with run(LOCAL_FILE=str(configured), VEHICLE="10.30.18.2/20", LIVE_IP="10.30.31.9") as (frames, logs):
+        identify(reply("192.168.8.1"), reply("10.30.32.1"), reply("10.30.31.9"))
+        status = wait_for(frames, lambda f: fresh(f) or failed(f), 3)
+        assert status[4:] == (10, 30, 31, 9, 3), status
+        assert configured.read_text() == "10.30.17.8\n"
+
+    def search(options, answers, expected, queries=1):
+        with subprocess.Popen([executable, "--search-gateway"], stdout=subprocess.PIPE,
+                              env={**os.environ, **env, **options}) as child:
+            for _ in range(queries):
+                identify(*answers)
+            out, _ = child.communicate(timeout=2)
+            assert child.returncode == 0 and len(out) == 5, out
+            if isinstance(expected, str):
+                assert out == socket.inet_aton(expected) + bytes([3]), out
+                return socket.inet_ntoa(out[:4])
+            else:
+                assert out[-1] == expected, out
+
+    # A private alias is eligible on the ENET link. Collect both responses
+    # in one window so even a late second gateway prevents a selection.
+    alias = dict(ALIAS="172.19.50.3/23")
+    search(alias, [reply("172.19.51.7"), reply("172.19.51.7")], "172.19.51.7", 2)
+    with run(**alias, LIVE_IP="172.19.51.7", EXPECT_BIND="172.19.50.3") as (frames, logs):
+        for _ in range(2):
+            identify(reply("172.19.51.7"))
+        assert wait_for(frames, fresh, 3)[4:] == (172, 19, 51, 7, 3)
+    search(alias, [reply("172.19.51.7"), reply()], 4, 2)
+    configured.write_text("192.168.10.134\n")
+    private = dict(VEHICLE="192.168.10.130/26", LOCAL_FILE=str(configured))
+    # finishSearch() passes the returned IP to the next collector. A menu
+    # success alone is insufficient if that worker refuses the candidate.
+    chosen = search(private, [reply("192.168.10.158")], "192.168.10.158")
+    disconnect = Path(temp) / "disconnect"
+    for mode in ("auto", "hsfz"):
+        with worker(executable, None, ["--transport", mode, chosen], packet,
+                    extra_env={**env, **private, "LIVE_IP": chosen, "EXPECT_BIND": "192.168.10.130",
+                               "DISCONNECT": str(disconnect)}) as (frames, logs):
+            assert wait_for(frames, fresh, 3)[4:] == (192, 168, 10, 158, 3)
+            if mode == "hsfz":
+                # When the interface disappears during a lease handoff the
+                # temporary IP must not be reused over a different route.
+                disconnect.touch()
+                udp.sendto(b"\x01", ("127.0.0.1", 42861))
+                assert wait_for(frames, failed, 3)[4:] == (192, 168, 10, 134, 1)
+    assert configured.read_text() == "192.168.10.134\n"
+    for invalid in ("192.168.10.128", "192.168.10.130", "192.168.10.191",
+                    "192.168.8.1", "169.254.66.1", "8.8.8.8"):
+        result = subprocess.run([executable, "--transport", "hsfz", invalid],
+                                env={**os.environ, **env, **private}, capture_output=True, timeout=2)
+        assert result.returncode == 2 and b"TCP " not in result.stderr, result
+    search(private, [reply(f"192.168.10.{i}") for i in (127, 128, 130, 191, 192)] +
+           [reply("192.168.10.140", tag=t) for t in
+            (b"DIAGADR63", b"DIAGADR10DIAGADR63", b"DIAGADR101", b"badDIAGADR10")], 0)
+    search(private, [reply("192.168.10.141"), reply("192.168.10.142")], 4)
+    for pair in [(b"DIAGADR10", b"DIAGADR63"), (b"DIAGADR62", b"DIAGADR10")]:
+        search(private, [reply("192.168.10.141", tag=t) for t in pair], 4)
+    search(dict(MEDIA="tunnel"), [], 0, 0)
+    search(dict(**private, SECOND="169.254.11.1/16", SECOND_MEDIA="tunnel"),
+           [reply("192.168.10.158")], "192.168.10.158")
+    search(dict(VEHICLE="10.30.18.2/20"), [], 0, 0)
+    search(dict(**private, ALIAS="172.19.50.2/24"), [reply("192.168.10.150")], "192.168.10.150")
+    search(dict(SECOND="172.19.50.4/23", **alias), [], 4, 0)
+    search(dict(SECOND="169.254.1.8/16"), [], 4, 0)
+    search(dict(VEHICLE="169.254.22.2/23"), [reply(), reply("169.254.23.1")], "169.254.23.1")
+
+    # Separate one-shot process, with no access to telemetry's private candidate.
+    suite = Path(temp) / "tuning-suite"
+    suite.write_bytes(struct.pack("<I", 1))
+    server.writes = 0
+    server.drop_write = False
+    lost = Path(temp) / "lost"
+    with subprocess.Popen([executable, "--mhd-maps", "--map", "2"], cwd=temp,
+                          stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True,
+                          env={**os.environ, **env, "DISCONNECT": str(lost)}) as action:
+        _, peer = udp.recvfrom(32)
+        lost.touch()
+        udp.sendto(reply(), peer)
+        out, err = action.communicate(timeout=5)
+        assert "HSFZ unavailable" in out and server.writes == 0 and err.count("TCP ") == 1, (out, err)
+    for answers, drop, expected, count in [
+        ([reply(), reply("169.254.1.3")], False, "Multiple gateways", 0),
+        ([reply()], False, "Accepted by DME: Map 2", 1),
+        ([reply()], True, "unknown", 2),
+    ]:
+        server.drop_write = drop
+        with subprocess.Popen([executable, "--mhd-maps", "--map", "2"], cwd=temp,
+                              stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True,
+                              env={**os.environ, **env, "ID6_FAKE_MOST": "up",
+                                   "EXPECT_BIND": "169.254.199.119"}) as action:
+            identify(*answers)
+            out, err = action.communicate(timeout=5)
+            assert action.returncode == 0 and expected in out, (out, err)
+            assert server.writes == count and err.count("TCP ") == (1 if not count else 2), err
 
     with run() as (frames, logs):
         identify(reply("169.254.10.1", tag=b"DIAGADR63"), reply("169.254.11.1", kind=18), reply("10.1.2.3"),

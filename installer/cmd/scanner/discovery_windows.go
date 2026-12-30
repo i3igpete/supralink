@@ -1,4 +1,4 @@
-//go:build scanner
+//go:build scanner || dme18
 
 package main
 
