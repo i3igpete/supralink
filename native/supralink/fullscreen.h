@@ -102,16 +102,20 @@ inline const Sprite *findSprite(unsigned id) {
 
 struct Layer {
     unsigned id,width,height;
-    unsigned char *rgba;
-    bool native;
+    unsigned char *pixels;
+    bool native,indexed;
     unsigned firstRow;
-    Layer():id(0),width(0),height(0),rgba(0),native(false),firstRow(0) {}
-    void clear() { firstRow=0; native=false; delete[] rgba; rgba=0; width=height=id=0; }
-    void resize(unsigned w,unsigned h) {
-        if(width==w && height==h) return;
-        // Each RGBA row reserves its PNG filter byte. Sprite rows inflate
-        // directly into their final storage on Screen.
-        clear(); rgba=new unsigned char[(w*4+1)*h]; width=w; height=h;
+    Layer():id(0),width(0),height(0),pixels(0),native(false),indexed(false),firstRow(0) {}
+    void clear() { firstRow=0; native=indexed=false; delete[] pixels; pixels=0; width=height=id=0; }
+    void resize(unsigned w,unsigned h,bool asIndices=false) {
+        // Keep one palette index per pixel for both topic sizes. A page
+        // change only changes the stride, even when returning to Home.
+        if(!pixels || indexed!=asIndices || (!indexed && (width!=w || height!=h))) {
+            clear();
+            pixels=new unsigned char[asIndices?(1280+1)*430:(w*4+1)*h];
+        }
+        indexed=asIndices;
+        width=w; height=h;
     }
 };
 
@@ -145,7 +149,7 @@ class View {
         for(unsigned i=0;i<sizeof layers/sizeof *layers;++i) {
             const Layer &layer=layers[i];
             const Placement &pos=layout[i];
-            if(!layer.rgba) continue;
+            if(!layer.pixels) continue;
             const bool stretch=full && !layer.native;
             const unsigned sy=stretch?y*H/480:y;
             const unsigned top=layer.native?readout::panelY(pos.y):pos.y;
@@ -153,7 +157,16 @@ class View {
             const unsigned left=stretch?(pos.x*1280+W-1)/W:layer.native?readout::panelX(pos.x):pos.x;
             const unsigned right=stretch?((pos.x+layer.width)*1280+W-1)/W:left+layer.width;
             if(right>columns) continue;
-            const unsigned char *line=layer.rgba+(sy-top)*(4*layer.width+1)+1;
+            if(layer.indexed) {
+                // Index zero is transparent on Home and on RHMI overlays.
+                const unsigned char *line=layer.pixels+(sy-top)*(layer.width+1)+1;
+                for(unsigned x=left;x<right;++x) {
+                    const unsigned k=line[stretch?sourceX[x]-pos.x:x-left];
+                    if(k) row[x]=topicColors[k];
+                }
+                continue;
+            }
+            const unsigned char *line=layer.pixels+(sy-top)*(4*layer.width+1)+1;
             unsigned char *dst=reinterpret_cast<unsigned char*>(row+left);
             if(!stretch && (pos.model==77 || pos.model==151)) { memcpy(dst,line,4*layer.width); continue; }
             for(unsigned x=left;x<right;++x,dst+=4) {
@@ -216,7 +229,7 @@ public:
         unsigned long size=expected;
         // sprite_png emits signature + IHDR + IDAT header (41 bytes),
         // then the zlib stream, the IDAT CRC and IEND (16 bytes).
-        if(uncompress(l->rgba,&size,packed+s->offset+41,s->length-57) || size!=expected) { close(); return; }
+        if(uncompress(l->pixels,&size,packed+s->offset+41,s->length-57) || size!=expected) { close(); return; }
         l->id=id; l->native=s->id!=id; dirty=true;
     }
     // RGBA rows with their filter byte, as a sprite unpacks; a later image()
@@ -225,24 +238,31 @@ public:
         Layer *l=model(m);
         if(!active() || !l) return;
         l->resize(w,h);
-        memcpy(l->rgba,rows,(w*4+1)*h);
+        memcpy(l->pixels,rows,(w*4+1)*h);
         l->id=0; l->native=false; dirty=true;
     }
     // Full-size topic plates are opaque. Keep their packed indices and
     // write directly to Screen, skipping Home and RGBA expansion.
     template<unsigned N>
     void topic(unsigned w,unsigned h,const unsigned char *rows,const unsigned char (&palette)[N]) {
-        if(!nativePanel() || w!=1280 || h!=430) {
-            indexed(150,w,h,rows,palette,0);
-            return;
-        }
+        const bool native=nativePanel() && w==1280 && h==430;
+        if(!active() || (!native && (w!=W || h!=400)) || N>3*256) return;
         Layer *l=model(150);
         if(!l) return;
-        l->resize(w,h);
-        l->native=true;
-        for(unsigned k=0;k<N/3;++k)
-            topicColors[k]=0xff000000u | (palette[3*k]<<16) | (palette[3*k+1]<<8) | palette[3*k+2];
-        memcpy(l->rgba,rows,(w+1)*h);
+        l->resize(w,h,true);
+        l->native=native;
+        // Native plates bypass composeRow and need Screen's BGRA order.
+        for(unsigned k=0;k<N/3;++k) {
+            const unsigned r=palette[3*k],g=palette[3*k+1],b=palette[3*k+2];
+            topicColors[k]=0xff000000u | (g<<8) | (native?((r<<16)|b):((b<<16)|r));
+        }
+        l->firstRow=0;
+        if(!native) {
+            const unsigned char *p=rows;
+            while(p<rows+(w+1)*h && !*p) ++p;
+            l->firstRow=(p-rows)/(w+1);
+        }
+        memcpy(l->pixels,rows,(w+1)*h);
         dirty=true;
     }
     void indexed(unsigned m,unsigned w,unsigned h,const unsigned char *rows,
@@ -254,7 +274,7 @@ public:
         l->firstRow=h;
         for(unsigned y=0;y<h;++y) for(unsigned x=0;x<w;++x) {
             unsigned k=rows[y*(w+1)+1+x];
-            unsigned char *p=l->rgba+y*(w*4+1)+1+4*x;
+            unsigned char *p=l->pixels+y*(w*4+1)+1+4*x;
             p[0]=palette?palette[k*3]:color>>16;
             p[1]=palette?palette[k*3+1]:color>>8;
             p[2]=palette?palette[k*3+2]:color;
@@ -276,8 +296,8 @@ public:
         int lastRow=-1;
         for(int y=0;y<panel[1];++y) {
             uint32_t *dst=reinterpret_cast<uint32_t*>(static_cast<unsigned char*>(pixels)+y*stride);
-            if(body && body->native && body->rgba && nativePanel() && unsigned(y)<body->height) {
-                const unsigned char* line=body->rgba+y*(body->width+1)+1;
+            if(body && body->indexed && body->native && nativePanel() && unsigned(y)<body->height) {
+                const unsigned char* line=body->pixels+y*(body->width+1)+1;
                 for(unsigned x=0;x<body->width;++x) dst[x]=topicColors[line[x]];
                 continue;
             }

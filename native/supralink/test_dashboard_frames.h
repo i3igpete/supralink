@@ -14,7 +14,9 @@ static void renderFrames(bool metric,bool stress,bool save) {
     view.image(71,53000);
     view.image(72,53300);
     auto value=[&](int row,const char* text,int band=5) {
-        assert(home.rasterize(row,text,band,false,true));
+        // Hold the outside temperature in the warning fixture so both
+        // fonts exercise the shorter field above its STALE tag.
+        assert(home.rasterize(row,text,band,stress && row==4,true));
         view.indexed(110+row,home.width,home.height,home.pixels,0,readout::colors[band],true);
     };
     auto pressure=[&](int row,double psi,int band=5) {
@@ -96,7 +98,8 @@ static void renderFrames(bool metric,bool stress,bool save) {
     assert(watch.has(drive::MARGIN_MIN));
     display.watch=&watch;
     display.bar=metric;
-    display.staleChannels=stress?BIT(PRESSURE):0;
+    // Held oil temperature also marks the calculated minimum as stale.
+    display.staleChannels=stress?(BIT(PRESSURE)|BIT(OIL)):0;
     display.tankLitres=topics::Reading(stress?.9:31.8,true);
     display.boostPeakPsi=stress?29.0076:16.8;
     display.railDifference=topics::Reading(stress?-200:-150,true);

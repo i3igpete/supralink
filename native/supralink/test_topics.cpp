@@ -1029,9 +1029,11 @@ static void check_detail_units() {
             if((s.page!=OIL_PAGE && s.page!=INTAKE_PAGE) || (s.kind!=ROWVALUE && s.kind!=VALUE) || s.key==LAMBDA) continue;
             d.select(s.page,1000,Immediate);
             d.setPanel(panel!=0);
-            for(int i=0;i<3;++i) {
+            // Bottom facts retain the unit while showing STALE. The unit
+            // must occupy the same pixels throughout that transition.
+            for(int i=0;i<(s.kind==VALUE?4:3);++i) {
                 Values v(empty,0);
-                v.r[s.key]=Reading(i==0?1:i==1?123.4:-12.4,true);
+                v.r[s.key]=Reading(i==0?1:i==1?123.4:-12.4,true,i==3);
                 memset(d.next,0,sizeof d.next);
                 d.paint(s,v,!metric);
                 check_unit_mask(d,s.x,s.y,s.width,s.size+6,!i);

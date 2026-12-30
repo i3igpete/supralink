@@ -65,11 +65,13 @@ struct Renderer {
             cap-=2; // Smaller tire pressures beside the temperature and color tile.
         }
         const int nominalCap=cap;
-        const int tagSize=panel?15:14;
+        const bool tire=row.face==4 || row.face==5;
+        const int tagSize=(panel?15:14)-(row.face==5?2:0);
         if(stale) {
-            base=height-tagSize-2;
-            if(cap>base) cap=base;
-            if(size>base) size=base;
+            // Standard digits and units share a baseline and have blank
+            // space above the capitals. Only custom digits fill the mask.
+            base=height-tagSize-(tire?0:2);
+            if(!original && cap>base) cap=base;
         }
         const Run number(value,cap,original?faceType:Custom,face.aspect);
         const Run unit(text,size,original?faceType:Label);
@@ -92,7 +94,7 @@ struct Renderer {
         const int x=end-used;
         // Home fields have no descenders. The renderer paints through
         // the baseline only. Reject unexpected text that could extend below it.
-        if((count && (used<=0 || number.ascent>base)) || (*text && unit.ascent>base)) return 0;
+        if(count && (used<=0 || (!original && number.ascent>base))) return 0;
         for(const char* p=text;*p;++p)
             if(*p==',' || *p=='g' || *p=='p' || *p=='q' || *p=='y') return 0;
         number.paint(pixels+1,stride,x,base,used);
@@ -100,7 +102,7 @@ struct Renderer {
         if(stale) {
             const Run tag("STALE",tagSize,Label);
             const int left=(width-tag.width)*row.align/2;
-            tag.paint(pixels+1,stride,left,height-(tag.height-tag.ascent),tag.width);
+            tag.paint(pixels+1,stride,left,height-(tire?1:tag.height-tag.ascent),tag.width);
         }
         return length;
     }

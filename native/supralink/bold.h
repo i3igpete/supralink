@@ -71,15 +71,18 @@ struct Run {
             const int left=n?((ends[n-1]+gap)*w+units/2)/units:0;
             const int cols=end-left;
             if(cols<=0) continue;
-            const unsigned char* src=masks+g.offset;
-            unsigned char* out=dst+(base-ascent)*stride+x+left;
+            // A held Home reading can move the glyph mask's blank top
+            // margin above the tile. Start at the first in-bounds row.
+            const int first=ascent>base?ascent-base:0;
+            const unsigned char* src=masks+g.offset+first*g.width;
+            unsigned char* out=dst+(base-ascent+first)*stride+x+left;
             // Fixed-point pixel centres for the occasional compressed run.
             const int step=(g.width<<8)/cols;
             const char symbol=symbols[ids[n]];
             const bool descender=symbol==',' || symbol=='g' || symbol=='p' || symbol=='q' || symbol=='y';
             const int rows=descender?height:ascent;
-            for(int y=0;y<rows;++y,src+=g.width) {
-                if(y) out+=stride;
+            for(int y=first;y<rows;++y,src+=g.width) {
+                if(y>first) out+=stride;
                 int u=(step-256)/2;
                 for(int i=0;i<cols;++i,u+=step) {
                     int j=u>0?u>>8:0;

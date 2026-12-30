@@ -516,6 +516,30 @@ int main(int argc,char** argv) {
     assert(bluePixels>20);
     assert(frame[panelHeight-1][panelWidth*4-1]==255);
 
+    expanded::Layer body;
+    body.resize(1172,400,true);
+    const unsigned char *storage=body.pixels;
+    body.resize(1280,430,true);
+    assert(storage==body.pixels);
+    body.resize(1172,400,true);
+    assert(storage==body.pixels);
+    body.clear();
+    // Alternate opaque native plates and transparent Home overlays. The
+    // overlay must still reveal the dial and show warnings after each swap.
+    static unsigned char topicRows[(1280+1)*430];
+    const unsigned char colors[]={0,0,0, 0x12,0x34,0x56};
+    for(int i=0;i<3;++i) {
+        std::memset(topicRows,1,sizeof topicRows);
+        v.topic(1280,430,topicRows,colors);
+        v.present(73);
+        assert(!std::memcmp(artPixel(197,47),"\x56\x34\x12\xff",4));
+        std::memset(topicRows,0,sizeof topicRows);
+        topicRows[48*1173+1+197]=1;
+        v.topic(1172,400,topicRows,colors);
+        v.present(74);
+        assert(!std::memcmp(artPixel(197,47),"\x33\x28\x17\xff",4));
+        assert(!std::memcmp(artPixel(197,48),"\x56\x34\x12\xff",4));
+    }
     const int detents[]={0,1,2,3,4,3,4,3,2,1,0};
     for(unsigned n=0;n<sizeof detents/sizeof *detents;++n) {
         v.image(151,52000+detents[n]);

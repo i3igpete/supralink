@@ -24,7 +24,10 @@ static void check_fixed_units() {
             for(int stale=0;stale<=(pedal?0:1);++stale) for(int metric=0;metric<2;++metric) {
                 const char* low=pedal?"0%":tire?(metric?"0.01 bar":"1.0 PSI"):(metric?"9^C":"9^F");
                 const char* high=pedal?"99.9%":tire?(metric?"6.89 bar":"99.9 PSI"):(metric?"-35^C":"213^F");
-                const int edge=unitEdge(r,row,low,stale,panel);
+                const int edge=unitEdge(r,row,low,false,panel);
+                assert(unitEdge(r,row,low,stale,panel)==edge);
+                // Moving the baseline up must only trim empty mask rows.
+                for(int x=0;x<r.width;++x) assert(r.pixels[1+x]<96);
                 assert(unitEdge(r,row,high,stale,panel)==edge);
                 if(!pedal) {
                     const char* missing=tire?(metric?"-- bar":"-- PSI"):(metric?"--^C":"--^F");

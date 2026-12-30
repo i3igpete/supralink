@@ -205,9 +205,12 @@ upgrades without a valid `font-style` preference. The selection takes effect
 on return to the dashboard and survives restarts and upgrades. The optional
 tuning and Head Unit Stats pages keep their original lettering.
 
-Use the native renderer as the layout reference for both styles. Labels,
-units, panel padding, baselines, bars and peak columns are shared. GT7 Bold
-uses the original fixed-width numerals in `bold_art.py` and the Smaller
+Use the native renderer as the layout reference for both styles. The panel
+padding, labels, bars and peak columns are shared. Home keeps each font’s
+original unit sizes and boost baseline. Within each font, numbers grow to
+the left of fixed units. Held values keep their unit position when the unit
+is visible. Oil & Cooling places the STALE label below its summary readings.
+GT7 Bold uses the original fixed-width numerals in `bold_art.py` and the Smaller
 sizing from #90. The main boost, oil pressure and live RPM retain their
 size. Crowded fields such as tire pressure, signed deviations and readings
 next to STALE use smaller numerals.

@@ -542,11 +542,14 @@ struct Screen {
             return;
         }
         const bool narrow=s.kind==ROWVALUE && page==INTAKE_PAGE;
-        int room=s.width;
-        if(a.stale && s.kind!=ROWVALUE)
-            room-=staleTag(s.x+s.width,s.y+baseRow(s.size)-baseRow(19));
+        if(a.stale && s.kind==VALUE) {
+            // The three narrow Cooling columns have a spare line below
+            // the reading. Keep the same layout for both Oil cards.
+            if(page==OIL_PAGE) label(s.x,s.y+30,16,3,"STALE",s.width);
+            else label(s.x+s.width-60,s.y+baseRow(s.size)-baseRow(19),19,3,"STALE",60);
+        }
         const bool compact=narrow && (k==RAIL_PRESSURE || k==PEAK_FUEL_FLOW || k==INTAKE_MANIFOLD_PRESSURE);
-        value(s.x,s.y,s.size,room,text,c,unit,a.stale && s.kind==ROWVALUE,narrow,compact);
+        value(s.x,s.y,s.size,s.width,text,c,unit,a.stale && s.kind==ROWVALUE,narrow,compact);
     }
     // Reserve a number column from the format, never from the current sample.
     void value(int x,int y,int size,int room,const char* text,int band,const char* unit,bool stale,
@@ -779,10 +782,6 @@ struct Screen {
     }
     // Held readings that carry the STALE tag: none with Options > Developers options > Show STALE off.
     uint64_t shownStale() const { return valuedisplay::showStale()?staleChannels:0; }
-    int staleTag(int right,int y) {
-        label(right-60,y,19,3,"STALE",60);
-        return 66;
-    }
     void paintMeter(const gm::View&);
     void paintStats(const hustats::View&);
     void paintMhd(const snapshot&,const mhdui::View&);
