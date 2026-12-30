@@ -64,6 +64,7 @@ struct Renderer {
         } else if(row.face==4) {
             cap-=2; // Smaller tire pressures beside the temperature and color tile.
         }
+        const int nominalCap=cap;
         const int tagSize=panel?15:14;
         if(stale) {
             base=height-tagSize-2;
@@ -77,15 +78,25 @@ struct Renderer {
                       count && *text?(*text=='%'?1:spaced?8:4):0;
         const int tail=unit.width>limit?limit:unit.width;
         const int available=limit-tail-gap;
-        const int used=number.width<available?number.width:available;
-        const int x=(width-used-tail-gap)*row.align/2;
+        // Align the entire field once, then grow the number to the left.
+        // A nominal three digits covers temperatures, including a minus sign.
+        // Tire pressure and pedal percentages also need a decimal point.
+        int field=number.width;
+        if(count && *text && row.align!=2) {
+            const char* sample=row.face==4 || row.face==7?"88.8":"888";
+            field=Run(sample,nominalCap,original?faceType:Custom,face.aspect).width;
+        }
+        if(field>available) field=available;
+        const int used=number.width<field?number.width:field;
+        const int end=(width-field-tail-gap)*row.align/2+field;
+        const int x=end-used;
         // Home fields have no descenders. The renderer paints through
         // the baseline only. Reject unexpected text that could extend below it.
         if((count && (used<=0 || number.ascent>base)) || (*text && unit.ascent>base)) return 0;
         for(const char* p=text;*p;++p)
             if(*p==',' || *p=='g' || *p=='p' || *p=='q' || *p=='y') return 0;
         number.paint(pixels+1,stride,x,base,used);
-        unit.paint(pixels+1,stride,x+used+gap,base,tail);
+        unit.paint(pixels+1,stride,end+gap,base,tail);
         if(stale) {
             const Run tag("STALE",tagSize,Label);
             const int left=(width-tag.width)*row.align/2;

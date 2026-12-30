@@ -109,7 +109,8 @@ inline void value(Screen& screen,int x,int y,int size,int width,const gm::Value&
     char digits[32];
     const char* unit=text(screen,digits,sizeof digits,v,format);
     stale=stale && v.valid;
-    screen.value(x,y,size,width,digits,v.valid?band:0,unit,stale,false,format==EngineRPM && y==FactTop);
+    const char* sample=format==EngineRPM?"8,888":format==Pressure?"88.8":"+8.88";
+    screen.value(x,y,size,width,digits,v.valid?band:0,unit,stale,false,format==EngineRPM && y==FactTop,sample);
 }
 inline Slot axisBar(int y) {
     const Slot s={G_METER_PAGE,ROWBAR,0,BarX,y,BarW,BarH,-Scale,Scale};
@@ -156,14 +157,16 @@ inline void plainBar(Screen& screen,int y,double top,const gm::Value& now,int ba
 // Drive peaks of both sides of an axis, one above the other, each with the
 // initial of its side.
 inline void sidePeaks(Screen& screen,int y,const gm::Value* extreme,int lowBand,int highBand,const char* low,const char* high) {
+    const int lowWidth=screen.measure(low,17),highWidth=screen.measure(high,17);
+    const int initial=PeakX+PeakW-(lowWidth>highWidth?lowWidth:highWidth);
     for(int side=0;side<2;++side) {
         const int top=y-6+20*side;
         if(peakmarkers::shown())
             for(int j=0;j<5;++j) screen.rect(PeakX+j,top+7+j,9-2*j,1,Screen::ink(0));
         char digits[32];
         text(screen,digits,sizeof digits,extreme[side],G);
-        const int used=screen.label(PeakX+16,top,17,extreme[side].valid?(side?highBand:lowBand):0,digits,PeakW-21-screen.measure(side?high:low,17));
-        screen.label(PeakX+16+used+5,top,17,0,side?high:low,PeakW-21-used);
+        screen.numberColumn(PeakX+16,top,17,extreme[side].valid?(side?highBand:lowBand):0,digits,initial-PeakX-21);
+        screen.label(initial,top,17,0,side?high:low,PeakX+PeakW-initial);
     }
 }
 inline void peak(Screen& screen,int y,const gm::Value& v) {

@@ -4,7 +4,39 @@
 #include "readout.h"
 #include "dashboard_preferences.h"
 
+// The last lit column belongs to the unit, even when the number changes width.
+static int unitEdge(readout::Renderer& r,unsigned row,const char* text,bool stale,bool panel) {
+    assert(r.rasterize(row,text,5,stale,panel));
+    for(int x=r.width-1;x>=0;--x)
+        for(int y=0;y<r.height-(stale?(panel?17:16):0);++y)
+            if(r.pixels[y*(r.width+1)+1+x]>=96) return x;
+    assert(false);
+    return -1;
+}
+static void check_fixed_units() {
+    readout::Renderer r;
+    for(int bold=0;bold<2;++bold) for(int panel=0;panel<2;++panel) {
+        readout::setBold(bold!=0);
+        for(int row=3;row<=18;++row) {
+            if(row==17) continue; // Oil pressure uses a separate caption.
+            const bool pedal=row==16 || row==18;
+            const bool tire=row>=8 && row<16 && !(row%2);
+            for(int stale=0;stale<=(pedal?0:1);++stale) for(int metric=0;metric<2;++metric) {
+                const char* low=pedal?"0%":tire?(metric?"0.01 bar":"1.0 PSI"):(metric?"9^C":"9^F");
+                const char* high=pedal?"99.9%":tire?(metric?"6.89 bar":"99.9 PSI"):(metric?"-35^C":"213^F");
+                const int edge=unitEdge(r,row,low,stale,panel);
+                assert(unitEdge(r,row,high,stale,panel)==edge);
+                if(!pedal) {
+                    const char* missing=tire?(metric?"-- bar":"-- PSI"):(metric?"--^C":"--^F");
+                    assert(unitEdge(r,row,missing,stale,panel)==edge);
+                }
+            }
+        }
+    }
+    readout::setBold(false);
+}
 int main() {
+    check_fixed_units();
     readout::Renderer r;
     char rounded[]="-0.00", genuine[]="-0.01";
     assert(!strcmp(readout::unsignedZero(rounded),"0.00"));
@@ -84,8 +116,9 @@ int main() {
     }
     for (unsigned i=0;i<sizeof contexts/sizeof contexts[0];++i)
         assert(r.draw(19,contexts[i],5));
-    const char* samples[]={"14.2","14.2","--","148^F","72^F","221^F","208^F","189^F",
-        "35.0 PSI","113^F","35.3 PSI","140^F","35.6 PSI","122^F","35.9 PSI","158^F","99.9%","950.5","100%"};
+    // Full-width samples check field alignment. Shorter values keep the same suffix edge above.
+    const char* samples[]={"14.2","14.2","--","148^F","172^F","221^F","208^F","189^F",
+        "35.0 PSI","113^F","35.3 PSI","140^F","35.6 PSI","122^F","35.9 PSI","158^F","99.9%","950.5","88.8%"};
     for(unsigned i=0;i<sizeof samples/sizeof samples[0];++i) {
         const readout::Row& row=readout::rows[i];
         for(unsigned band=0;band<6;++band) {

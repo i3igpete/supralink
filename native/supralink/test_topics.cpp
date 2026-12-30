@@ -1004,6 +1004,94 @@ static void check_peak_markers() {
     assert(display.render(empty,false,12600));
     assert(display.next[columnPointer]==display.ink(0));
 }
+// Compare the actual unit pixels independently of the changing value and its band.
+static void check_unit_mask(topics::Screen& d,int x,int y,int w,int h,bool save) {
+    unsigned count=0;
+    for(int j=d.py(y);j<d.py(y+h);++j) for(int i=d.px(x);i<d.px(x+w);++i) {
+        const int k=j*d.width+i;
+        const unsigned char mask=d.next[k]>=d.ink(0,1) && d.next[k]<=d.ink(0)?d.next[k]:0;
+        if(save) d.back[k]=mask;
+        else assert(d.back[k]==mask);
+        if(mask) ++count;
+    }
+    assert(count>4);
+}
+
+static void check_detail_units() {
+    using namespace topics;
+    static Screen d;
+    const snapshot empty={};
+    for(int bold=0;bold<2;++bold) for(int panel=0;panel<2;++panel) for(int metric=0;metric<2;++metric) {
+        readout::setBold(bold!=0);
+        d.bar=metric!=0;
+        for(unsigned row=0;row<sizeof slots/sizeof slots[0];++row) {
+            const Slot& s=slots[row];
+            if((s.page!=OIL_PAGE && s.page!=INTAKE_PAGE) || (s.kind!=ROWVALUE && s.kind!=VALUE) || s.key==LAMBDA) continue;
+            d.select(s.page,1000,Immediate);
+            d.setPanel(panel!=0);
+            for(int i=0;i<3;++i) {
+                Values v(empty,0);
+                v.r[s.key]=Reading(i==0?1:i==1?123.4:-12.4,true);
+                memset(d.next,0,sizeof d.next);
+                d.paint(s,v,!metric);
+                check_unit_mask(d,s.x,s.y,s.width,s.size+6,!i);
+            }
+        }
+        // A wide signed deviation must not squeeze or displace the degree sign.
+        d.select(IGNITION_PAGE,1000,Immediate);
+        d.setPanel(panel!=0);
+        const Slot& delta=*d.slot(DELTA,IGN_FIRE_ANGLE_CYL_1);
+        for(int i=0;i<2;++i) {
+            Values v(empty,0);
+            v.r[delta.key]=Reading(10,true);
+            v.deviation[0]=Reading(i?-12.4:0.2,true);
+            memset(d.next,0,sizeof d.next);
+            d.paint(delta,v,true);
+            const int right=d.px(delta.x+delta.width);
+            const int top=d.py(delta.y),bottom=d.py(delta.y+delta.size);
+            unsigned count=0;
+            for(int y=top;y<bottom;++y) for(int x=right-8;x<right;++x) {
+                const int k=y*d.width+x;
+                // Ignore the warning color. Only the glyph coverage matters here.
+                const unsigned char alpha=d.next[k]?1+(d.next[k]-145)%16:0;
+                if(!i) d.back[k]=alpha;
+                else assert(d.back[k]==alpha);
+                if(alpha) ++count;
+            }
+            assert(count>5);
+        }
+        d.select(G_METER_PAGE,1000,Immediate);
+        d.setPanel(panel!=0);
+        using namespace meter;
+        for(int i=0;i<2;++i) {
+            gm::View v={};
+            v.rpm.set(i?6800:900);
+            v.pressure.set(i?90:1);
+            v.lastRpm=v.rpm;
+            v.lastPressure=v.pressure;
+            v.lateral.set(i?-1.25:0.0);
+            v.longitudinal.set(i?1.15:0.0);
+            if(i) {
+                v.extreme[gm::Left].set(1.25);
+                v.extreme[gm::Right].set(0.92);
+                v.extreme[gm::Brake].set(1.10);
+                v.extreme[gm::Accel].set(0.85);
+            }
+            memset(d.next,0,sizeof d.next);
+            d.paintMeter(v);
+            for(int axis=0;axis<3;++axis)
+                check_unit_mask(d,NowX,RowTop+axis*RowPitch,NowW,30,!i);
+            // The direction labels stay put as missing peaks become available.
+            for(int axis=0;axis<2;++axis)
+                check_unit_mask(d,PeakX+PeakW-12,RowTop+axis*RowPitch-6,12,40,!i);
+            check_unit_mask(d,NowX,OilTop,NowW,30,!i);
+            check_unit_mask(d,RpmX,RpmBase-22,126,30,!i);
+            check_unit_mask(d,FactX,FactTop,FactW,32,!i);
+            check_unit_mask(d,FactX+FactPitch,FactTop,FactW,32,!i);
+        }
+    }
+    readout::setBold(false);
+}
 static void check_crank_angle_units() {
     using namespace topics;
     static Screen display;
@@ -1422,6 +1510,7 @@ int main() {
     checkMgPage();
     check_peak_markers();
     check_peaks_clear_of_stale();
+    check_detail_units();
     check_crank_angle_units();
     check_ignition_table();
     check_common_timing_ramp();
