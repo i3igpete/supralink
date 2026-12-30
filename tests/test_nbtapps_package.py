@@ -121,7 +121,7 @@ class Hooks(unittest.TestCase):
         folder = self.plugins / "SupraLink"
         folder.mkdir()
         settings = ["tire-profile", "supralink.prefs", "supralink.prefs.tmp", "warning-limits", "bar-colors",
-                    "value-display.tmp", "peak-markers", "shift-points", "head-unit-stats",
+                    "value-display.tmp", "peak-markers", "shift-points", "head-unit-stats", "font-style", "font-style.tmp",
                     "free-notice", "free-notice.tmp", "gateway-ip.txt", "tuning-suite", "mg-flasher-profile",
                     "tuning-preferences", "tuning-suite.tmp", "mg-flasher-profile.tmp", "tuning-preferences.tmp"]
         for name in [*settings, "libSupraLink.so", "notes"]:

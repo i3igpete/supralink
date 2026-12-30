@@ -68,6 +68,8 @@ c++ -std=gnu++98 -O2 -Wall -Wextra -Werror supralink/test_bar_colors.cpp -o "$ou
 "$out/test-bar-colors"
 c++ -std=gnu++98 -O2 -Wall -Wextra -Werror supralink/test_value_display.cpp -o "$out/test-value-display"
 "$out/test-value-display"
+c++ -std=gnu++98 -O2 -Wall -Wextra -Werror supralink/test_font_style.cpp -o "$out/test-font-style"
+"$out/test-font-style"
 c++ -std=gnu++98 -O2 -Wall -Wextra -Werror supralink/test_drive_watch.cpp -o "$out/test-drive-watch"
 "$out/test-drive-watch"
 c++ -std=gnu++98 -O2 -Wall -Wextra -Werror supralink/test_full_load.cpp -o "$out/test-full-load"

@@ -2,6 +2,7 @@ import unittest
 from pathlib import Path
 from xml.etree import ElementTree as ET
 
+from color_menu import add_display_options
 from option_order import FOLDERS, OPTIONS, folder_of, order_options
 
 PAYLOAD = Path(__file__).resolve().parents[2] / "installer/payload/SupraLink"
@@ -28,8 +29,30 @@ class OptionOrderTest(unittest.TestCase):
         self.assertEqual([row.get("text") for row in options], [
             "SupraLink on full screen", "Reset peak values", "Display", "Alerts and limits",
             "Tuning options", "Developers options"])
-        self.assertEqual(self.contents(5200), ["Units", "Color coding", "Peak markers"])
+        self.assertEqual(self.contents(5200), ["Units", "Color coding", "Peak markers", "Fonts"])
         self.assertEqual(self.contents(5210), ["Warning limits", "Tire profile", "Shift lights"])
+
+    def test_display_fonts_opens_two_native_choices_and_returns_to_display(self):
+        generated, _ = app_with("Units")
+        ET.SubElement(generated, "models")
+        add_display_options(generated)
+        order_options(generated)
+        for app in (generated, self.app):
+            display = app.find("hmiStates/hmiState[@id='5200']/components")
+            button = display.find("button[@text='Fonts']")
+            self.assertIsNotNone(button)
+            action = app.find(f"actions/hmiAction[@id='{button.get('action')}']")
+            state = app.find(f"hmiStates/hmiState[@id='{action.get('target')}']")
+            self.assertEqual((state.get("id"), state.get("parentId")), ("5800", "5200"))
+            rows = list(state.find("components"))
+            self.assertEqual([(r.tag, r.get("text"), r.get("action"), r.get("model")) for r in rows], [
+                ("radiobutton", "Standard", "5805", "5807"),
+                ("radiobutton", "GT7 Bold", "5806", "5808")])
+            for row in rows:
+                self.assertIsNotNone(app.find(f"models/raBoolModel[@id='{row.get('model')}']"))
+                self.assertIsNotNone(app.find(f"actions/raAction[@id='{row.get('action')}']"))
+            for row in [button, *rows]:
+                self.assertIsNotNone(app.find(f"models/raPreviewModel[@id='{row.get('previewModel')}']"))
 
     def test_folders_open_from_options_and_their_menus_step_back_to_them(self):
         options = self.app.find("hmiStates/hmiState[@id='100']/optionComponents")

@@ -60,13 +60,20 @@ def build(payload, dest):
         out.write("static const unsigned char packed[]={\n")
         for key in sorted(int(Path(n).stem) for n in images.namelist()):
             img = Image.open(BytesIO(images.read(f"{key}.png"))).convert("RGBA")
-            data = sprite_png(img)
-            specs.append((key, img.width, img.height, offset, len(data)))
-            for i in range(0, len(data), 64):
-                out.write(",".join(map(str, data[i:i+64])) + ",\n")
-            offset += len(data)
+            # Resample fixed artwork once, never on the telemetry thread.
+            # Keep original sprites for RHMI, other panels and marked bars.
+            variants = [(key, img)]
+            if key in (5100,5101) or 51800 <= key <= 51891 or 52000 <= key <= 52043:
+                size = (round(img.width*1280/1172), round(img.height*480/446))
+                variants.append((key+100000, img.resize(size, Image.Resampling.LANCZOS)))
+            for sprite_id, sprite in variants:
+                data = sprite_png(sprite)
+                specs.append((sprite_id, sprite.width, sprite.height, offset, len(data)))
+                for i in range(0, len(data), 64):
+                    out.write(",".join(map(str, data[i:i+64])) + ",\n")
+                offset += len(data)
         out.write("};\nstatic const Sprite sprites[]={\n")
-        for spec in specs:
+        for spec in sorted(specs):
             out.write("{%d,%d,%d,%d,%d},\n" % spec)
         out.write("};\nstatic const Placement layout[]={\n")
         for img in state.findall("components/image"):

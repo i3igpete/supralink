@@ -4,7 +4,7 @@ from pathlib import Path
 from tempfile import NamedTemporaryFile
 from zipfile import ZipFile
 
-from PIL import Image, ImageDraw, ImageFont
+from PIL import Image, ImageDraw
 
 from footer_layout import BUTTON_WIDTH, ICON_SIZE, TAB_ACTIONS, button_left
 
@@ -67,11 +67,6 @@ def draw_icons(footer, page):
         glyph = Image.new("RGBA", (ICON_SIZE, ICON_SIZE), SELECTED if tab == page else IDLE)
         glyph.putalpha(get_mask())
         footer.alpha_composite(glyph, (left, ICON_TOP))
-    if page == INTAKE_TAB:
-        draw = ImageDraw.Draw(footer)
-        draw.rectangle((0, 5, 190, 40), fill=footer.getpixel((195, 20)))
-        draw.text((6, 24), "Intake & Fuel", font=ImageFont.truetype("DejaVuSans-Bold.ttf", 17),
-                  fill=(205, 226, 238, 255), anchor="lm")
     return footer
 
 

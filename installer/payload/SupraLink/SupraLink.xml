@@ -107,6 +107,9 @@
       <raAction id="3977" />
       <raAction id="3978" />
       <raAction id="3984" />
+      <hmiAction id="5802" target="5800" />
+      <raAction id="5805" />
+      <raAction id="5806" />
       <raAction id="4472" />
       <raAction id="57" />
       <hmiAction id="5302" target="5300" />
@@ -360,6 +363,11 @@
       <raPreviewModel id="4240" modelType="StatePreview" previewState="4241" />
       <raPreviewModel id="4250" modelType="StatePreview" previewState="4251" />
       <raBoolModel id="3635" />
+      <raPreviewModel id="5810" modelType="StatePreview" previewState="5811" />
+      <raBoolModel id="5807" />
+      <raBoolModel id="5808" />
+      <raPreviewModel id="5820" modelType="StatePreview" previewState="5821" />
+      <raPreviewModel id="5830" modelType="StatePreview" previewState="5831" />
       <raBoolModel id="4471" />
       <raPreviewModel id="4480" modelType="StatePreview" previewState="4481" />
       <raPreviewModel id="5500" modelType="StatePreview" previewState="5501" />
@@ -1343,6 +1351,30 @@
           <label id="4254" text="other zones." />
         </components>
       </hmiState>
+      <hmiState id="5800" parentId="5200" text="Fonts">
+        <components>
+          <radiobutton id="5803" model="5807" action="5805" text="Standard" previewModel="5820" />
+          <radiobutton id="5804" model="5808" action="5806" text="GT7 Bold" previewModel="5830" />
+        </components>
+      </hmiState>
+      <hmiState id="5811" text="Fonts">
+        <components>
+          <label id="5812" text="Choose the dashboard" />
+          <label id="5813" text="font." />
+        </components>
+      </hmiState>
+      <hmiState id="5821" text="Standard">
+        <components>
+          <label id="5822" text="Use the original" />
+          <label id="5823" text="dashboard font." />
+        </components>
+      </hmiState>
+      <hmiState id="5831" text="GT7 Bold">
+        <components>
+          <label id="5832" text="Use GT7-inspired" />
+          <label id="5833" text="bold numerals." />
+        </components>
+      </hmiState>
       <hmiState id="4481" text="Show head unit stats">
         <components>
           <label id="4482" text="Add a page with" />
@@ -1798,6 +1830,7 @@
           <button id="3711" action="3710" text="Units" />
           <button id="3987" action="3986" text="Color coding" previewModel="4200" />
           <checkbox id="3983" action="3984" model="3635" text="Peak markers" />
+          <button id="5801" action="5802" text="Fonts" previewModel="5810" />
         </components>
       </hmiState>
       <hmiState id="5210" parentId="100" text="Alerts and limits">

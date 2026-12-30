@@ -20,6 +20,7 @@
 #include "limit_settings.h"
 #include "shift_points.h"
 #include "bar_colors.h"
+#include "font_style.h"
 #include "value_display.h"
 #include "peak_markers.h"
 #include "home_peaks.h"
@@ -56,6 +57,8 @@ const char limitPreference[]=SUPRALINK_APP_DIR "warning-limits";
 const char shiftPreference[]=SUPRALINK_APP_DIR "shift-points";
 const char barPreference[]=SUPRALINK_APP_DIR "bar-colors";
 const char barTemporary[]=SUPRALINK_APP_DIR "bar-colors.tmp";
+const char fontPreference[]=SUPRALINK_APP_DIR "font-style";
+const char fontTemporary[]=SUPRALINK_APP_DIR "font-style.tmp";
 const char valuePreference[]=SUPRALINK_APP_DIR "value-display";
 const char valueTemporary[]=SUPRALINK_APP_DIR "value-display.tmp";
 const char peakPreference[]=SUPRALINK_APP_DIR "peak-markers";
@@ -274,6 +277,29 @@ class SupraLink: public bmw::PluginApp, private tuning::Session {
         barcolors::current()=M;
         barModels();
         topics.force=true;
+        if(dashboardVisible) refresh(milliseconds());
+        return true;
+    }
+    // Options > Display > Fonts. A failed write keeps the previous selection.
+    void fontModels() {
+        updateModel(5807u,!readout::boldEnabled());
+        updateModel(5808u,readout::boldEnabled());
+    }
+    bool fontMenuShown(const bmw::Parcel& p) {
+        bool shown;
+        if(p.readBool(shown) && shown) fontModels();
+        return true;
+    }
+    template<bool Bold> bool chooseFont(const bmw::Parcel&) {
+        if(!fonts::save(fontPreference,fontTemporary,Bold)) {
+            trace_event("SupraLink could not save the dashboard font\n");
+            fontModels();
+            return false;
+        }
+        readout::setBold(Bold);
+        fontModels();
+        // Repaint even unchanged Home readings and topic backgrounds on return.
+        invalidateFrame();
         if(dashboardVisible) refresh(milliseconds());
         return true;
     }
@@ -856,10 +882,10 @@ class SupraLink: public bmw::PluginApp, private tuning::Session {
             const unsigned size=renderer.draw(i,s,band,stale);
             if(!size) return;
             updateModel(110+i,bmw::Image(renderer.png,size));
-        } else if(!renderer.rasterize(i,s,band,stale)) return;
+        } else if(!renderer.rasterize(i,s,band,stale,fullscreen.nativePanel())) return;
         if(fullscreen.active()) {
-            const readout::Row &r=readout::rows[i];
-            fullscreen.indexed(110+i,r.width,r.height,renderer.pixels,0,readout::colors[band]);
+            fullscreen.indexed(110+i,renderer.width,renderer.height,renderer.pixels,0,readout::colors[band],
+                               fullscreenVisible && fullscreen.nativePanel());
         }
         snprintf(previous_text[i],sizeof previous_text[i],"%s",s);
         previous_band[i]=style;
@@ -895,15 +921,16 @@ class SupraLink: public bmw::PluginApp, private tuning::Session {
         images[i]=key;
     }
     void drawBoostArc() {
-        const int degree=valid(BOOST)?step(data.value[BOOST],-14.5038,29.0076,270):-1;
-        if(!boostArc.render(degree) && !boostArcNeedsPublish) return;
+        const bool available=valid(BOOST);
+        const bool panel=fullscreenVisible && fullscreen.nativePanel();
+        if(!boostArc.renderPsi(available,available?data.value[BOOST]:0,panel) && !boostArcNeedsPublish) return;
         if(!fullscreenVisible) {
             const unsigned size=boostArc.encode();
             if(!size) { boostArcNeedsPublish=true; return; }
             updateModel(70,bmw::Image(boostArc.png,size));
         }
         if(fullscreen.active())
-            fullscreen.indexed(70,boost_arc::WIDTH,boost_arc::HEIGHT,boostArc.raw,boost_arc::palette,0);
+            fullscreen.indexed(70,boostArc.width,boostArc.height,boostArc.raw,0,boost_arc::BLUE,panel);
         boostArcNeedsPublish=false;
     }
     bool fahrenheit(unsigned bit) const { return !(preferences.bits & (1u<<bit)); }
@@ -955,9 +982,10 @@ class SupraLink: public bmw::PluginApp, private tuning::Session {
                 view.pressure.value=view.pressure.valid?data.value[PRESSURE]:0;
                 view.rpm.value=view.rpm.valid?data.value[RPM]:0;
             }
+            topics.setPanel(fullscreenVisible && fullscreen.nativePanel());
             if(topics.render(data,pageFahrenheit(),now,showMeter?&view:0)) {
                 if(fullscreen.active()) {
-                    fullscreen.indexed(150,topics::WIDTH,topics::HEIGHT,topics.raw,topics::palette,0);
+                    fullscreen.topic(topics.width,topics.height,topics.raw,topics::palette);
                 }
                 if(!fullscreenVisible) {
                     const unsigned size=topics.encode();
@@ -1677,6 +1705,7 @@ public:
         tireSettings=tires::load(profilePreference);
         limits::current()=warnings::load(limitPreference);
         barcolors::current()=barcolors::load(barPreference);
+        readout::setBold(fonts::load(fontPreference));
         valuedisplay::current()=valuedisplay::load(valuePreference);
         peakmarkers::current()=peakmarkers::load(peakPreference);
         hustats::current()=hustats::load(statsPreference);
@@ -1734,6 +1763,13 @@ public:
         h.m_exec=&Handler::execImpl<SupraLink,&SupraLink::barMenuShown>;
         addHandler(3970,11,h);
         barModels();
+        h.m_exec=&Handler::execImpl<SupraLink,&SupraLink::fontMenuShown>;
+        addHandler(5800,11,h);
+        h.m_exec=&Handler::execImpl<SupraLink,&SupraLink::chooseFont<false> >;
+        addHandler(5805,h);
+        h.m_exec=&Handler::execImpl<SupraLink,&SupraLink::chooseFont<true> >;
+        addHandler(5806,h);
+        fontModels();
         h.m_exec=&Handler::execImpl<SupraLink,&SupraLink::toggleValueDisplay<valuedisplay::ShowStale> >;
         addHandler(3981,h);
         h.m_exec=&Handler::execImpl<SupraLink,&SupraLink::toggleValueDisplay<valuedisplay::ColoredValues> >;
@@ -1816,6 +1852,7 @@ public:
         addHandler(4260,1,h);  // Tire profile
         addHandler(3700,1,h);  // Units
         addHandler(3985,1,h);  // Color coding
+        addHandler(5800,1,h);  // Fonts
         addHandler(4270,1,h);  // Developers options
         addHandler(5300,1,h);  // Tuning options
         h.m_exec=&Handler::execImpl<SupraLink,&SupraLink::optionsGroupFocus<true> >;

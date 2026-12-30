@@ -458,7 +458,7 @@ var apps = []plugin{
 // over from the previous SupraLink, including one in the legacy BoostDeck slot.
 var supraLinkSettings = []string{
 	"tire-profile", "supralink.prefs", "warning-limits", "bar-colors", "value-display",
-	"peak-markers", "shift-points", "head-unit-stats", "free-notice",
+	"peak-markers", "shift-points", "head-unit-stats", "free-notice", "font-style",
 	"tuning-suite", "mg-flasher-profile", "tuning-preferences",
 }
 

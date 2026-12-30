@@ -314,11 +314,16 @@ static void check_stale_pressure() {
     display.staleChannels=BIT(PRESSURE);
     assert(display.render(s,true,1001));
     assert(count_band(display,now->x,now->y,now->width,h,3)>40);   // STALE in place of the unit
-    assert(count_band(display,now->x,now->y,now->width,h,4)==red); // low-pressure warning remains red
+    assert(count_band(display,now->x,now->y,now->width,h,4)>100); // the narrower held value stays red
     assert(count_band(display,margin->x,margin->y,margin->width,h,3)>40); // derived margin uses held pressure
     assert(!count_band(display,minimum->x,minimum->y,minimum->width,h,3)); // minimum computed from fresh RPM and temp
     capture("host-oil-stale.png",display.encode(),display);
     assert(!display.render(s,true,1002));
+    display.staleChannels=BIT(::RPM);
+    assert(display.render(s,true,1003));
+    // Lower facts have room for both the grey unit and amber hold tag.
+    assert(count_band(display,minimum->x,minimum->y,minimum->width,h,0)>20);
+    assert(count_band(display,minimum->x,minimum->y,minimum->width,h,3)>40);
     display.staleChannels=0;
     s.valid&=~BIT(PRESSURE);
     assert(display.render(s,true,2000));
@@ -483,7 +488,7 @@ static void check_value_display() {
     valuedisplay::current()=valuedisplay::ColoredValues;           // Show STALE off
     assert(display.render(s,true,1100));                          // repaints without force
     assert(!count_band(display,v->x,v->y,v->width,36,3));
-    assert(count_band(display,v->x,v->y,v->width,36,4)==red && count_band(display,t->x,t->y,t->width,36,4)==hot);
+    assert(count_band(display,v->x,v->y,v->width,36,4)>100 && count_band(display,t->x,t->y,t->width,36,4)==hot);
 
     valuedisplay::current()=valuedisplay::ShowStale;               // Colored values off
     display.force=true;
@@ -999,6 +1004,143 @@ static void check_peak_markers() {
     assert(display.render(empty,false,12600));
     assert(display.next[columnPointer]==display.ink(0));
 }
+// Compare the actual unit pixels independently of the changing value and its band.
+static void check_unit_mask(topics::Screen& d,int x,int y,int w,int h,bool save) {
+    unsigned count=0;
+    for(int j=d.py(y);j<d.py(y+h);++j) for(int i=d.px(x);i<d.px(x+w);++i) {
+        const int k=j*d.width+i;
+        const unsigned char mask=d.next[k]>=d.ink(0,1) && d.next[k]<=d.ink(0)?d.next[k]:0;
+        if(save) d.back[k]=mask;
+        else assert(d.back[k]==mask);
+        if(mask) ++count;
+    }
+    assert(count>4);
+}
+
+static void check_detail_units() {
+    using namespace topics;
+    static Screen d;
+    const snapshot empty={};
+    for(int bold=0;bold<2;++bold) for(int panel=0;panel<2;++panel) for(int metric=0;metric<2;++metric) {
+        readout::setBold(bold!=0);
+        d.bar=metric!=0;
+        for(unsigned row=0;row<sizeof slots/sizeof slots[0];++row) {
+            const Slot& s=slots[row];
+            if((s.page!=OIL_PAGE && s.page!=INTAKE_PAGE) || (s.kind!=ROWVALUE && s.kind!=VALUE) || s.key==LAMBDA) continue;
+            d.select(s.page,1000,Immediate);
+            d.setPanel(panel!=0);
+            // Bottom facts retain the unit while showing STALE. The unit
+            // must occupy the same pixels throughout that transition.
+            for(int i=0;i<(s.kind==VALUE?4:3);++i) {
+                Values v(empty,0);
+                v.r[s.key]=Reading(i==0?1:i==1?123.4:-12.4,true,i==3);
+                memset(d.next,0,sizeof d.next);
+                d.paint(s,v,!metric);
+                check_unit_mask(d,s.x,s.y,s.width,s.size+6,!i);
+            }
+        }
+        // A wide signed deviation must not squeeze or displace the degree sign.
+        d.select(IGNITION_PAGE,1000,Immediate);
+        d.setPanel(panel!=0);
+        const Slot& delta=*d.slot(DELTA,IGN_FIRE_ANGLE_CYL_1);
+        for(int i=0;i<2;++i) {
+            Values v(empty,0);
+            v.r[delta.key]=Reading(10,true);
+            v.deviation[0]=Reading(i?-12.4:0.2,true);
+            memset(d.next,0,sizeof d.next);
+            d.paint(delta,v,true);
+            const int right=d.px(delta.x+delta.width);
+            const int top=d.py(delta.y),bottom=d.py(delta.y+delta.size);
+            unsigned count=0;
+            for(int y=top;y<bottom;++y) for(int x=right-8;x<right;++x) {
+                const int k=y*d.width+x;
+                // Ignore the warning color. Only the glyph coverage matters here.
+                const unsigned char alpha=d.next[k]?1+(d.next[k]-145)%16:0;
+                if(!i) d.back[k]=alpha;
+                else assert(d.back[k]==alpha);
+                if(alpha) ++count;
+            }
+            assert(count>5);
+        }
+        d.select(G_METER_PAGE,1000,Immediate);
+        d.setPanel(panel!=0);
+        using namespace meter;
+        for(int i=0;i<2;++i) {
+            gm::View v={};
+            v.rpm.set(i?6800:900);
+            v.pressure.set(i?90:1);
+            v.lastRpm=v.rpm;
+            v.lastPressure=v.pressure;
+            v.lateral.set(i?-1.25:0.0);
+            v.longitudinal.set(i?1.15:0.0);
+            if(i) {
+                v.extreme[gm::Left].set(1.25);
+                v.extreme[gm::Right].set(0.92);
+                v.extreme[gm::Brake].set(1.10);
+                v.extreme[gm::Accel].set(0.85);
+            }
+            memset(d.next,0,sizeof d.next);
+            d.paintMeter(v);
+            for(int axis=0;axis<3;++axis)
+                check_unit_mask(d,NowX,RowTop+axis*RowPitch,NowW,30,!i);
+            // The direction labels stay put as missing peaks become available.
+            for(int axis=0;axis<2;++axis)
+                check_unit_mask(d,PeakX+PeakW-12,RowTop+axis*RowPitch-6,12,40,!i);
+            check_unit_mask(d,NowX,OilTop,NowW,30,!i);
+            check_unit_mask(d,RpmX,RpmBase-22,126,30,!i);
+            check_unit_mask(d,FactX,FactTop,FactW,32,!i);
+            check_unit_mask(d,FactX+FactPitch,FactTop,FactW,32,!i);
+        }
+    }
+    readout::setBold(false);
+}
+static void check_crank_angle_units() {
+    using namespace topics;
+    static Screen display;
+    display.select(IGNITION_PAGE,1000,Immediate);
+    const snapshot empty={};
+    const double readings[]={4.0,-4.0,10.7,-10.7,0.0,-99.9};
+    for(int panel=0;panel<2;++panel) {
+        display.setPanel(panel!=0);
+        for(int key=IGN_FIRE_ANGLE_CYL_1;key<=IGN_FIRE_ANGLE_CYL_6;++key) {
+            const Slot* angle=display.slot(VALUE,key);
+            const Slot* bar=display.slot(ZONEBAR,key);
+            const Slot* now=display.slot(DELTA,key);
+            assert(angle && bar && now);
+            const int leftGap=display.px(bar->x)-display.px(angle->x+angle->width);
+            const int rightGap=display.px(now->x)-display.px(bar->x+bar->width);
+            assert(leftGap==rightGap && leftGap==(panel?28:26));
+        }
+        for(int bold=0;bold<2;++bold) {
+            readout::setBold(bold!=0);
+            int checked=0;
+            for(unsigned row=0;row<sizeof slots/sizeof slots[0];++row) {
+                const Slot& s=slots[row];
+                if(s.page!=IGNITION_PAGE || (s.kind!=VALUE && s.kind!=MEDIAN && s.kind!=RIGHTVALUE)) continue;
+                ++checked;
+                const int size=s.kind==VALUE?17:18;
+                const int unit=s.x+s.width-display.measure("^CA",size);
+                const int left=display.px(unit-8),right=display.px(s.x+s.width);
+                const int top=display.py(s.y),bottom=display.py(s.y+s.size+3);
+                // Reference mask includes the empty gap before the fixed unit.
+                memset(display.next,0,sizeof display.next);
+                assert(display.label(unit,s.y+display.baseRow(s.size)-display.baseRow(size),size,0,"^CA",s.x+s.width-unit)>0);
+                memcpy(display.back,display.next,sizeof display.next);
+                for(int i=-1;i<int(sizeof readings/sizeof readings[0]);++i) {
+                    Values v(empty,0);
+                    if(i>=0) v.median=v.r[s.key]=Reading(readings[i],true);
+                    memset(display.next,0,sizeof display.next);
+                    display.paint(s,v,true);
+                    for(int y=top;y<bottom;++y)
+                        assert(!memcmp(display.back+y*display.width+left,display.next+y*display.width+left,right-left));
+                }
+            }
+            assert(checked==10);
+        }
+    }
+    readout::setBold(false);
+}
+
 // Cylinder table: the spread once all six compare, zones from the warning
 // limits, held readings named in the Now column and in the timing card.
 static void check_ignition_table() {
@@ -1177,6 +1319,13 @@ static void check_intake_fuel() {
     assert(!strcmp(text,"172.8"));
     assert(Screen::glyph('/')!=0);
     assert(Screen::fit("",18,-1)==0);
+    assert(screen.measure("1111",26)==screen.measure("8888",26));
+    const int standardWidth=screen.measure("8888",26);
+    assert(standardWidth>0 && standardWidth<84);
+    readout::setBold(true);
+    assert(screen.measure("1111",26)==screen.measure("8888",26));
+    assert(screen.measure("8888",26)>=84);
+    readout::setBold(false);
     screen.tankLitres=Reading();
     assert(screen.render(s,true,1020));
     assert(screen.next[peakRow+50]==screen.ink(1)); // tank loss leaves the peak intact
@@ -1257,6 +1406,7 @@ static void check_enet_status() {
     view.connectionStatus(failure,false);
     assert(strstr(view.enetMessage(),"adapter") && strstr(view.enetMessage(),"automatically"));
     assert(view.render(data,false,2) && view.lastHash!=clean);
+    assert(view.textRun(view.enetMessage(),16).count==int(strlen(view.enetMessage())));
     assert(!strstr(view.enetMessage(),"169.254") && !strstr(view.enetMessage(),".txt"));
     view.connectionStatus(failure,false);
     assert(!view.render(data,false,3));
@@ -1309,7 +1459,50 @@ static void check_enet_status() {
     assert(view.useGatewayResult(true));
 }
 
+static void check_font_switch() {
+    static topics::DashboardScreen screen;
+    snapshot data={};
+    put(&data,::RPM,5977);
+    put(&data,PRESSURE,70);
+    put(&data,INTAKE,30);
+    put(&data,IGN_ACTUAL,10);
+    gm::View meter={};
+    meter.lateral.set(.42);
+    meter.longitudinal.set(-.31);
+    for(int panel=0;panel<2;++panel) {
+        for(int page=OIL_PAGE;page<=G_METER_PAGE;++page) {
+            screen.select(page,2000);
+            screen.setPanel(panel!=0);
+            unsigned long hashes[3];
+            for(int i=0;i<3;++i) {
+                readout::setBold(i==1);
+                // Same invalidation as the Options handler, with unchanged data.
+                screen.force=true;
+                screen.hasFrame=false;
+                assert(screen.render(data,true,2000,&meter));
+                hashes[i]=screen.lastHash;
+                assert(!screen.render(data,true,2000,&meter));
+                assert((screen.width==1280)==bool(panel));
+            }
+            assert(hashes[0]==hashes[2] && hashes[0]!=hashes[1]);
+        }
+    }
+    for(int page=pagelist::MHD_PAGE;page<=pagelist::STATS_PAGE;++page) {
+        screen.select(page,2000);
+        screen.setPanel(true);
+        assert(screen.width==topics::WIDTH);
+        assert(screen.render(data,true,2000));
+        const unsigned long hash=screen.lastHash;
+        readout::setBold(true);
+        screen.force=true;
+        screen.render(data,true,2000);
+        assert(screen.lastHash==hash);
+        readout::setBold(false);
+    }
+}
+
 int main() {
+    check_font_switch();
     check_enet_status();
     check_metric_pressure();
     check_stale_pressure();
@@ -1328,6 +1521,8 @@ int main() {
     checkMgPage();
     check_peak_markers();
     check_peaks_clear_of_stale();
+    check_detail_units();
+    check_crank_angle_units();
     check_ignition_table();
     check_common_timing_ramp();
     check_grouped_comparison_hold();

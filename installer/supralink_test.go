@@ -49,7 +49,7 @@ func supraLinkSettingsFixture(prefs []byte) map[string][]byte {
 	return map[string][]byte{
 		"tire-profile": prefs, "supralink.prefs": {0x06, 1, 0, 0}, "warning-limits": bytes.Repeat([]byte{1}, 32),
 		"bar-colors": {2, 0, 0, 0}, "value-display": {4, 0, 0, 0}, "peak-markers": {1, 0, 0, 0}, "shift-points": {'S', 'P', 'S', '1', 0xd8, 0x0e, 0, 0, 0x0c, 0x17, 0, 0, 0x38, 0x18, 0, 0},
-		"head-unit-stats": {1, 0, 0, 0}, "free-notice": {3, 0, 0, 0},
+		"head-unit-stats": {1, 0, 0, 0}, "free-notice": {3, 0, 0, 0}, "font-style": {1, 0, 0, 0},
 		"tuning-suite": {3, 0, 0, 0}, "mg-flasher-profile": []byte("MGF73 GEN2\n"), "tuning-preferences": {5, 0, 0, 0},
 	}
 }
@@ -107,7 +107,7 @@ func TestSupraLinkUpgradeRetainsDashboardAndTireSettings(t *testing.T) {
 			settings := supraLinkSettingsFixture(prefs)
 			slot := writePlugin(t, dir, "SupraLink", "130", settings)
 			stale := []string{"supralink.prefs.tmp", "tire-profile.aBc123", "warning-limits.aBc123", "bar-colors.tmp", "value-display.tmp", "peak-markers.tmp", "shift-points.aBc123", "head-unit-stats.tmp", "free-notice.tmp",
-				"tuning-suite.tmp", "mg-flasher-profile.tmp", "tuning-preferences.tmp"}
+				"tuning-suite.tmp", "mg-flasher-profile.tmp", "tuning-preferences.tmp", "font-style.tmp"}
 			for _, file := range stale {
 				if err := os.WriteFile(filepath.Join(slot, file), []byte("interrupted write"), 0600); err != nil {
 					t.Fatal(err)

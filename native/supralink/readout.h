@@ -6,11 +6,8 @@ void *memset(void*,int,__SIZE_TYPE__);
 unsigned long crc32(unsigned long,const unsigned char*,unsigned);
 int compress2(unsigned char*,unsigned long*,const unsigned char*,unsigned long,int);
 }
+#include "bold.h"
 namespace readout {
-struct Row { unsigned width,height,align,face; };
-struct Glyph { unsigned offset,width; };
-#include "readout_atlas.inc"
-static const char symbols[]="0123456789-.^FCPSI %OLDWARMEUbar";
 static const unsigned colors[]={0x97aab4,0x00a9fa,0x00f53a,0xffc51b,0xff393e,0xfafafa};
 // Test the formatted digits so the result follows the active unit and precision.
 static inline const char* unsignedZero(const char* text) {
@@ -29,62 +26,90 @@ static unsigned char *chunk(unsigned char *p,const char *name,const unsigned cha
     return p+12+size;
 }
 struct Renderer {
-    unsigned char pixels[20000], png[21000];
-    unsigned rasterize(unsigned index,const char *text,unsigned band,bool stale=false) {
+    unsigned char pixels[24000], png[26000];
+    int width,height;
+    unsigned rasterize(unsigned index,const char *text,unsigned band,bool stale=false,bool panel=false) {
+        if(index>=sizeof rows/sizeof rows[0] || band>=sizeof colors/sizeof colors[0]) return 0;
         const Row& row=rows[index];
-        const unsigned stride=row.width+1, length=stride*row.height;
-        if(length>sizeof pixels || band>=sizeof colors/sizeof colors[0]) return 0;
-        if(stale && (row.width<58 || row.height<=15)) return 0;
-        text=unsignedZero(text);
-        unsigned glyph_ids[16], count=0, width=0;
-        for(;*text;++text) {
-            unsigned g=0;
-            while(symbols[g] && symbols[g]!=*text) ++g;
-            if(!symbols[g] || !glyphs[row.face][g].width || count>=16) return 0;
-            glyph_ids[count++]=g;
-            width+=glyphs[row.face][g].width;
-        }
-        if(width>row.width) return 0;
-        const unsigned height=stale?row.height-15:row.height;
-        const unsigned renderedWidth=width*height/row.height;
-        unsigned x=(row.width-renderedWidth)*row.align/2;
+        const Face& face=faces[row.face];
+        width=panel?panelX(row.width):row.width;
+        height=panel?panelY(row.height):row.height;
+        const int stride=width+1, length=stride*height;
+        if(length>int(sizeof pixels)) return 0;
         memset(pixels,0,length);
-        unsigned sourceX=0;
-        for(unsigned i=0;i<count;++i) {
-            const Glyph& g=glyphs[row.face][glyph_ids[i]];
-            if(!stale) {
-                for(unsigned y=0;y<row.height;++y)
-                    memcpy(pixels+y*stride+1+x,masks+g.offset+y*g.width,g.width);
-                x+=g.width;
-            } else {
-                unsigned start=sourceX*height/row.height;
-                unsigned end=(sourceX+g.width)*height/row.height;
-                for(unsigned y=0;y<height;++y)
-                    for(unsigned col=start;col<end;++col)
-                        pixels[y*stride+1+x+col]=masks[g.offset+(y*row.height/height)*g.width+
-                            (col-start)*g.width/(end-start)];
-                sourceX+=g.width;
-            }
+        text=unsignedZero(text);
+        char value[24];
+        int count=0;
+        while((*text>='0' && *text<='9') || *text=='-' || *text=='.') {
+            if(count==23) return 0;
+            value[count++]=*text++;
         }
+        value[count]=0;
+        const bool spaced=*text==' ';
+        if(spaced) ++text;
+        if(!count && *text && index!=19) return 0;
+        int limit=index==19?width:panel?panelX(face.limit):face.limit;
+        int cap=panel?panelY(face.height):face.height;
+        int base=panel?panelY(face.baseline):face.baseline;
+        int size=panel?panelY(face.unit):face.unit;
+        // Standard keeps the original per-tile Arial sizes. Use the full
+        // width except on the dial, where the scale labels flank the value.
+        const bool original=!boldEnabled() && index!=19;
+        const Typeface faceType=row.face==5?TireTemperature:Standard;
+        if(original) {
+            static const int sizes[]={56,30,52,33,29,25,44,12};
+            cap=size=panel?panelY(sizes[row.face]):sizes[row.face];
+            base=row.face==0?(panel?panelY(57):57):base;
+            if(index!=0) limit=width;
+        } else if(row.face==4) {
+            cap-=2; // Smaller tire pressures beside the temperature and color tile.
+        }
+        const int nominalCap=cap;
+        const bool tire=row.face==4 || row.face==5;
+        const int tagSize=(panel?15:14)-(row.face==5?2:0);
         if(stale) {
-            // Five 5x7 letters at two pixels per dot. Retain the reading's warning color.
-            static const unsigned char tag[5][7]={
-                {15,16,16,14,1,1,30},{31,4,4,4,4,4,4},{14,17,17,31,17,17,17},
-                {16,16,16,16,16,16,31},{31,16,16,30,16,16,31}};
-            unsigned left=(row.width-58)*row.align/2;
-            for(unsigned letter=0;letter<5;++letter)
-                for(unsigned y=0;y<14;++y)
-                    for(unsigned col=0;col<10;++col)
-                        if(tag[letter][y/2] & (16u>>(col/2)))
-                            pixels[(row.height-14+y)*stride+1+left+12*letter+col]=255;
+            // Standard digits and units share a baseline and have blank
+            // space above the capitals. Only custom digits fill the mask.
+            base=height-tagSize-(tire?0:2);
+            if(!original && cap>base) cap=base;
+        }
+        const Run number(value,cap,original?faceType:Custom,face.aspect);
+        const Run unit(text,size,original?faceType:Label);
+        if(number.count<0 || unit.count<0) return 0;
+        const int gap=original?(spaced?size*28/100:0):
+                      count && *text?(*text=='%'?1:spaced?8:4):0;
+        const int tail=unit.width>limit?limit:unit.width;
+        const int available=limit-tail-gap;
+        // Align the entire field once, then grow the number to the left.
+        // A nominal three digits covers temperatures, including a minus sign.
+        // Tire pressure and pedal percentages also need a decimal point.
+        int field=number.width;
+        if(count && *text && row.align!=2) {
+            const char* sample=row.face==4 || row.face==7?"88.8":"888";
+            field=Run(sample,nominalCap,original?faceType:Custom,face.aspect).width;
+        }
+        if(field>available) field=available;
+        const int used=number.width<field?number.width:field;
+        const int end=(width-field-tail-gap)*row.align/2+field;
+        const int x=end-used;
+        // Home fields have no descenders. The renderer paints through
+        // the baseline only. Reject unexpected text that could extend below it.
+        if(count && (used<=0 || (!original && number.ascent>base))) return 0;
+        for(const char* p=text;*p;++p)
+            if(*p==',' || *p=='g' || *p=='p' || *p=='q' || *p=='y') return 0;
+        number.paint(pixels+1,stride,x,base,used);
+        unit.paint(pixels+1,stride,end+gap,base,tail);
+        if(stale) {
+            const Run tag("STALE",tagSize,Label);
+            const int left=(width-tag.width)*row.align/2;
+            tag.paint(pixels+1,stride,left,height-(tire?1:tag.height-tag.ascent),tag.width);
         }
         return length;
     }
-    unsigned encode(unsigned index,unsigned length,unsigned band) {
-        const Row& row=rows[index];
+    unsigned encode(unsigned,unsigned length,unsigned band) {
         // An indexed PNG uses the same antialiased font mask for every temperature color.
         unsigned char header[13]={0}, palette[768],alpha[256];
-        word(header,row.width); word(header+4,row.height); header[8]=8; header[9]=3;
+        word(header,width); word(header+4,height); header[8]=8; header[9]=3;
         unsigned color=colors[band];
         for(unsigned shade=0;shade<256;++shade) {
             alpha[shade]=shade;

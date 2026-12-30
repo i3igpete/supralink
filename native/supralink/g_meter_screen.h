@@ -73,12 +73,14 @@ inline void area(Screen& screen,const float* reach) {
         }
         for(unsigned i=1;i<n;++i)
             for(unsigned j=i;j && cross[j-1]>cross[j];--j) { const double t=cross[j]; cross[j]=cross[j-1]; cross[j-1]=t; }
-        unsigned char* pixels=screen.next+row*WIDTH;
-        for(unsigned i=0;i+1<n;i+=2)
-            for(int column=above(cross[i]-.5);column<above(cross[i+1]-.5);++column) {
+        for(int y0=screen.py(row);y0<screen.py(row+1);++y0) {
+            unsigned char* pixels=screen.next+y0*screen.width;
+            for(unsigned i=0;i+1<n;i+=2)
+            for(int column=screen.px(above(cross[i]-.5));column<screen.px(above(cross[i+1]-.5));++column) {
                 unsigned char& p=pixels[column];
                 if(p==METER_BAND_OUTER || p==METER_BAND_MIDDLE || p==METER_BAND_INNER) p=fill;
             }
+        }
     }
     for(unsigned k=0;k<gm::Sectors;++k) {
         const unsigned j=(k+1)%gm::Sectors;
@@ -107,11 +109,8 @@ inline void value(Screen& screen,int x,int y,int size,int width,const gm::Value&
     char digits[32];
     const char* unit=text(screen,digits,sizeof digits,v,format);
     stale=stale && v.valid;
-    const char* tag=stale?"STALE":unit;
-    const int room=width-8-screen.measure(tag,18), base=y+Screen::baseRow(size);
-    const int fitted=Screen::fit(digits,size,room);
-    const int used=screen.label(x,base-Screen::baseRow(fitted),fitted,v.valid?band:0,digits,room);
-    screen.label(x+used+8,base-Screen::baseRow(18),18,stale?3:0,tag,width-used-8);
+    const char* sample=format==EngineRPM?"8,888":format==Pressure?"88.8":"+8.88";
+    screen.value(x,y,size,width,digits,v.valid?band:0,unit,stale,false,format==EngineRPM && y==FactTop,sample);
 }
 inline Slot axisBar(int y) {
     const Slot s={G_METER_PAGE,ROWBAR,0,BarX,y,BarW,BarH,-Scale,Scale};
@@ -158,14 +157,16 @@ inline void plainBar(Screen& screen,int y,double top,const gm::Value& now,int ba
 // Drive peaks of both sides of an axis, one above the other, each with the
 // initial of its side.
 inline void sidePeaks(Screen& screen,int y,const gm::Value* extreme,int lowBand,int highBand,const char* low,const char* high) {
+    const int lowWidth=screen.measure(low,17),highWidth=screen.measure(high,17);
+    const int initial=PeakX+PeakW-(lowWidth>highWidth?lowWidth:highWidth);
     for(int side=0;side<2;++side) {
         const int top=y-6+20*side;
         if(peakmarkers::shown())
             for(int j=0;j<5;++j) screen.rect(PeakX+j,top+7+j,9-2*j,1,Screen::ink(0));
         char digits[32];
         text(screen,digits,sizeof digits,extreme[side],G);
-        const int used=screen.label(PeakX+16,top,17,extreme[side].valid?(side?highBand:lowBand):0,digits,PeakW-16);
-        screen.label(PeakX+16+used+5,top,17,0,side?high:low,PeakW-21-used);
+        screen.numberColumn(PeakX+16,top,17,extreme[side].valid?(side?highBand:lowBand):0,digits,initial-PeakX-21);
+        screen.label(initial,top,17,0,side?high:low,PeakX+PeakW-initial);
     }
 }
 inline void peak(Screen& screen,int y,const gm::Value& v) {

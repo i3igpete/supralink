@@ -137,6 +137,7 @@ Open **My Vehicle → SupraLink**.
 | **Color coding → Colored values** | Colors readings by their warning limits. When off, the numbers are white, but bars and footer markers still warn. | On |
 | **Color coding → Bar colors** | **All zones** lights the cold, normal and hot zones with a tick at the value. **Active zone** lights only the zone that holds the value. **Fill** fills the bar in the color of its zone. | All zones |
 | **Peak markers** | A small pointer on each bar marks the peak of the drive. | On |
+| **Display → Fonts** | Choose Standard or GT7 Bold numerals for the five driving pages. The dashboard remembers your choice. | Standard |
 | **Reset peak values** | Clears the drive peaks, the boost peak, the G meter area and the footer markers. | |
 | **Warning limits** | Where oil, coolant, gearbox and intake temperatures, the oil pressure margin and the ignition deviation turn amber or red. **Restore defaults** brings back the starting values. | Oil 125 °C, coolant 115 °C, gearbox 120 °C, intake 50 °C and 65.6 °C, margin 5 PSI, ignition 3° and 6° |
 | **Tire profile** | **Tire temperature** sets where Warm and Hot begin. **Tire pressure** sets front and rear ranges for cold and for warmed-up tires. | Warm from 95 °F, hot from 140 °F, pressure colors off |
@@ -245,7 +246,7 @@ SupraLink was laid out for the Supra and reads the Supra's engine computer. The 
 - To compile fresh vehicle binaries with Clang/LLD, set `STAGED_ROOT` to the staged T24081I runtime, and set `IDRIVE_QNX_CLANG` and `IDRIVE_QNX_LD` to the ARM-capable Clang and LLD executables. The recipe reads `local-inputs/libc-imports.S` and the five QNX startup objects in `local-inputs/crt/`. Run `bash tools/build-native.sh`, then `python3 tools/package-windows.py --payload build/native/SupraLink` for a local Windows ZIP. Framework libraries and QNX runtime inputs are local prerequisites and are not part of this repository.
 - The QNX SDP 6.5 build is also available in `native/supralink/build.sh`. Stage `SupraLink.xml`, `SupraLink_ALL_Images.zip` and `SupraLink_ALL_Widgets.zip` under the output directory's `SupraLink/` folder and set `SUPRALINK_VEHICLE_GATEWAY=installer` for a vehicle worker. The compiler takes generated headers from the output directory first and uses the checked-in headers under `assets/generated/` for the remaining artwork and profiles.
 
-After a native change, refresh the bundled payload from the same successful build. Copy `build/native/SupraLink/libSupraLink.so` and `build/native/SupraLink/supralink-collector-qnx` into `installer/payload/SupraLink/` and `build/native/native.sha256` into `installer/`. Packaging from either the default local build or the bundled dashboard checks the source, compiled artwork inputs and native binary fingerprints before creating the archive.
+After a native change, refresh the bundled payload from the same successful build. Copy `libSupraLink.so`, `supralink-collector-qnx` and their matching `SupraLink.manifest` from `build/native/SupraLink/` into `installer/payload/SupraLink/` and `build/native/native.sha256` into `installer/`. Packaging from either the default local build or the bundled dashboard checks the source, compiled artwork inputs and native binary fingerprints before creating the archive.
 
 ### Packaging a numbered release
 

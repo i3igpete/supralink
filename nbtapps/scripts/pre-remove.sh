@@ -10,7 +10,7 @@
 folder=${NBT_VAR_PLUGINS_DIR:-/var/opt/hmi/data/ID5/Plugins}/SupraLink
 [ -d "$folder" ] && [ ! -L "$folder" ] || exit 0
 for name in tire-profile supralink.prefs warning-limits bar-colors value-display peak-markers shift-points \
-    head-unit-stats free-notice gateway-ip.txt tuning-suite mg-flasher-profile tuning-preferences; do
+    head-unit-stats free-notice font-style gateway-ip.txt tuning-suite mg-flasher-profile tuning-preferences; do
     rm -f "$folder/$name" "$folder/$name.tmp"
 done
 exit 0

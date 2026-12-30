@@ -63,6 +63,8 @@ class StatsFooterTest(unittest.TestCase):
             images = [Image.open(footer.ART / f"{stem}-{p}.png").convert("RGBA") for p in range(tabs)]
             for page, image in enumerate(images):
                 self.assertEqual(image.size, self.five[0].size)
+                self.assertEqual(image.getpixel((8, 5)), footer.BAR)
+                self.assertEqual(image.getpixel((1100, 8)), footer.BAR)
                 for tab in range(footer.PAGES):
                     source = self.five[tab] if tab == page else self.five[(tab + 1) % footer.PAGES]
                     old = source.crop(footer.tile_box(footer.icon_left(tab, footer.PAGES)))

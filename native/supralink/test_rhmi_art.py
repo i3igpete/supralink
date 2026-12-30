@@ -19,7 +19,15 @@ class RhmiArtworkTest(unittest.TestCase):
                            for name in ("5100.png", "5101.png")]
             for background in backgrounds:
                 for xy in ((197, 353), (44, 200)):
-                    self.assertEqual(background.getpixel(xy), (13, 37, 45))
+                    self.assertEqual(background.getpixel(xy), (23, 40, 51))
+                # Long vacuum midpoint, two positive midpoint ticks and no quarter ticks.
+                for xy in ((117, 280), (106, 109), (288, 109)):
+                    self.assertGreater(background.getpixel(xy)[2], 150)
+                for xy in ((78, 151), (148, 81), (246, 81), (316, 151)):
+                    self.assertLess(background.getpixel(xy)[2], 10)
+            marker = Image.open(BytesIO(images.read("51861.png"))).convert("RGBA")
+            self.assertTrue(all(abs(a-b) <= 3 for a,b in zip(marker.getpixel((179, 15)), (255,197,27,255))))
+            self.assertLess(marker.getpixel((184, 15))[3], 8)
             # Both dials have the same physical sweep. The two nonzero positive
             # graduations, boost unit and oil caption all change with units.
             for box in ((165, 94, 229, 127), (254, 182, 300, 216),

@@ -26,7 +26,7 @@ Tap the boost dial to set the peak to the current valid reading. A reading that 
 
 Overview and the detail pages colour readings with one set of limits. Oil, coolant and gearbox temperatures are blue below 80 °C, green up to their hot limit and red above it. Oil pressure is red below 21.8 PSI (1.5 bar) or below the calculated minimum, and amber within the pressure margin above that minimum. Intake air is amber from the caution limit and red above the critical limit. Outside air is blue at or below 3 °C and amber from 35 °C. A cylinder's ignition deviation is amber from the caution limit and red from the critical limit. **Options → Alerts and limits → Warning limits** edits eight of these limits in two lists, Temperatures and Oil pressure and ignition. Turn a gauge to change its limit and press it to save. Back leaves the saved value unchanged. **Restore defaults** returns to oil 125 °C, coolant 115 °C, gearbox 120 °C, intake caution 50 °C, intake critical 150 °F (65.6 °C), a 5 PSI pressure margin and ignition 3° and 6°. The limits are saved in `warning-limits` in the plugin directory.
 
-**Options** lists the dashboard settings by what they change, below the iDrive rows for split screen and switching off the Control Display. SupraLink on full screen and Reset peak values are at the top. Display contains Units, Color coding and Peak markers. Alerts and limits contains Warning limits, Tire profile and Shift lights. Developers options comes last and starts with Diagnostic connection. Above Developers options, [Tuning options](../../docs/TUNING.md) selects one platform and expands its controls. Scroll to reach the lower rows. The build rejects new Options rows until they have a place in `option_order.py`.
+**Options** lists the dashboard settings by what they change, below the iDrive rows for split screen and switching off the Control Display. SupraLink on full screen and Reset peak values are at the top. Display contains Units, Color coding, Peak markers and Fonts. Alerts and limits contains Warning limits, Tire profile and Shift lights. Developers options comes last and starts with Diagnostic connection. Above Developers options, [Tuning options](../../docs/TUNING.md) selects one platform and expands its controls. Scroll to reach the lower rows. The build rejects new Options rows until they have a place in `option_order.py`.
 
 **Options → Display → Color coding → Bar colors** chooses how the oil, coolant and gearbox bars on Overview and the oil and coolant temperature bars on Oil & Cooling show a reading. The radiator bar beside them always dims its zones and shows the span from the radiator outlet to the coolant temperature on the coolant scale. **All zones**, the default, keeps the cold, normal and hot zones in full colour, as in the original dashboard, and a white tick marks the value. **Active zone** dims the zones and lights only the zone that holds the value. **Fill** dims the zones and fills the bar to the value in the colour of its zone; in this mode a warning also colours the plain bars, such as oil pressure. The number beside a bar keeps its warning colour in every mode. The choice is saved in `bar-colors` in the plugin directory.
 
@@ -197,6 +197,63 @@ Framebuffer checks on the styled dashboard verified the turbo artwork, centered 
 
 The host replay compared all 17 populated outputs against the pinned Supra decoders. The upstream stock collector's paced transport test exceeded its ten-second deadline on both the feature checkout and an independent export of its base commit. Vehicle firmware T24081I has not been tested with this package.
 
+## Dashboard artwork
+
+**Options → Display → Fonts** selects Standard or GT7 Bold on all five driving
+pages in RHMI and fullscreen. Standard is the default for new installs and
+upgrades without a valid `font-style` preference. The selection takes effect
+on return to the dashboard and survives restarts and upgrades. The optional
+tuning and Head Unit Stats pages keep their original lettering.
+
+Use the native renderer as the layout reference for both styles. The panel
+padding, labels, bars and peak columns are shared. Home keeps each font’s
+original unit sizes and boost baseline. Within each font, numbers grow to
+the left of fixed units. Held values keep their unit position when the unit
+is visible. Oil & Cooling places the STALE label below its summary readings.
+GT7 Bold uses the original fixed-width numerals in `bold_art.py` and the Smaller
+sizing from #90. The main boost, oil pressure and live RPM retain their
+size. Crowded fields such as tire pressure, signed deviations and readings
+next to STALE use smaller numerals.
+
+Both views draw the same flat-ended B+ arc in 0.05 PSI steps anchored at zero.
+The exact stops are −14.5038 and +29.0076 PSI. Fractional angles move the tip
+without smoothing the input or changing the displayed precision, peak or reset
+rules. The renderer skips unchanged positions.
+
+The build uses the checked-in atlases and image database. To regenerate the
+artwork, use Python 3.12 and Pillow 10.2.0 on Ubuntu and point `WINDOWS_FONTS`
+at a licensed local copy of these fonts. Run the command from this directory.
+
+| Font file | SHA-256 |
+| --- | --- |
+| `arial.ttf` | `edfbd22a3d088fc2f5d7c79b8c9c732df6dc878a60f0a80be0f92a3c7a634404` |
+| `arialbd.ttf` | `4d59199834e7439c67ea4949407639961060b21b173833f566eb60ac6fd8f5af` |
+
+```sh
+python3 -B generate_dashboard_art.py --fonts "$WINDOWS_FONTS"
+```
+
+This refreshes the four detail backplates in both sizes, footer captions
+around the existing icon tiles, both generated atlases and the RHMI image
+archive. Use the native build and bundled payload sync in the root README
+after regeneration. The 1280 × 480 compositor draws the changing masks
+at panel resolution. It filters fixed Home, peak and footer sprites at
+build time. RHMI keeps its 1172 × 446 layout and touch targets.
+
+After running `bash tools/test-host.sh` from the repository root, capture
+the in-memory Screen frames with the following commands from the root.
+
+```sh
+mkdir -p build/frames
+(cd build/frames && ../tests/test-fullscreen --frames)
+```
+
+Each file contains 1280 × 480 pixels in BGRA byte order without row padding.
+The 40 fixtures pair `standard-` and `gt7-` frames using identical inputs
+for five pages, imperial and metric units, and normal and stress conditions.
+Home uses synthetic readouts and bar states. The detail pages consume
+synthetic snapshots and history. These checks do not measure vehicle latency.
+
 ## Build and test
 
 From this directory on Linux, supply the staged firmware root, the ARM-capable Clang and LLD paths for the plugin, QNX SDP 6.5 for the diagnostic worker, and an output directory. The worker uses the same qcc ARM configuration as the stock native build. The default build uses the emulator's isolated socket stack and guest-forwarded port 46801. An explicitly configured vehicle build accepts the IPv4 address identified by Supra ENET discovery through `SUPRALINK_VEHICLE_GATEWAY` and uses port 6801.
@@ -214,10 +271,8 @@ The discovery code adapts [iDriveDeck v0.8.1](https://github.com/inotbarnacle/iD
 Package the result in a separate output directory from the emulator build. The resulting ZIP contains the six native files of the SupraLink folder. The stock Windows installer embeds its own apps at build time.
 
 ```sh
-# Use Arial Bold and Arial for the dashboard text metrics. Regenerate the
-# six-tab sprites after changing any of the five original footer images.
-python3 stats_footer.py --fonts "$WINDOWS_FONTS"
-python3 notice_art.py --fonts "$WINDOWS_FONTS"
+# Rebuild optional Stats tiles and the notice only when their artwork changes.
+# Run generate_dashboard_art.py last to refresh the driving page captions.
 python3 resources.py "$OUT/SupraLink" --font "$WINDOWS_FONTS/arialbd.ttf" --regular "$WINDOWS_FONTS/arial.ttf"
 bash build.sh "$STAGED_ROOT" "$OUT"
 python3 package.py "$OUT/SupraLink" "$OUT/SupraLink-emulator.zip"

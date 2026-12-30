@@ -3,8 +3,7 @@
 #include "readout.h"
 
 namespace boost_arc {
-enum { WIDTH=358, HEIGHT=337, STRIDE=WIDTH+1, CX=179, CY=168, RADIUS=153, OUTER=164, INNER=142 };
-static const unsigned char palette[]={0,0,0, 0,169,250};
+enum { WIDTH=358, HEIGHT=337, PANEL_W=391, PANEL_H=363, BLUE=0x00b6ff };
 // sin(degrees) * 16384 for a quadrant. No trigonometry on the UI thread.
 static const unsigned short sine[]={
     0,286,572,857,1143,1428,1713,1997,2280,2563,2845,3126,
@@ -18,72 +17,107 @@ static const unsigned short sine[]={
 };
 
 struct Renderer {
-    unsigned char raw[STRIDE*HEIGHT], png[STRIDE*HEIGHT+256];
+    unsigned char raw[(PANEL_W+1)*PANEL_H], png[(WIDTH+1)*HEIGHT+2048];
+    int width,height,lastMilliDegree;
+    Renderer():width(0),height(0),lastMilliDegree(-2) {}
+
+    bool renderPsi(bool valid,double psi,bool panel=false) {
+        if(!valid || !__builtin_isfinite(psi)) return render(-1,panel);
+        // The dial spans -1 to +2 bar. Anchor the 0.05 PSI grid at zero
+        // and keep both exact stops, which fall just outside the grid.
+        if(psi<=-14.5038) return render(0,panel);
+        if(psi>=29.0076) return render(270,panel);
+        const int ticks=int(psi*20+(psi<0?-0.5:0.5));
+        return renderMilliDegrees(int(90000.5+ticks*(90000.0/(20*14.5038))),panel);
+    }
+
+    bool render(int degree,bool panel=false) {
+        return renderMilliDegrees(degree<0 || degree>270?-1:degree*1000,panel);
+    }
+
 private:
-    short outerX[OUTER+1], innerX[OUTER+1];
-    int lastDegree;
-    static void span(unsigned char *row,int left,int right) {
-        if(left<=right) memset(row+CX+left,1,right-left+1);
+    // Interpolate the two neighboring Q14 samples within one quadrant.
+    static int sinMilliDegrees(int angle) {
+        const int index=angle/1000, fraction=angle%1000;
+        if(!fraction) return sine[index];
+        return sine[index]+((sine[index+1]-sine[index])*fraction+500)/1000;
     }
-    void cap(int x,int y) {
-        static const unsigned char halfWidth[]={10,9,9,9,9,8,8,7,6,4,0};
-        for(int dy=-10;dy<=10;++dy) {
-            int width=halfWidth[dy<0?-dy:dy];
-            memset(raw+(y+dy)*STRIDE+1+x-width,1,2*width+1);
-        }
-    }
-public:
-    Renderer():lastDegree(-2) {
-        int outer=OUTER, inner=INNER;
-        for(int y=0;y<=OUTER;++y) {
-            while(outer*outer+y*y>OUTER*OUTER) --outer;
-            while(inner>=0 && inner*inner+y*y>=INNER*INNER) --inner;
-            outerX[y]=outer;
-            innerX[y]=inner;
-        }
-    }
-    bool render(int degree) {
-        if(degree==lastDegree) return false;
-        lastDegree=degree;
-        memset(raw,0,sizeof raw);
-        if(degree<0 || degree>270) return true;
-        // Mirror the vacuum arc below the horizontal zero line. In either
-        // half, intersect each annulus scanline with the endpoint ray.
-        int sweep=degree<90?90-degree:degree-90;
-        int quadrantAngle=sweep>90?180-sweep:sweep;
-        int dx=sweep>90?sine[90-quadrantAngle]:-int(sine[90-quadrantAngle]);
-        int dy=sine[quadrantAngle], side=degree<90?1:-1;
-        if(sweep) {
-            for(int y=0;y<=OUTER;++y) {
-                int edge=outerX[y];
-                int right=dy?y*dx/dy:edge;
-                if(right>edge) right=edge;
-                unsigned char *row=raw+(CY+side*y)*STRIDE+1;
-                int hole=innerX[y];
-                if(hole<0) span(row,-edge,right);
-                else {
-                    span(row,-edge,right< -hole-1?right:-hole-1);
-                    span(row,hole+1,right);
+    bool renderMilliDegrees(int position,bool panel) {
+        const int w=panel?PANEL_W:WIDTH;
+        if(position==lastMilliDegree && width==w) return false;
+        lastMilliDegree=position;
+        width=w;
+        height=panel?PANEL_H:HEIGHT;
+        memset(raw,0,(width+1)*height);
+        if(position<0 || position==90000) return true;
+
+        // Coordinates in 1/64 RHMI pixels, sampled at the destination pixel
+        // centres. Intersect the 18 px ring with the two flat end planes.
+        const bool vacuum=position<90000;
+        const int sweep=vacuum?90000-position:position-90000;
+        const int angle=sweep>90000?180000-sweep:sweep;
+        const int cosine=sinMilliDegrees(90000-angle);
+        const int dx=sweep>90000?cosine:-cosine;
+        const int dy=sinMilliDegrees(angle);
+        const int inner=144*64, outer=162*64;
+        int lo=0, hi=0;
+        for(int row=0;row<height;++row) {
+            const int y=(2*row+1)*32*HEIGHT/height-168*64;
+            const int v=vacuum?y:-y;
+            if(v<=-32 || v>outer+32) continue;
+            // Only visit the two short spans that can contain ink.
+            const int yy=v*v;
+            while(hi<width/2 && radius2(hi)+yy<(outer+32)*(outer+32)) ++hi;
+            while(hi && radius2(hi-1)+yy>=(outer+32)*(outer+32)) --hi;
+            while(lo<hi && radius2(lo)+yy<(inner-32)*(inner-32)) ++lo;
+            while(lo && radius2(lo-1)+yy>=(inner-32)*(inner-32)) --lo;
+            for(int side=-1;side<=1;side+=2) {
+                if(side>0 && sweep<90000) continue;
+                for(int i=lo;i<hi;++i) {
+                    const int col=side<0?width/2-1-i:(width+1)/2+i;
+                    paint(row,col,v,dx,dy,inner,outer);
                 }
             }
+            if(width%2 && !lo) paint(row,width/2,v,dx,dy,inner,outer);
         }
-        cap(CX-RADIUS,CY);
-        int endX=(RADIUS*dx+(dx<0?-8192:8192))/16384;
-        int endY=(RADIUS*dy+8192)/16384;
-        cap(CX+endX,CY+side*endY);
         return true;
     }
+    int radius2(int i) const {
+        const int x=((2*i+1+width%2)*32*WIDTH+width/2)/width;
+        return x*x;
+    }
+    void paint(int row,int col,int v,int dx,int dy,int inner,int outer) {
+        const int x=((2*col+1)*32*WIDTH+width/2)/width-179*64;
+        // Signed distance to the end ray. Near either circular edge use
+        // (r^2 - R^2)/(2R) to avoid a square root.
+        int coverage=32+(v*dx-x*dy)/16384;
+        if(coverage>32+v) coverage=32+v;
+        const int rr=x*x+v*v;
+        const int a=32+(rr-inner*inner)/(2*inner);
+        const int b=32+(outer*outer-rr)/(2*outer);
+        if(coverage>a) coverage=a;
+        if(coverage>b) coverage=b;
+        if(coverage>0) raw[row*(width+1)+1+col]=coverage>=64?255:coverage*4;
+    }
+public:
     unsigned encode() {
         static const unsigned char signature[]={137,80,78,71,13,10,26,10};
-        unsigned char header[13]={0},alpha=0;
+        if(width!=WIDTH) return 0;
+        unsigned char header[13]={0},alpha[256],palette[768];
+        for(int i=0;i<256;++i) {
+            alpha[i]=i;
+            palette[3*i]=BLUE>>16;
+            palette[3*i+1]=(BLUE>>8)&255;
+            palette[3*i+2]=BLUE&255;
+        }
         readout::word(header,WIDTH); readout::word(header+4,HEIGHT);
         header[8]=8; header[9]=3;
         memcpy(png,signature,sizeof signature);
         unsigned char *p=readout::chunk(png+8,"IHDR",header,sizeof header);
         p=readout::chunk(p,"PLTE",palette,sizeof palette);
-        p=readout::chunk(p,"tRNS",&alpha,1);
+        p=readout::chunk(p,"tRNS",alpha,sizeof alpha);
         unsigned long capacity=sizeof png-(p-png)-24;
-        if(compress2(p+8,&capacity,raw,sizeof raw,1)) return 0;
+        if(compress2(p+8,&capacity,raw,(WIDTH+1)*HEIGHT,1)) return 0;
         p=readout::chunk(p,"IDAT",p+8,capacity);
         return readout::chunk(p,"IEND",0,0)-png;
     }
