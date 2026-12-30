@@ -13,18 +13,22 @@ static int tuning_connect(struct diag_link *link) {
 #ifdef SUPRALINK_INSTALLER_GATEWAY
     if (diag_running && link->cfg.port == 6801) {
         unsigned char ip[4];
-        int found = diag_discover_gateway(ip);
+        /* Keep one-shot command discovery restricted to link-local ENET. */
+        int found = diag_discover_gateway(ip, NULL);
         if (found < 0) {
             puts("Multiple gateways. No command sent.");
             return 0;
         }
-        if (found && diag_running) {
+        /* The vehicle connection can disappear while collecting replies.
+         * Require a current link-local source before trying the candidate. */
+        if (found && diag_running && (link->enet_source = diag_gateway_source(ip, NULL)) != 0) {
             char host[16];
             snprintf(host, sizeof host, "%u.%u.%u.%u", ip[0], ip[1], ip[2], ip[3]);
             const char *original = link->cfg.host;
             link->cfg.host = host;
             int connected = diag_link_up(link);
             link->cfg.host = original;
+            link->enet_source = 0;
             if (connected) return 1;
         }
     }

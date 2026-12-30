@@ -73,7 +73,13 @@ At the car, the installer works from the files on the laptop and needs no intern
 
 Temporary SSH ends when iDrive restarts. If it restarts before you finish, use **Enable SSH** again before repeating the compatibility check. You can open the installed dashboard without SSH.
 
-Leave **Connection settings** blank for automatic discovery. If you know the diagnostic gateway IP, you can enter it there. When neither your entry nor discovery supplies an address, the installer checks `169.254.21.3` and warns before writing that default. A failed wired gateway check still blocks installation.
+For a wired `169.254.x.x` connection, leave **Vehicle adapter** on **Automatic · wired link-local**. For an adapter that assigns a private address, open **Connection settings** and choose the vehicle adapter by its name and local address. Check the prefix shown beside it. Select only the connection to the car. Private discovery covers `10.0.0.0/8`, `172.16.0.0/12` and `192.168.0.0/16` using the adapter’s actual subnet. If networks overlap, disconnect the unrelated connection and retry.
+
+**Manual fallback**
+
+- **Head unit IP** is the address Windows uses for SSH. Enter it if the adapter does not forward identification replies. If the connection is routed through an adapter and the head is outside its subnet, leave the adapter selector on Automatic and enter the known head address manually.
+- **Gateway IP from iDrive** is the diagnostic gateway reachable *from the head unit*. Enter it only if known. A private gateway discovered from Windows is used only for the PC check. Finding the head unit alone leaves gateway connectivity unverified.
+- A blank gateway field keeps the setting in the current SupraLink folder, then checks for an older SupraLink installation in the BoostDeck folder, then uses the shared setting. A separate BoostDeck installation keeps its own gateway. On a fresh install the installer uses a discovered link-local gateway or warns before writing `169.254.21.3`. A failed wired gateway check blocks installation. The installer checks for changes again after uploading the files and before replacing the dashboard. If the saved gateway changes, repeat **Check compatibility**. If the address is uncertain, cancel installation and verify the connection first.
 
 ### 3. Check compatibility
 
@@ -202,18 +208,27 @@ If a warning appears, check the ENET connection while parked. If your adapter ne
 
 To see the connection hint or retry immediately, choose **Options → Developers options → Search for gateway**. This checks for an Ethernet gateway without changing modes. **MOST only** keeps Ethernet off. If multiple gateways reply, SupraLink waits for a single result. Check for other connected networks and try again.
 
-Discovery needs an active Ethernet route. It cannot power up a disconnected link. The discovered address is temporary and the original settings are preserved. Head-unit discovery still needs vehicle confirmation.
+Discovery needs an active Ethernet route. It cannot power up a disconnected link. The discovered address is temporary and the original settings are preserved. For a private search the head unit needs an active Ethernet interface with an ENET link-local address on the same interface, or a private subnet matching the configured gateway. If neither is available, use the manual fallback above. A search result identifies a candidate. The worker rechecks that the address is still on an eligible subnet when it starts and after a diagnostic handoff. Confirm live ENET readings separately.
+
+### Parked validation for issue #89
+
+Both checks are pending on the A90 GR Supra with NBT Evo ID6 T24081I. Record the build, ignition state, interface prefixes, Windows results and iDrive results separately. For each setup check automatic recovery, **Search for gateway**, fresh ENET readings, diagnostic handoff and recovery after an ignition cycle. Confirm that healthy MOST stays in use in Auto and that the outage notice clears after five seconds.
+
+| Setup | Additional check | Result |
+| --- | --- | --- |
+| Wired ENET | Confirm automatic link-local selection and the existing wired gateway check. | Pending |
+| Private-subnet adapter | Confirm only the selected adapter is used. Compare the PC and head-unit gateways and verify that a temporary result leaves the saved setting intact. | Pending |
 
 ## Troubleshooting
 
 | What you see | What to do |
 | --- | --- |
-| *No 169.254.x.x network adapter found* | Check the ENET cable and adapter. Wake iDrive, wait until Windows shows the Ethernet connection, then try again. |
+| *No matching ENET connection* | Check the ENET cable and adapter. Wake iDrive, wait until Windows shows the Ethernet connection, then try again. |
 | Bavarian SSH Client cannot find the car | Check the ENET cable and wake iDrive. Temporarily disconnect Wi-Fi and other networks, leave **SSH IP** blank and try **Enable SSH** again. |
-| *No head unit with SSH enabled answered over wired ENET* | Wait for **Bavarian SSH Client** to confirm **Enable SSH**, then retry **Check compatibility** in SupraLink Installer. If discovery still fails, enter the known head unit IP under **Connection settings**. |
+| *No head unit identified on the vehicle adapter* | Wait for **Bavarian SSH Client** to confirm **Enable SSH**, then retry **Check compatibility** in SupraLink Installer. If discovery still fails, enter the known head unit IP under **Connection settings**. |
 | *SSH could not connect … Check that temporary SSH access is enabled* | If iDrive restarted, choose **Enable SSH** again in **Bavarian SSH Client**. Check the head-unit address and sign-in details before retrying. |
 | *The head unit did not accept an SSH key from this PC* | Enter the head unit password when the installer asks for it. |
-| *Could not reach the diagnostic gateway on port 6801* | Check the gateway address under **Connection settings**. The usual address is `169.254.21.3`. |
+| *Could not reach the diagnostic gateway on port 6801* | Check the vehicle adapter and the PC-side gateway. Use **Gateway IP from iDrive** only for a known dashboard gateway. |
 | *SupraLink was installed with NBTApps* | Update or remove SupraLink in the NBTApps app. |
 | *The install lock already exists* | An earlier installation was interrupted or is still running. Close any other installer window and try again. If the message stays, [report it](#reporting-a-problem) with the full text and do not remove files by hand. |
 | SupraLink is missing after installing | Restart iDrive fully as in [step 5](#5-restart-idrive). |

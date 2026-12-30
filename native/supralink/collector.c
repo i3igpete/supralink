@@ -1134,7 +1134,8 @@ static int enet_failure(struct enet_target target,unsigned reason) {
 static struct enet_target search_gateway(void) {
     struct enet_target result={{0},ENET_UNKNOWN};
 #ifdef SUPRALINK_INSTALLER_GATEWAY
-    int found=diag_discover_gateway(result.ip);
+    const struct enet_target settings=gateway_target();
+    int found=diag_discover_gateway(result.ip,settings.ip);
     result.source=found>0 ? ENET_DISCOVERED : found<0 ? ENET_MULTIPLE : ENET_UNKNOWN;
 #endif
     return result;
@@ -1177,7 +1178,7 @@ int main(int argc,char **argv) {
     if(argc==4) {
 #ifdef SUPRALINK_INSTALLER_GATEWAY
         if(cfg.transport==DIAG_MOST || !parse_installer_gateway(argv[3],strlen(argv[3]),candidate.ip) ||
-           candidate.ip[0]!=169 || candidate.ip[1]!=254 || candidate.ip[2]==0 || candidate.ip[2]==255) return 2;
+           !diag_gateway_source(candidate.ip,settings.ip)) return 2;
         candidate.source=ENET_DISCOVERED;
         next_discovery=bd_mono_ms()+DISCOVERY_COOLDOWN_MS;
 #else
@@ -1209,6 +1210,15 @@ int main(int argc,char **argv) {
                 ambiguous=empty_session=0;
                 next_discovery=0;
             }
+#ifdef SUPRALINK_INSTALLER_GATEWAY
+            /* Recheck the route after a handoff. Never send a temporary
+             * target through the default route if the ENET link is gone. */
+            link.enet_source=0;
+            if(candidate.source==ENET_DISCOVERED) {
+                link.enet_source=diag_gateway_source(candidate.ip,settings.ip);
+                if(!link.enet_source) candidate.source=ENET_UNKNOWN;
+            }
+#endif
             if(candidate.source==ENET_DISCOVERED) target=candidate;
             const unsigned char *ip=target.ip;
             snprintf(host,sizeof host,"%u.%u.%u.%u",ip[0],ip[1],ip[2],ip[3]);

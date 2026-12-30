@@ -9,10 +9,7 @@ import (
 	"io"
 	"net"
 	"net/netip"
-	"regexp"
-	"sort"
 	"strings"
-	"sync"
 	"syscall"
 	"time"
 )
@@ -35,55 +32,127 @@ func usableIP(text string) (netip.Addr, error) {
 	return ip, nil
 }
 
-func discover() ([]endpoint, error) {
-	addrs, err := net.InterfaceAddrs()
+type vehicleAdapter struct {
+	ID, Name string
+	Prefix   netip.Prefix
+	Wired    bool
+}
+
+func directedBroadcast(p netip.Prefix) netip.Addr {
+	ip := p.Addr()
+	if !ip.Is4() || p.Bits() > 30 {
+		return netip.Addr{}
+	}
+	b := ip.As4()
+	switch {
+	case ip.IsLinkLocalUnicast() && p.Bits() >= 16 && b[2] != 0 && b[2] != 255:
+	case b[0] == 10 && p.Bits() >= 8:
+	case b[0] == 172 && b[1] >= 16 && b[1] <= 31 && p.Bits() >= 12:
+	case b[0] == 192 && b[1] == 168 && p.Bits() >= 16:
+	default:
+		return netip.Addr{}
+	}
+	binary.BigEndian.PutUint32(b[:], binary.BigEndian.Uint32(b[:])|(^uint32(0)>>p.Bits()))
+	dst := netip.AddrFrom4(b)
+	if ip == dst || ip == p.Masked().Addr() {
+		return netip.Addr{}
+	}
+	return dst
+}
+
+func peerOn(p netip.Prefix, ip netip.Addr) bool {
+	if _, err := usableIP(ip.String()); err != nil {
+		return false
+	}
+	return p.Contains(ip) && ip != p.Addr() && ip != p.Masked().Addr() && ip != directedBroadcast(p)
+}
+
+func vehicleAdapters() ([]vehicleAdapter, error) {
+	interfaces, err := net.Interfaces()
 	if err != nil {
 		return nil, err
 	}
-	locals := map[string]bool{}
-	for _, addr := range addrs {
-		if prefix, e := netip.ParsePrefix(addr.String()); e == nil {
-			if ip, e := usableIP(prefix.Addr().String()); e == nil && ip.IsLinkLocalUnicast() {
-				locals[ip.String()] = true
+	var list []vehicleAdapter
+	for _, nic := range interfaces {
+		const required = net.FlagUp | net.FlagRunning | net.FlagBroadcast
+		if nic.Flags&required != required || nic.Flags&(net.FlagLoopback|net.FlagPointToPoint) != 0 {
+			continue
+		}
+		wired, eligible := vehicleMedia(nic)
+		if !eligible {
+			continue
+		}
+		addrs, err := nic.Addrs()
+		if err != nil {
+			return nil, err
+		}
+		for _, addr := range addrs {
+			p, err := netip.ParsePrefix(addr.String())
+			if err != nil || !directedBroadcast(p).IsValid() || (!privateDiscovery && p.Addr().IsPrivate()) {
+				continue
 			}
+			list = append(list, vehicleAdapter{fmt.Sprintf("%d/%s", nic.Index, p), nic.Name, p, wired})
 		}
 	}
-	if len(locals) == 0 {
-		return nil, errors.New("no 169.254.x.x network adapter found; check the ENET cable")
-	}
-	var wg sync.WaitGroup
-	var lock sync.Mutex
-	var results []endpoint
-	for local := range locals {
-		wg.Go(func() {
-			gateways, heads := broadcast(local)
-			for _, gateway := range gateways {
-				head := headIP(local, gateway)
-				if head == "" && len(gateways) == 1 && len(heads) == 1 {
-					head = heads[0]
-				}
-				lock.Lock()
-				results = append(results, endpoint{gateway, head, local})
-				lock.Unlock()
-			}
-		})
-	}
-	wg.Wait()
-	sort.Slice(results, func(i, j int) bool {
-		if results[i].Gateway == results[j].Gateway {
-			return results[i].Local < results[j].Local
-		}
-		return results[i].Gateway < results[j].Gateway
-	})
-	if len(results) == 0 {
-		return nil, errors.New("no ENET gateway replied; use manual IPs or check your cable, ignition and firewall")
-	}
-	return results, nil
+	return list, nil
 }
 
-var addressTag = regexp.MustCompile(`DIAGADR(10|62|63)`)
+func chooseAdapter(list []vehicleAdapter, id string) (vehicleAdapter, error) {
+	var selected vehicleAdapter
+	for _, a := range list {
+		automatic := id == "" && a.Wired && a.Prefix.Addr().IsLinkLocalUnicast()
+		if !automatic && a.ID != id {
+			continue
+		}
+		if selected.ID != "" {
+			return vehicleAdapter{}, errors.New("Multiple ENET connections. Select the vehicle adapter in Connection settings.")
+		}
+		selected = a
+	}
+	if selected.ID == "" {
+		return vehicleAdapter{}, errors.New("No matching ENET connection. Select the vehicle adapter in Connection settings or enter the head unit IP.")
+	}
+	for _, a := range list {
+		if a.ID != selected.ID && a.Prefix.Overlaps(selected.Prefix) {
+			return vehicleAdapter{}, errors.New("Overlapping adapter subnets. Disconnect the other network before discovery.")
+		}
+	}
+	return selected, nil
+}
 
-func broadcast(local string) (gateways, heads []string) {
+type identifications struct {
+	gateway, head string
+	ambiguous     bool
+}
+
+func (ids *identifications) add(p netip.Prefix, remote netip.AddrPort, b []byte) {
+	if remote.Port() != 6811 || !peerOn(p, remote.Addr()) || len(b) < 15 || len(b) > 1024 ||
+		binary.BigEndian.Uint32(b) != uint32(len(b)-6) || binary.BigEndian.Uint16(b[4:]) != 17 ||
+		string(b[6:13]) != "DIAGADR" || (len(b) > 15 && !bytes.HasPrefix(b[15:], []byte("BMW"))) ||
+		bytes.Contains(b[15:], []byte("DIAGADR")) {
+		return
+	}
+	var field *string
+	switch string(b[13:15]) {
+	case "10":
+		field = &ids.gateway
+	case "62", "63":
+		field = &ids.head
+	default:
+		return
+	}
+	ip := remote.Addr().String()
+	if *field != "" && *field != ip {
+		ids.ambiguous = true
+	}
+	*field = ip
+	if ids.gateway == ids.head {
+		ids.ambiguous = true
+	}
+}
+
+func broadcast(p netip.Prefix) (identifications, error) {
+	var ids identifications
 	lc := net.ListenConfig{Control: func(_, _ string, c syscall.RawConn) error {
 		var err error
 		if e := c.Control(func(fd uintptr) { err = enableBroadcast(fd) }); e != nil {
@@ -91,42 +160,31 @@ func broadcast(local string) (gateways, heads []string) {
 		}
 		return err
 	}}
-	conn, err := lc.ListenPacket(context.Background(), "udp4", local+":0")
+	conn, err := lc.ListenPacket(context.Background(), "udp4", p.Addr().String()+":0")
 	if err != nil {
-		return
+		return ids, err
 	}
 	defer conn.Close()
-	_ = conn.SetDeadline(time.Now().Add(1800 * time.Millisecond))
-	dest := &net.UDPAddr{IP: net.IPv4(169, 254, 255, 255), Port: 6811}
-	if _, err := conn.WriteTo([]byte{0, 0, 0, 0, 0, 0x11}, dest); err != nil {
-		return
+	if err = conn.SetDeadline(time.Now().Add(1800 * time.Millisecond)); err != nil {
+		return ids, err
 	}
-	seen := map[string]bool{}
-	buf := make([]byte, 4096)
-	for {
+	dest := net.UDPAddrFromAddrPort(netip.AddrPortFrom(directedBroadcast(p), 6811))
+	if _, err = conn.WriteTo([]byte{0, 0, 0, 0, 0, 17}, dest); err != nil {
+		return ids, err
+	}
+	buf := make([]byte, 1025)
+	for i := 0; i < 64; i++ {
 		n, remote, err := conn.ReadFrom(buf)
 		if err != nil {
-			break
+			if e, ok := err.(net.Error); ok && e.Timeout() {
+				return ids, nil
+			}
+			return identifications{}, err
 		}
-		if n < 6 || buf[4] != 0 || buf[5] != 0x11 {
-			continue
-		}
-		ip, err := usableIP(remote.(*net.UDPAddr).IP.String())
-		if err != nil || ip.String() == local {
-			continue
-		}
-		tag := addressTag.FindSubmatch(buf[6:n])
-		if len(tag) != 2 || seen[ip.String()] {
-			continue
-		}
-		seen[ip.String()] = true
-		if string(tag[1]) == "10" {
-			gateways = append(gateways, ip.String())
-		} else {
-			heads = append(heads, ip.String())
-		}
+		sender := remote.(*net.UDPAddr).AddrPort()
+		ids.add(p, netip.AddrPortFrom(sender.Addr().Unmap(), sender.Port()), buf[:n])
 	}
-	return
+	return identifications{}, errors.New("Too many ENET replies. Check the vehicle connection.")
 }
 
 func enetDial(local, host, port string, limit time.Duration) (net.Conn, error) {
@@ -223,91 +281,79 @@ func checkGateway(local, gateway string) (string, error) {
 }
 
 func isStandardHeadPair(a, b string) bool {
-	return (a == "169.254.199.99" && b == "169.254.199.119") ||
-		(a == "169.254.199.119" && b == "169.254.199.99")
+	return (a == standardHead && b == alternateHead) || (a == alternateHead && b == standardHead)
 }
 
-func findHead(wifi bool, gateway string) (endpoint, error) {
-	configured := gateway
-	if !wifi {
-		if found, err := discover(); err == nil {
-			for _, candidate := range found {
-				if candidate.Head != "" {
-					if c, err := enetDial(candidate.Local, candidate.Head, "22", time.Second); err == nil {
-						c.Close()
-						return candidate, nil
-					}
-				}
-			}
-			if len(found) == 1 {
-				gateway = found[0].Gateway
-			}
-		}
-		for _, host := range []string{"169.254.199.119", "169.254.199.99"} {
-			if c, err := enetDial("", host, "22", time.Second); err == nil {
-				local := c.LocalAddr().(*net.TCPAddr).IP.String()
-				c.Close()
-				return endpoint{Head: host, Gateway: gateway, Local: local}, nil
-			}
-		}
-		return endpoint{}, errors.New("No head unit with SSH enabled answered over wired ENET. Check the cable or enter the head unit IP.")
-	}
-	addrs, err := net.InterfaceAddrs()
+const (
+	standardHead  = "169.254.199.119"
+	alternateHead = "169.254.199.99"
+)
+
+func findHead(adapter vehicleAdapter, entered string) (endpoint, error) {
+	p := adapter.Prefix
+	local := p.Addr().String()
+	ids, err := broadcast(p)
 	if err != nil {
 		return endpoint{}, err
 	}
-	var candidates []endpoint
-	for _, addr := range addrs {
-		prefix, err := netip.ParsePrefix(addr.String())
-		if err != nil {
-			continue
+	if ids.ambiguous {
+		return endpoint{}, errors.New("Conflicting ENET replies. Enter the head unit and gateway IPs in Connection settings.")
+	}
+	gateway := ids.gateway
+	// A manually supplied gateway belongs to the dashboard. Use it for
+	// wired identification only when it is on this link-local connection.
+	if p.Addr().IsLinkLocalUnicast() && entered != "" {
+		if ip, e := usableIP(entered); e == nil && peerOn(p, ip) {
+			gateway = entered
 		}
-		local := prefix.Addr()
-		if _, err := usableIP(local.String()); err != nil {
-			continue
+	}
+	head := ids.head
+	if head != "" && head == gateway {
+		return endpoint{}, errors.New("The selected gateway identified itself as the head unit. Check Connection settings.")
+	}
+	if gateway != "" {
+		reported := headIP(local, gateway)
+		if ip, e := usableIP(reported); e == nil && peerOn(p, ip) {
+			if head != "" && head != reported && !isStandardHeadPair(head, reported) {
+				return endpoint{}, errors.New("The ENET gateway and head unit replies disagree. Check Connection settings.")
+			}
+			head = reported
 		}
-		octets := local.As4()
-		for last := 1; last < 255; last++ {
-			octets[3] = byte(last)
-			host := netip.AddrFrom4(octets)
-			if host != local && prefix.Contains(host) {
-				candidates = append(candidates, endpoint{Local: local.String(), Head: host.String(), Gateway: configured})
+	}
+	return sshEndpoint(p, gateway, head, sshReachable)
+}
+
+func sshReachable(local, host string) bool {
+	c, err := enetDial(local, host, "22", time.Second)
+	if err != nil {
+		return false
+	}
+	c.Close()
+	return true
+}
+
+func sshEndpoint(p netip.Prefix, gateway, head string, reachable func(string, string) bool) (endpoint, error) {
+	local := p.Addr().String()
+	if head != "" && head != standardHead && head != alternateHead {
+		if ip, err := usableIP(head); err == nil && peerOn(p, ip) && head != gateway {
+			return endpoint{gateway, head, local}, nil
+		}
+		return endpoint{}, errors.New("Invalid head unit address on the selected adapter.")
+	}
+	if p.Addr().IsLinkLocalUnicast() {
+		// A split unit can advertise one address while SSH listens on its partner.
+		first, second := standardHead, alternateHead
+		if head == alternateHead {
+			first, second = second, first
+		}
+		for _, host := range []string{first, second} {
+			if !peerOn(p, netip.MustParseAddr(host)) || host == gateway {
+				continue
+			}
+			if reachable(local, host) {
+				return endpoint{gateway, host, local}, nil
 			}
 		}
 	}
-	var found []endpoint
-	for start := 0; start < len(candidates); start += 48 {
-		batch := candidates[start:min(start+48, len(candidates))]
-		var group sync.WaitGroup
-		var mutex sync.Mutex
-		for _, candidate := range batch {
-			group.Go(func() {
-				conn, err := enetDial(candidate.Local, candidate.Head, "22", 450*time.Millisecond)
-				if err != nil {
-					return
-				}
-				conn.Close()
-				mutex.Lock()
-				found = append(found, candidate)
-				mutex.Unlock()
-			})
-		}
-		group.Wait()
-	}
-	if len(found) == 1 {
-		return found[0], nil
-	}
-	if len(found) > 1 {
-		heads := map[string]bool{}
-		for _, peer := range found {
-			heads[peer.Head] = true
-		}
-		ips := make([]string, 0, len(heads))
-		for ip := range heads {
-			ips = append(ips, ip)
-		}
-		sort.Strings(ips)
-		return endpoint{}, fmt.Errorf("Multiple SSH routes responded. Enter your head unit IP in Connection settings. Found %s.", strings.Join(ips, ", "))
-	}
-	return endpoint{}, errors.New("No head unit with SSH enabled answered over MHD Wi-Fi. Join the adapter Wi-Fi or enter the head unit IP.")
+	return endpoint{}, errors.New("No head unit identified on the vehicle adapter. Enter the head unit IP in Connection settings.")
 }

@@ -120,7 +120,7 @@ func TestSupraLinkUpgradeRetainsDashboardAndTireSettings(t *testing.T) {
 				}
 				lastPercent = percent
 			}
-			tx, err := installWithProgress(shellFixture{dir: dir}, bundled, "169.254.76.53", panel{1280, 480}, false, progress, apps[0])
+			tx, err := installWithProgress(shellFixture{dir: dir}, bundled, "169.254.76.53", panel{1280, 480}, false, progress, nil, apps[0])
 			if err == nil && lastPercent != 99 {
 				t.Fatalf("missing final readback milestone: %d", lastPercent)
 			}
@@ -141,12 +141,14 @@ func TestSupraLinkUpgradeRetainsDashboardAndTireSettings(t *testing.T) {
 func TestSupraLinkMovesOutOfTheBoostDeckFolder(t *testing.T) {
 	dir := shellFixtureDir(t)
 	settings := supraLinkSettingsFixture([]byte("bridgestone-potenza-re-71rz"))
+	saved := "10.30.17.8"
+	settings["gateway-ip.txt"] = []byte(saved + "\n")
 	files := map[string][]byte{"BoostDeck.xml": []byte(`<?xml version='1.0' encoding='utf-8'?><pluginApps><pluginApp text="SupraLink"/></pluginApps>`)}
 	for name, contents := range settings {
 		files[name] = contents
 	}
 	writePlugin(t, dir, "BoostDeck", "100", files)
-	tx, err := install(shellFixture{dir: dir}, bundled, "169.254.76.53", panel{1280, 480}, false, apps[0])
+	tx, err := installWithProgress(shellFixture{dir: dir}, bundled, saved, panel{1280, 480}, false, nil, &saved, apps[0])
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -162,13 +164,16 @@ func TestSupraLinkInstallsNextToBoostDeck(t *testing.T) {
 	stock := map[string][]byte{
 		"BoostDeck.xml":   []byte(`<?xml version='1.0' encoding='utf-8'?><pluginApps><pluginApp text="BoostDeck"/></pluginApps>`),
 		"supralink.prefs": {1, 0, 0, 0},
+		"gateway-ip.txt":  []byte("10.30.17.8\n"),
 	}
 	boost := writePlugin(t, dir, "BoostDeck", "100", stock)
-	tx, err := install(shellFixture{dir: dir}, bundled, "169.254.76.53", panel{1280, 480}, false, apps[0])
+	saved := ""
+	tx, err := installWithProgress(shellFixture{dir: dir}, bundled, "169.254.76.53", panel{1280, 480}, false, nil, &saved, apps[0])
 	if err != nil {
 		t.Fatal(err)
 	}
 	checkFiles(t, boost, stock)
+	checkFiles(t, filepath.Join(dir, "Plugins", "SupraLink"), map[string][]byte{"gateway-ip.txt": []byte("169.254.76.53\n")})
 	if _, err := os.Lstat(filepath.Join(dir, filepath.Base(tx), "old-BoostDeck")); !os.IsNotExist(err) {
 		t.Fatalf("BoostDeck was moved: %v", err)
 	}

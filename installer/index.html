@@ -311,9 +311,10 @@ li::marker{color:var(--accent);font-weight:600}
       <div class="value-line"><code id="filename"></code><button data-copy="filename" aria-label="Copy installer file path">Copy</button></div>
     </section>
     <section id="connection" hidden>
+      <label>Vehicle adapter<select id="adapter"><option value="">Automatic · wired link-local</option></select></label>
       <div class="fields">
         <label>Head unit IP<input id="head" placeholder="Discover automatically" inputmode="decimal" autocomplete="off"></label>
-        <label>Diagnostic gateway IP<input id="gateway" placeholder="169.254.21.3" inputmode="decimal" autocomplete="off"></label>
+        <label>Gateway IP from iDrive<input id="gateway" placeholder="Keep saved or use default" inputmode="decimal" autocomplete="off"></label>
         <label>Firmware<input id="version" placeholder="Automatic or enter the full NBTevo code" autocomplete="off"></label>
         <label>Display resolution<select id="resolution"><option value="">Automatic</option><option value="1280x480">1280 × 480</option></select></label>
       </div>
@@ -607,6 +608,29 @@ async function encodeLocal(file){
 }
 release.onchange=()=>{displayStatus('downloadStatus','');clearCheck()};
 $('connection').oninput=()=>clearCheck();
+let adapterRefresh=0;
+$('settings').onclick=async()=>{
+  const refresh=++adapterRefresh;
+  openDetails('connection',$('settings').textContent);
+  const adapter=$('adapter'), old=adapter.value;
+  adapter.disabled=true;
+  try {
+    const list=await (await post('adapters',{})).json();
+    if(refresh!==adapterRefresh)return;
+    if (!Array.isArray(list) && list) throw new Error(list.Message);
+    adapter.replaceChildren(new Option('Automatic · wired link-local',''),
+      ...(list||[]).map(a=>new Option(a.Name+' · '+a.Prefix,a.ID)));
+    if (old && !(list||[]).some(a=>a.ID===old)) {
+      adapter.add(new Option('Adapter disconnected · select again',old));
+      clearCheck();
+    }
+    adapter.value=old;
+  } catch {
+    if(refresh===adapterRefresh)$('key-result').textContent='Could not list adapters. Enter the head unit IP manually.';
+  } finally {
+    if(refresh===adapterRefresh){adapter.disabled=false;showPage(0)}
+  }
+};
 $('local-keys').onclick=async()=>{
   $('local-keys').disabled=true;
   try {const r=await (await post('local-keys',{})).json();$('key-result').textContent=r.Result||r.Message}
@@ -731,7 +755,7 @@ async function run(request, version=checkVersion) {
       return;
     }
     if(r.State==='trust'){
-      const peer={...request,Head:r.Head,Local:r.Local,Gateway:r.Gateway,Fingerprint:r.Fingerprint};
+      const peer={...request,Head:r.Head,Local:r.Local,Detected:r.Detected,Fingerprint:r.Fingerprint};
       showPrompt('Trust this head unit?',r.Head+' · '+r.Fingerprint,'Trust and continue',()=>run(peer,version));
       return;
     }
@@ -743,7 +767,8 @@ async function run(request, version=checkVersion) {
       return;
     }
     checked=r.State==='checked'?{...request,Head:r.Head??request.Head,Local:r.Local??request.Local,
-      Gateway:r.Gateway??request.Gateway,Fingerprint:r.Fingerprint??request.Fingerprint,
+      Detected:r.Detected,Fingerprint:r.Fingerprint??request.Fingerprint,
+      CheckedGateway:r.CheckedGateway,DefaultConfirmed:Boolean(r.GatewayWarning),
       GatewayWarning:r.GatewayWarning}:null;
     $('restart').hidden=r.State!=='installed';
     showReport(r);
@@ -771,7 +796,7 @@ async function run(request, version=checkVersion) {
 $('check').onclick=()=>{
   if(busy)return;
   clearCheck();
-  run({Apps:['SupraLink'],DownloadID:release.value,Head:$('head').value,Gateway:$('gateway').value,
+  run({Apps:['SupraLink'],DownloadID:release.value,Adapter:$('adapter').value,Head:$('head').value,Gateway:$('gateway').value,
        Version:$('version').value,DisplayResolution:$('resolution').value,CheckOnly:true});
 };
 $('install').onclick=()=>{
