@@ -1997,12 +1997,14 @@ public:
         }
         // Give queued telemetry priority over a completed search. The
         // current worker may already have recovered during discovery.
+        // On completion only finishSearch should resolve freshness this tick.
         if(searchChild>0) {
             pollfd f={input,1,0};
             if((input<0 || topics.connectionIssue==topics::Screen::NoIssue || poll(&f,1,0)<=0) &&
                worker_process::finished(searchChild)) finishSearch();
+        } else if(searchRequested) {
+            showConnectedGateway(milliseconds());
         }
-        if(searchRequested && searchInput<0) showConnectedGateway(now);
         return true;
     }
 };
