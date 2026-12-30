@@ -1102,6 +1102,15 @@ static void check_crank_angle_units() {
     const double readings[]={4.0,-4.0,10.7,-10.7,0.0,-99.9};
     for(int panel=0;panel<2;++panel) {
         display.setPanel(panel!=0);
+        for(int key=IGN_FIRE_ANGLE_CYL_1;key<=IGN_FIRE_ANGLE_CYL_6;++key) {
+            const Slot* angle=display.slot(VALUE,key);
+            const Slot* bar=display.slot(ZONEBAR,key);
+            const Slot* now=display.slot(DELTA,key);
+            assert(angle && bar && now);
+            const int leftGap=display.px(bar->x)-display.px(angle->x+angle->width);
+            const int rightGap=display.px(now->x)-display.px(bar->x+bar->width);
+            assert(leftGap==rightGap && leftGap==(panel?28:26));
+        }
         for(int bold=0;bold<2;++bold) {
             readout::setBold(bold!=0);
             int checked=0;

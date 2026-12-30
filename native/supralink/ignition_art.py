@@ -20,8 +20,10 @@ W, H = 1172, 400
 INK, FILL, EDGE, RULE = (183, 202, 217), (1, 3, 3), (23, 83, 99), (10, 30, 37)
 TABLE, TIMING = (12, 8, 800, 392), (812, 8, 1160, 392)
 ROW_TOP, ROW_PITCH, ROW_TEXT = 104, 42, 24       # row top, row spacing, number size
-ANGLE_X, BAR_X, BAR_W, BAR_H, NOW_X, MIN_X = 124, 262, 268, 14, 556, 680
-ANGLE_WIDTH = BAR_X - ANGLE_X - 8
+BAR_X, BAR_W, BAR_H, NOW_X, MIN_X = 262, 268, 14, 556, 680
+ANGLE_WIDTH = 130
+BAR_GAP = NOW_X - (BAR_X + BAR_W)
+ANGLE_X = BAR_X - BAR_GAP - ANGLE_WIDTH
 BAR_SPAN = 8                                      # degrees each side; wider if the critical limit needs it
 TIMING_X, VALUE_X, VALUE_RIGHT, TIMING_TEXT = 841, 980, 1134, 28
 # Engine timing rows: caption, slot kind and key, top of the row. None draws a rule.
