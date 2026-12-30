@@ -30,7 +30,7 @@ Open **My Vehicle → SupraLink** on the Toyota GR Supra's NBT Evo (iDrive 6) he
 [**v0.1.0-beta.9**](https://github.com/kchan438/supralink/releases/tag/v0.1.0-beta.9) is the latest published pre-release. The changes below are on `main` and are **not included in the beta.9 downloads**.
 
 - **Dashboard.** Choose [Standard or GT7 Bold](#fonts) on all five driving pages. Units stay in place as numbers change. The boost arc moves in 0.05 PSI steps while the digital readout keeps its usual precision.
-- **Warnings.** Oil pressure stays live during startup. The dashboard filters brief dips and avoids recording a false zero at shutdown. Tire colors now follow the rounded values you see.
+- **Warnings.** Oil pressure and its color respond immediately. The warning marker and red alert require sustained low pressure. The dashboard avoids recording a false zero at shutdown. Tire colors now follow the rounded values you see.
 - **ENET.** [Search for gateway](docs/INSTALL.md#enet-readings) shows the connected gateway’s IP when fresh readings are available. Otherwise it searches eligible networks, including supported private subnets. **Gateway found** alone means a candidate replied.
 - **Windows installer.** [Uninstall SupraLink](docs/INSTALL.md#removing-supralink) backs up the dashboard and lets you keep your settings for the next Windows install.
 - **Tuning.** [Optional controls](docs/TUNING.md) for MHD+, bootmod3 and MG Flasher are off by default. These controls can write to the vehicle. Compatibility remains unverified.
@@ -55,7 +55,7 @@ Turn the iDrive controller, swipe across the gauges or tap a footer icon to move
 | **Home** | The blue arc shows live boost. The yellow marker shows the peak. Check oil pressure, air and fluid temperatures, AFR, pedals and all four tires at a glance. |
 | **Oil & Cooling** | Compare oil pressure with the minimum calculated from RPM and oil temperature. In the [example below](#fonts), 70.0 PSI is 10.2 PSI above that minimum. The right side shows coolant, radiator outlet temperature, fan request and turbo pump speed. |
 | **Intake & Fuel** | Compare intake, outside and pre-throttle air temperatures. The fuel panel shows rail pressure against its target, measured lambda, fuel temperature and fuel remaining. Peak fuel flow covers only time spent on this page. |
-| **Ignition** | Each bar compares a cylinder’s crank angle with the median of all six. Live comparisons work at any RPM. Drive history and alerts require fresh readings at 3,000–7,000 RPM and at least 60% relative air filling. These differences alone cannot establish knock. |
+| **Ignition** | Each bar compares a cylinder’s ignition angle with the median of all six. Live comparisons work at any RPM. Drive history and alerts require fresh readings at 3,000–7,000 RPM and at least 60% relative air filling. These thresholds are provisional. Angle differences alone cannot establish knock. |
 | **G Meter** | The dot shows current acceleration over the area reached this drive. The lower panel pairs the last sustained turn’s minimum oil pressure with engine speed at that moment. |
 
 ### Optional pages
@@ -167,7 +167,7 @@ Open **My Vehicle → SupraLink**.
 | **Developers options → Diagnostic connection** | **Auto** reads over MOST and falls back to ENET. **MOST only** and **ENET only** keep one route. | Auto |
 | **Developers options → [Search for gateway](docs/INSTALL.md#enet-readings)** | Checks for a live ENET gateway before searching. MOST only keeps Ethernet off. | On demand |
 | **Developers options → Show STALE** | Tags a held reading STALE until it expires. | On |
-| **Developers options → Show head unit stats** | Adds the Head unit stats page after G Meter. | Off |
+| **Developers options → Show head unit stats** | Adds Head unit stats as the last tab. | Off |
 
 SupraLink keeps these settings in its plugin folder. The Windows installer carries them over to a new release.
 
