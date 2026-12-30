@@ -21,6 +21,7 @@ INK, FILL, EDGE, RULE = (183, 202, 217), (1, 3, 3), (23, 83, 99), (10, 30, 37)
 TABLE, TIMING = (12, 8, 800, 392), (812, 8, 1160, 392)
 ROW_TOP, ROW_PITCH, ROW_TEXT = 104, 42, 24       # row top, row spacing, number size
 ANGLE_X, BAR_X, BAR_W, BAR_H, NOW_X, MIN_X = 124, 262, 268, 14, 556, 680
+ANGLE_WIDTH = BAR_X - ANGLE_X - 8
 BAR_SPAN = 8                                      # degrees each side; wider if the critical limit needs it
 TIMING_X, VALUE_X, VALUE_RIGHT, TIMING_TEXT = 841, 980, 1134, 28
 # Engine timing rows: caption, slot kind and key, top of the row. None draws a rule.
@@ -44,7 +45,7 @@ def slots():
     rows = []
     for i in range(6):
         key, y = f"IGN_FIRE_ANGLE_CYL_{i + 1}", ROW_TOP + ROW_PITCH * i
-        rows += [["value", key, ANGLE_X, y, BAR_X - ANGLE_X - 8, ROW_TEXT, 0, 0],
+        rows += [["value", key, ANGLE_X, y, ANGLE_WIDTH, ROW_TEXT, 0, 0],
                  ["zonebar", key, BAR_X, y + 6, BAR_W, BAR_H, -BAR_SPAN, BAR_SPAN],
                  ["delta", key, NOW_X, y, MIN_X - NOW_X - 12, ROW_TEXT, 0, 0],
                  ["drivemin", key, MIN_X, y + 2, TABLE[2] - 20 - MIN_X, ROW_TEXT - 2, 0, 0]]
@@ -78,7 +79,10 @@ def draw(fonts):
     captions.text((41, 42), "CYLINDER IGNITION ANGLES", font=bold(19), fill=INK, anchor="ls")
     captions.text((41, 66), "Each cylinder against the median of all six", font=bold(17), fill=INK, anchor="ls")
     # Column heads share a baseline with the runtime scale above the bars.
-    for x, text in ((ANGLE_X, "Angle"), (NOW_X, "Now"), (MIN_X, "Drive min")):
+    # Center the heading over the fixed numeric and unit columns.
+    angle_center = ANGLE_X + ANGLE_WIDTH // 2
+    captions.text((angle_center, 92), "Angle", font=bold(15), fill=INK, anchor="ms")
+    for x, text in ((NOW_X, "Now"), (MIN_X, "Drive min")):
         captions.text((x, 92), text, font=bold(15), fill=INK, anchor="ls")
     for i in range(6):
         y = ROW_TOP + ROW_PITCH * i

@@ -33,6 +33,7 @@ inline double barFromPsi(double psi) { return psi/14.5038; }
 static const double BAR_SCALE_TOP_PSI=6*14.5038;
 // The oil pressure margin bar spans -15 to +45 PSI, in metric -1 to +3 bar.
 static const double BAR_MARGIN_LOW_PSI=-1*14.5038, BAR_MARGIN_HIGH_PSI=3*14.5038;
+static const char crankAngleUnit[]="^CA";
 struct Screen {
     enum { PanelWidth=1280, PanelHeight=430, Capacity=PanelWidth*PanelHeight };
     unsigned char back[Capacity], next[Capacity], prior[PIXELS], raw[Capacity+PanelHeight], png[PIXELS+4096];
@@ -473,7 +474,7 @@ struct Screen {
                 }
             }
             if(v.median.ok) number(text,sizeof text,v.median.value,1);
-            rightValue(s,v.median.ok?text:"--",v.median.ok?5:0,"^KW");
+            rightValue(s,v.median.ok?text:"--",v.median.ok?5:0,crankAngleUnit);
             return;
         }
         if(s.kind==SPREAD) {
@@ -494,7 +495,7 @@ struct Screen {
         if(s.kind==RIGHTVALUE) {
             if(a.ok) number(text,sizeof text,n,1);
             // No room for a separate tag: a held value names itself in place of the unit.
-            rightValue(s,a.ok?text:"--",c,a.stale?"STALE":"^KW",a.stale?3:0);
+            rightValue(s,a.ok?text:"--",c,a.stale?"STALE":crankAngleUnit,a.stale?3:0);
             return;
         }
         if(s.kind==BAR || s.kind==SIGNEDBAR) {
@@ -539,10 +540,15 @@ struct Screen {
         // Amber legend ticks: the calculated minimum and the pump target mark their bars.
         if(page==OIL_PAGE && (k==OIL_PRESSURE_MIN || k==TURBO_PUMP_TARGET_RPM)) rect(s.x,s.y-20,3,13,ink(3));
         const char* unit=valueText(text,sizeof text,a,k,fahrenheit);
-        const bool cylinder=k>=IGN_FIRE_ANGLE_CYL_1 && k<=IGN_FIRE_ANGLE_CYL_6;
+        // Align decimals and units across cylinders. A held angle already
+        // has its STALE tag in the Now column.
+        if(k>=IGN_FIRE_ANGLE_CYL_1 && k<=IGN_FIRE_ANGLE_CYL_6) {
+            rightValue(s,text,c,unit,0,17);
+            return;
+        }
         const bool narrow=s.kind==ROWVALUE && page==INTAKE_PAGE;
         int room=s.width;
-        if(a.stale && !cylinder && s.kind!=ROWVALUE)
+        if(a.stale && s.kind!=ROWVALUE)
             room-=staleTag(s.x+s.width,s.y+baseRow(s.size)-baseRow(19));
         const bool compact=narrow && (k==RAIL_PRESSURE || k==PEAK_FUEL_FLOW || k==INTAKE_MANIFOLD_PRESSURE);
         value(s.x,s.y,s.size,room,text,c,unit,a.stale && s.kind==ROWVALUE,narrow,compact);
@@ -571,7 +577,7 @@ struct Screen {
         } else if(k==RPM || k==TURBO_PUMP_SPEED_RPM || k==TURBO_PUMP_TARGET_RPM) unit="RPM";
         else if(k==TURBO_PUMP_CURRENT_AMPS) { unit="A"; decimals=1; }
         else if(k==FAN_REQUEST_PERCENT) unit="%";
-        else if(k>=IGN_FIRE_ANGLE_CYL_1 && k<=IGN_TORQUE_TARGET_ANGLE) { unit="^KW"; decimals=1; }
+        else if(k>=IGN_FIRE_ANGLE_CYL_1 && k<=IGN_TORQUE_TARGET_ANGLE) { unit=crankAngleUnit; decimals=1; }
         else if(k==LAMBDA) decimals=2;
         else if(k==PEAK_FUEL_FLOW) {
             unit=bar?"kg/h":"lb/h";
@@ -609,13 +615,14 @@ struct Screen {
     }
     void pointer(const Slot& s,double f) { pointerAt(s.x+int(f*(s.width-3))+1,s.y); }
     // A value and its unit, ending at the right edge of the slot.
-    void rightValue(const Slot& s,const char* text,int band,const char* unit,int unitBand=0) {
-        const int small=s.size/3<18?18:s.size/3;
-        const int tail=unit[0]?8+measure(unit,small):0;
-        int x=s.x+s.width-tail-measure(text,s.size);
+    void rightValue(const Slot& s,const char* text,int band,const char* unit,int unitBand=0,int unitSize=18) {
+        const int unitWidth=unit[0]?measure(unit,unitSize):0;
+        const int unitX=s.x+s.width-unitWidth;
+        const int room=s.width-(unit[0]?8+unitWidth:0);
+        int x=s.x+room-measure(text,s.size);
         if(x<s.x) x=s.x;
-        x+=label(x,s.y,s.size,band,text,s.width-tail);
-        if(unit[0]) label(x+8,s.y+baseRow(s.size)-baseRow(small),small,unitBand,unit,WIDTH);
+        label(x,s.y,s.size,band,text,room);
+        if(unit[0]) label(unitX,s.y+baseRow(s.size)-baseRow(unitSize),unitSize,unitBand,unit,unitWidth);
     }
     // Ignition deviation bars: the median is the centre line, at least
     // s.high degrees each side and wider when the critical limit needs it.

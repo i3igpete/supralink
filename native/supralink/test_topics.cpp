@@ -1004,6 +1004,44 @@ static void check_peak_markers() {
     assert(display.render(empty,false,12600));
     assert(display.next[columnPointer]==display.ink(0));
 }
+static void check_crank_angle_units() {
+    using namespace topics;
+    static Screen display;
+    display.select(IGNITION_PAGE,1000,Immediate);
+    const snapshot empty={};
+    const double readings[]={4.0,-4.0,10.7,-10.7,0.0,-99.9};
+    for(int panel=0;panel<2;++panel) {
+        display.setPanel(panel!=0);
+        for(int bold=0;bold<2;++bold) {
+            readout::setBold(bold!=0);
+            int checked=0;
+            for(unsigned row=0;row<sizeof slots/sizeof slots[0];++row) {
+                const Slot& s=slots[row];
+                if(s.page!=IGNITION_PAGE || (s.kind!=VALUE && s.kind!=MEDIAN && s.kind!=RIGHTVALUE)) continue;
+                ++checked;
+                const int size=s.kind==VALUE?17:18;
+                const int unit=s.x+s.width-display.measure("^CA",size);
+                const int left=display.px(unit-8),right=display.px(s.x+s.width);
+                const int top=display.py(s.y),bottom=display.py(s.y+s.size+3);
+                // Reference mask includes the empty gap before the fixed unit.
+                memset(display.next,0,sizeof display.next);
+                assert(display.label(unit,s.y+display.baseRow(s.size)-display.baseRow(size),size,0,"^CA",s.x+s.width-unit)>0);
+                memcpy(display.back,display.next,sizeof display.next);
+                for(int i=-1;i<int(sizeof readings/sizeof readings[0]);++i) {
+                    Values v(empty,0);
+                    if(i>=0) v.median=v.r[s.key]=Reading(readings[i],true);
+                    memset(display.next,0,sizeof display.next);
+                    display.paint(s,v,true);
+                    for(int y=top;y<bottom;++y)
+                        assert(!memcmp(display.back+y*display.width+left,display.next+y*display.width+left,right-left));
+                }
+            }
+            assert(checked==10);
+        }
+    }
+    readout::setBold(false);
+}
+
 // Cylinder table: the spread once all six compare, zones from the warning
 // limits, held readings named in the Now column and in the timing card.
 static void check_ignition_table() {
@@ -1384,6 +1422,7 @@ int main() {
     checkMgPage();
     check_peak_markers();
     check_peaks_clear_of_stale();
+    check_crank_angle_units();
     check_ignition_table();
     check_common_timing_ramp();
     check_grouped_comparison_hold();
