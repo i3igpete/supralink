@@ -204,7 +204,9 @@ Leave **Diagnostic connection** on **Auto** for normal use. It tries MOST first.
 
 If a warning appears, check the ENET connection while parked. If your adapter needs USB power, make sure it is powered. The dashboard notice disappears after five seconds, even if ENET stays offline. SupraLink keeps retrying silently. Switching to **MOST only** clears the notice immediately and stops ENET searches.
 
-To see the connection hint or retry immediately, choose **Options → Developers options → Search for gateway**. This checks for an Ethernet gateway without changing modes. **MOST only** keeps Ethernet off. If multiple gateways reply, SupraLink waits for a single result. Check for other connected networks and try again.
+Choose **Options → Developers options → Search for gateway** to check the dashboard connection without changing modes. **Gateway connected** and an IP address mean the head unit received fresh ENET readings from that address. The check uses the live connection first, even if the gateway ignores discovery broadcasts. It does not test the laptop connection or send a tuning request.
+
+Without fresh ENET data the button tries a discovery broadcast. **Gateway found** identifies a candidate only. **No valid result** means the head unit could not identify a gateway, for example because it had no eligible Ethernet interface or received no usable reply. If multiple gateways reply, check for other connected networks and try again. **MOST only** keeps Ethernet off.
 
 Discovery needs an active Ethernet route. It cannot power up a disconnected link. The discovered address is temporary and the original settings are preserved. For a private search the head unit needs an active Ethernet interface with an ENET link-local address on the same interface, or a private subnet matching the configured gateway. If neither is available, use the manual fallback above. A search result identifies a candidate. The worker rechecks that the address is still on an eligible subnet when it starts and after a diagnostic handoff. Confirm live ENET readings separately.
 

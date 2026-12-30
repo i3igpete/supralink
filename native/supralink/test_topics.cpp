@@ -1393,6 +1393,59 @@ static void check_intake_fuel() {
 
 }
 
+static void check_gateway_search() {
+    static topics::Screen view;
+    snapshot s={};
+    s.time=100;
+    s.link_generation=1;
+    const enet_target configured={{192,168,57,42},ENET_CONFIGURED};
+    s.enet=configured;
+    view.connectionStatus(s,false);
+    assert(!view.connectedGateway(100)); // A configured address and page ACK alone prove nothing.
+    s.valid=s.updated=BIT(RPM);
+    view.connectionStatus(s,false);
+    assert(view.connectedGateway(100));
+    assert(!memcmp(view.connectedGateway(100),configured.ip,4));
+    // An unsuccessful read must neither erase a good partial sample nor renew its TTL.
+    s.time=500;
+    s.updated=BIT(BOOST);
+    view.connectionStatus(s,false);
+    assert(view.connectedGateway(1900) && !view.connectedGateway(1901));
+    s.time=2000;
+    s.valid=s.updated;
+    view.connectionStatus(s,true);
+    assert(view.connectedGateway(2000)); // Auto fell back to ENET.
+    s.recent_tires=SNAPSHOT_DME_MOST;
+    view.connectionStatus(s,true);
+    assert(!view.connectedGateway(2000));
+    s.recent_tires=0;
+    s.enet.source=ENET_DISCOVERED;
+    s.enet.ip[3]=43;
+    view.connectionStatus(s,true);
+    assert(view.connectedGateway(2000) && view.connectedGateway(2000)[3]==43);
+    ++s.link_generation;
+    s.valid=s.updated=0;
+    view.connectionStatus(s,true);
+    assert(!view.connectedGateway(2000));
+    s.valid=s.updated=BIT(RPM);
+    view.connectionStatus(s,false);
+    s.recent_tires=SNAPSHOT_ENET_FAILED;
+    view.connectionStatus(s,false);
+    assert(!view.connectedGateway(2000));
+    s.recent_tires=0;
+    s.enet.source=ENET_UNKNOWN;
+    view.connectionStatus(s,false);
+    assert(!view.connectedGateway(2000));
+    s.enet.source=ENET_DEFAULT;
+    view.connectionStatus(s,false);
+    assert(view.connectedGateway(2000));
+    view.forgetGateway(); // Collector stopped. A new process can reuse a generation.
+    assert(!view.connectedGateway(2000));
+    view.connectionStatus(s,false);
+    view.clearConnectionStatus(); // Changed connection mode.
+    assert(!view.connectedGateway(2000));
+}
+
 static void check_enet_status() {
     static topics::Screen view;
     snapshot data={};
@@ -1504,6 +1557,7 @@ static void check_font_switch() {
 int main() {
     check_font_switch();
     check_enet_status();
+    check_gateway_search();
     check_metric_pressure();
     check_stale_pressure();
     check_row_baseline();
