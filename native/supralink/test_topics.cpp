@@ -1432,6 +1432,18 @@ static void check_gateway_search() {
     s.recent_tires=SNAPSHOT_ENET_FAILED;
     view.connectionStatus(s,false);
     assert(!view.connectedGateway(2000));
+    s.recent_tires=0;
+    s.enet.source=ENET_UNKNOWN;
+    view.connectionStatus(s,false);
+    assert(!view.connectedGateway(2000));
+    s.enet.source=ENET_DEFAULT;
+    view.connectionStatus(s,false);
+    assert(view.connectedGateway(2000));
+    view.forgetGateway(); // Collector stopped. A new process can reuse a generation.
+    assert(!view.connectedGateway(2000));
+    view.connectionStatus(s,false);
+    view.clearConnectionStatus(); // Changed connection mode.
+    assert(!view.connectedGateway(2000));
 }
 
 static void check_enet_status() {

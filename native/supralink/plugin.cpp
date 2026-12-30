@@ -810,7 +810,7 @@ class SupraLink: public bmw::PluginApp, private tuning::Session {
         if(showConnectedGateway(milliseconds())) return;
         if(n!=sizeof found) { searchText("Search unavailable"); return; }
         if(found.source!=ENET_DISCOVERED) {
-            searchText(found.source==ENET_MULTIPLE?"Multiple gateways":"No discovery reply");
+            searchText(found.source==ENET_MULTIPLE?"Multiple gateways":"No valid result");
             return;
         }
         searchText("Gateway found");
@@ -2002,7 +2002,7 @@ public:
             if((input<0 || topics.connectionIssue==topics::Screen::NoIssue || poll(&f,1,0)<=0) &&
                worker_process::finished(searchChild)) finishSearch();
         }
-        if(searchRequested && searchInput<0) showConnectedGateway(milliseconds());
+        if(searchRequested && searchInput<0) showConnectedGateway(now);
         return true;
     }
 };
