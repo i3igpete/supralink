@@ -9,22 +9,41 @@ struct Glyph { unsigned offset,width; };
 inline int panelX(int x) { return (1280*x+586)/1172; }
 inline int panelY(int y) { return (480*y+223)/446; }
 
+// Only the UI thread writes the preference. The plugin invalidates all
+// cached text and topic layers when this selection changes.
+inline bool& selectedBold() { static bool enabled=false; return enabled; }
+inline void setBold(bool enabled) { selectedBold()=enabled; }
+inline bool boldEnabled() { return selectedBold(); }
+
+enum Typeface { Label, Custom, Standard, TireTemperature };
+
 // A run is laid out in hundredths of a digit, including a 15% gap.
 // Round cumulative positions, so fractional advances never accumulate drift.
 struct Run {
     const Glyph* atlas;
+    const char* symbols;
     int count, width, height, ascent, units, gap;
-    unsigned char ids[48];
-    int ends[48];
-    Run(const char* text,int size,bool numeric,int aspect=108):
-        count(0),width(0),units(0),gap(numeric?15:0) {
-        const char* symbols=numeric?digits:labels;
-        if(numeric) {
+    // Also accommodate full connection notices on the driving pages.
+    unsigned char ids[80];
+    int ends[80];
+    Run(const char* text,int size,Typeface face,int aspect=108):
+        count(0),width(0),units(0),gap(face==Custom?15:0) {
+        symbols=face==Custom?digits:face==Label?labels:standardSymbols;
+        if(face==Custom) {
             unsigned i=0;
             while(i+1<sizeof heights && heights[i]+heights[i+1]<2*size) ++i;
             ascent=heights[i];
             height=ascent+(ascent*12+50)/100;
             atlas=numbers[i];
+        } else if(face==Standard || face==TireTemperature) {
+            unsigned i=0;
+            while(i+1<sizeof standardSizes && standardSizes[i+1]<=size) ++i;
+            ascent=standardSizes[i];
+            height=(5*ascent+2)/4;
+            // Regular Arial is only needed for the two tire temperature sizes.
+            if(face==TireTemperature && (ascent==25 || ascent==27))
+                i=sizeof standardSizes+(ascent==27);
+            atlas=standard[i];
         } else {
             ascent=size<10?10:size>32?32:size;
             height=(5*ascent+2)/4;
@@ -35,11 +54,11 @@ struct Run {
             while(symbols[id] && symbols[id]!=*text) ++id;
             if(!symbols[id] || count==int(sizeof ids)) { count=-1; return; }
             ids[count]=id;
-            units+=numeric?advance[id]:atlas[id].width;
+            units+=face==Custom?advance[id]:atlas[id].width;
             ends[count++]=units;
             if(text[1]) units+=gap;
         }
-        width=numeric?(units*ascent*aspect+5000)/10000:units;
+        width=face==Custom?(units*ascent*aspect+5000)/10000:units;
     }
     // shade=0 writes an alpha mask for Home. Otherwise write the topic
     // palette's 16 coverage levels, leaving the background intact.
@@ -56,7 +75,7 @@ struct Run {
             unsigned char* out=dst+(base-ascent)*stride+x+left;
             // Fixed-point pixel centres for the occasional compressed run.
             const int step=(g.width<<8)/cols;
-            const char symbol=(gap?digits:labels)[ids[n]];
+            const char symbol=symbols[ids[n]];
             const bool descender=symbol==',' || symbol=='g' || symbol=='p' || symbol=='q' || symbol=='y';
             const int rows=descender?height:ascent;
             for(int y=0;y<rows;++y,src+=g.width) {

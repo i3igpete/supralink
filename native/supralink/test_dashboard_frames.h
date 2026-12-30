@@ -30,7 +30,7 @@ static void renderFrames(bool metric,bool stress,bool save) {
     const double boost=stress?1.91*14.5038:18.6, peak=stress?29.0076:23.2;
     pressure(0,boost);
     pressure(1,peak,3);
-    arc.render(int(90.5+90*boost/14.5038),true);
+    arc.renderPsi(true,boost,true);
     view.indexed(70,arc.width,arc.height,arc.raw,0,boost_arc::BLUE,true);
     view.image(78,51801+int(30.5+30*peak/14.5038));
     value(2,stress?"11.2":"14.7");
@@ -55,7 +55,7 @@ static void renderFrames(bool metric,bool stress,bool save) {
         } else {
             double psi=stress?hot[i]*14.5038:tires[i];
             char text[32];
-            snprintf(text,sizeof text,metric?"%.1f bar":"%.1f PSI",metric?psi/14.5038:psi);
+            snprintf(text,sizeof text,metric?"%.2f bar":"%.1f PSI",metric?psi/14.5038:psi);
             value(8+2*i,text);
             temperature(9+2*i,stress?temps[i]:28-i,band);
         }
@@ -84,10 +84,16 @@ static void renderFrames(bool metric,bool stress,bool save) {
     }
     s.updated=s.valid;
     s.ignition_load=IGN_LOAD_PAIRED;
-    s.time=s.ignition.time=2000;
+    // Supply a settled running engine before comparing drive minima. A
+    // cold-start snapshot alone intentionally has no oil pressure peak.
+    const unsigned now=2000+drive::START_GRACE_MS+120;
+    for(unsigned t=2000;t<now;t+=1000) {
+        s.time=s.ignition.time=t;
+        watch.observe(s);
+    }
+    s.time=s.ignition.time=now;
     watch.observe(s);
-    s.time=s.ignition.time=2120;
-    watch.observe(s);
+    assert(watch.has(drive::MARGIN_MIN));
     display.watch=&watch;
     display.bar=metric;
     display.staleChannels=stress?BIT(PRESSURE):0;
@@ -107,20 +113,20 @@ static void renderFrames(bool metric,bool stress,bool save) {
         meter.reach[k]=k>=50 && k<=58?1.05f:k>=33 && k<=39?.95f:k<=3 || k>=69?.88f:.6f;
 
     for(int page=0;page<=G_METER_PAGE;++page) {
-        display.select(page,2120);
+        display.select(page,now);
         display.setPanel(true);
-        if(stress) display.warningMarkers(watch,2120);
+        if(stress) display.warningMarkers(watch,now);
         else memset(display.markers,0,sizeof display.markers);
-        assert(display.render(s,!metric,2120,&meter));
-        assert(!display.render(s,!metric,2121,&meter));
+        assert(display.render(s,!metric,now,&meter));
+        assert(!display.render(s,!metric,now+1,&meter));
         assert(display.width==(page?1280:1172));
         view.topic(display.width,display.height,display.raw,topics::palette);
         view.image(151,display.footerImage());
-        view.present(2120+page);
+        view.present(now+page);
         assert(view.visible());
         if(save) {
             char path[80];
-            snprintf(path,sizeof path,"%s-%s-%d.bgra",metric?"metric":"imperial",stress?"stress":"normal",page+1);
+            snprintf(path,sizeof path,"%s-%s-%s-%d.bgra",readout::boldEnabled()?"gt7":"standard",metric?"metric":"imperial",stress?"stress":"normal",page+1);
             FILE* file=fopen(path,"wb");
             assert(file);
             for(unsigned y=0;y<panelHeight;++y) assert(fwrite(frame[y],4,panelWidth,file)==panelWidth);
@@ -129,6 +135,6 @@ static void renderFrames(bool metric,bool stress,bool save) {
     }
     display.watch=0;
     display.setPanel(false);
-    assert(display.draw(s,!metric,2200,&meter));
+    assert(display.draw(s,!metric,now+80,&meter));
     view.close();
 }

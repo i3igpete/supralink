@@ -52,25 +52,42 @@ struct Renderer {
         int cap=panel?panelY(face.height):face.height;
         int base=panel?panelY(face.baseline):face.baseline;
         int size=panel?panelY(face.unit):face.unit;
+        // Standard keeps the original per-tile Arial sizes. Use the full
+        // width except on the dial, where the scale labels flank the value.
+        const bool original=!boldEnabled() && index!=19;
+        const Typeface faceType=row.face==5?TireTemperature:Standard;
+        if(original) {
+            static const int sizes[]={56,30,52,33,29,25,44,12};
+            cap=size=panel?panelY(sizes[row.face]):sizes[row.face];
+            base=row.face==0?(panel?panelY(57):57):base;
+            if(index!=0) limit=width;
+        } else if(row.face==4) {
+            cap-=2; // Smaller tire pressures beside the temperature and color tile.
+        }
         const int tagSize=panel?15:14;
         if(stale) {
             base=height-tagSize-2;
             if(cap>base) cap=base;
             if(size>base) size=base;
         }
-        const Run number(value,cap,true,face.aspect), unit(text,size,false);
+        const Run number(value,cap,original?faceType:Custom,face.aspect);
+        const Run unit(text,size,original?faceType:Label);
         if(number.count<0 || unit.count<0) return 0;
-        const int gap=count && *text ? (*text=='%'?1:spaced?8:4) : 0;
+        const int gap=original?(spaced?size*28/100:0):
+                      count && *text?(*text=='%'?1:spaced?8:4):0;
         const int tail=unit.width>limit?limit:unit.width;
         const int available=limit-tail-gap;
         const int used=number.width<available?number.width:available;
         const int x=(width-used-tail-gap)*row.align/2;
-        if((count && (used<=0 || number.ascent>base || base-number.ascent+number.height>height)) ||
-           (*text && (unit.ascent>base || base-unit.ascent+unit.height>height))) return 0;
+        // Home fields have no descenders. The renderer paints through
+        // the baseline only. Reject unexpected text that could extend below it.
+        if((count && (used<=0 || number.ascent>base)) || (*text && unit.ascent>base)) return 0;
+        for(const char* p=text;*p;++p)
+            if(*p==',' || *p=='g' || *p=='p' || *p=='q' || *p=='y') return 0;
         number.paint(pixels+1,stride,x,base,used);
         unit.paint(pixels+1,stride,x+used+gap,base,tail);
         if(stale) {
-            const Run tag("STALE",tagSize,false);
+            const Run tag("STALE",tagSize,Label);
             const int left=(width-tag.width)*row.align/2;
             tag.paint(pixels+1,stride,left,height-(tag.height-tag.ascent),tag.width);
         }

@@ -28,10 +28,28 @@ inline int clamp(int value, int low, int high) {
     return value < low ? low : value > high ? high : value;
 }
 
+// The settings keep whole degrees F and tenths of a PSI. With Options > Units
+// set to Metric the menu shows and turns whole degrees C and 0.05 bar steps.
+inline int fFromCelsius(int c) { return roundHalf(c*1.8+32); }
+inline int psi10FromCentibar(int centibar) { return roundHalf(centibar*PsiPerBar/10); }
+// "2.35 bar" or "34.1 PSI" without the unit.
+inline void pressureText(char *out,unsigned size,int psi10,bool metric) {
+    if(metric) {
+        const int cb=centibarFromPsi10(psi10);
+        snprintf(out,size,"%d.%02d",cb/100,cb%100);
+    } else snprintf(out,size,"%d.%d",psi10/10,psi10%10);
+}
+
 // Native RHMI labels use a narrow column and read BasicString<char> as
 // single-byte text. Keep each complete summary on one line, including units.
-inline void temperatureSummary(char *out,unsigned size,const Settings& s) {
-    snprintf(out,size,"Cold <%d  Warm %d+  Hot %d+ F",s.warmF,s.warmF,s.hotF);
+// The three bands share two cutoffs, so they always meet without a gap or an
+// overlap: Cold ends where Warm begins, and Warm ends where Hot begins.
+inline void temperatureSummary(char *out,unsigned size,const Settings& s,bool metric=false) {
+    const int warm=metric?warmStartC(s):s.warmF, hot=metric?celsiusFromF(s.hotF):s.hotF;
+    const char *unit=metric?"C":"F";
+    if(hot-1>warm)
+        snprintf(out,size,"Cold <%d  Warm %d-%d  Hot %d+ %s",warm,warm,hot-1,hot,unit);
+    else snprintf(out,size,"Cold <%d  Warm %d  Hot %d+ %s",warm,warm,hot,unit);
 }
 
 // raGaugeModel values use whole degrees F or tenths of a PSI. An unset pressure
@@ -60,29 +78,33 @@ public:
     }
 };
 
-inline void pressureSummary(char *out,unsigned size,const Settings& s,unsigned axle,Field focus=NoField) {
+inline void pressureSummary(char *out,unsigned size,const Settings& s,unsigned axle,Field focus=NoField,
+                            bool metric=false) {
+    const char *unit=metric?"bar":"PSI";
     if(s.mode==Off || axle>1) {
         snprintf(out,size,"Pressure coloring: Off");
         return;
     }
     const Range& r=s.ranges[s.mode-1][axle];
     if(focus>=FrontLow && focus<=RearHigh && axleFor(focus)==axle && !(isLow(focus)?r.low:r.high)) {
-        int cursor=gaugeValue(s,focus);
-        snprintf(out,size,"%s: %s %d.%d PSI (unset)",modeName(s.mode),isLow(focus)?"Low":"High",
-                 cursor/10,cursor%10);
+        char cursor[16];
+        pressureText(cursor,sizeof cursor,gaugeValue(s,focus),metric);
+        snprintf(out,size,"%s: %s %s %s (unset)",modeName(s.mode),isLow(focus)?"Low":"High",cursor,unit);
         return;
     }
     if(!r.low && !r.high) {
         // Initial automatic focus does not always carry a component event.
-        snprintf(out,size,"%s PSI: unset (dial 30.0)",modeName(s.mode));
+        char cursor[16];
+        pressureText(cursor,sizeof cursor,300,metric);
+        snprintf(out,size,"%s %s: unset (dial %s)",modeName(s.mode),unit,cursor);
         return;
     }
-    char low[24], high[24];
-    int lowDial=gaugeValue(s,axle==0?FrontLow:RearLow);
-    int highDial=gaugeValue(s,axle==0?FrontHigh:RearHigh);
-    snprintf(low,sizeof low,r.low?"%d.%d":"-- (%d.%d)",lowDial/10,lowDial%10);
-    snprintf(high,sizeof high,r.high?"%d.%d":"-- (%d.%d)",highDial/10,highDial%10);
-    snprintf(out,size,"%s PSI: %s to %s",modeName(s.mode),low,high);
+    char lowDial[16], highDial[16], low[24], high[24];
+    pressureText(lowDial,sizeof lowDial,gaugeValue(s,axle==0?FrontLow:RearLow),metric);
+    pressureText(highDial,sizeof highDial,gaugeValue(s,axle==0?FrontHigh:RearHigh),metric);
+    snprintf(low,sizeof low,r.low?"%s":"-- (%s)",lowDial);
+    snprintf(high,sizeof high,r.high?"%s":"-- (%s)",highDial);
+    snprintf(out,size,"%s %s: %s to %s",modeName(s.mode),unit,low,high);
 }
 
 inline bool commit(const char *path, Settings& current, const Settings& candidate) {
@@ -112,10 +134,43 @@ public:
         active = field;
         return true;
     }
-    bool rotate(const Settings& settings,Field field,int detents) {
+    // One detent is one displayed step: 1 degree F or C, 0.1 PSI or 0.05 bar.
+    bool rotate(const Settings& settings,Field field,int detents,bool metric=false) {
         if(!detents) return true;
         int from=active==field?tentative:gaugeValue(settings,field);
-        return turn(settings,field,from+detents);
+        if(!metric) return turn(settings,field,from+detents);
+        if(field==WarmStart || field==HotStart) {
+            // Keep Warm at least one whole degree C wide, as it is in F.
+            const Settings shown=preview(settings);
+            const int warm=warmStartC(shown), hot=celsiusFromF(shown.hotF);
+            const int start=field==WarmStart ? warm : hot;
+            const int c=field==WarmStart ? clamp(start+detents,celsiusFromF(MinimumF),hot-1)
+                                        : clamp(start+detents,warmStartC(settings)+1,celsiusFromF(MaximumF));
+            if(c==start) return true;
+            // A round trip on the knob must preserve the exact saved Fahrenheit value.
+            const int original=field==WarmStart ? warmStartC(settings) : celsiusFromF(settings.hotF);
+            if(c==original) { cancel(); return true; }
+            return turn(settings,field,fFromCelsius(c));
+        }
+        if(settings.mode==Off || field<FrontLow || field>RearHigh) return false;
+        const Range& range=settings.ranges[settings.mode-1][axleFor(field)];
+        const int saved=isLow(field)?range.low:range.high;
+        const int cb=centibarFromPsi10(from);
+        int step=roundHalf(cb/5.);
+        if(saved) {
+            // Insert an off-grid saved value between the two adjacent dial
+            // steps. Turning back to it restores the exact stored PSI.
+            const int original=centibarFromPsi10(saved);
+            const int home=(original+4)/5;
+            const bool extra=original%5!=0;
+            if(cb==original) step=home;
+            else if(cb<original) step=cb/5;
+            else step=(cb+4)/5+extra;
+            step+=detents;
+            if(step==home) { cancel(); return true; }
+            if(extra && step>home) --step;
+        } else step+=detents;
+        return turn(settings,field,psi10FromCentibar(step*5));
     }
     Settings preview(const Settings& current) const {
         Settings result = current;

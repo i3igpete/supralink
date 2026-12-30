@@ -9,6 +9,34 @@ int main() {
     char rounded[]="-0.00", genuine[]="-0.01";
     assert(!strcmp(readout::unsignedZero(rounded),"0.00"));
     assert(!strcmp(readout::unsignedZero(genuine),"-0.01"));
+    // Standard is the startup font. Its round 8s have much less ink near
+    // the top than the flat-topped custom numerals.
+    assert(r.rasterize(0,"88.8",5));
+    int standardTop=0;
+    for(int x=0;x<266;++x) standardTop+=r.pixels[18*267+1+x]>128;
+    assert(standardTop<75);
+    assert(!readout::boldEnabled());
+    unsigned char saved[sizeof r.pixels];
+    for(int panel=0;panel<=1;++panel) {
+        for(int row=0;row<19;++row) {
+            const char* value=row==16 || row==18?"100%":row==8?"2.15 bar":row==9?"118^F":"19.9";
+            for(int held=0;held<=(row==16 || row==18?0:1);++held) {
+                readout::setBold(false);
+                unsigned n=r.rasterize(row,value,5,held,panel);
+                assert(n);
+                memcpy(saved,r.pixels,n);
+                readout::setBold(true);
+                assert(r.rasterize(row,value,5,held,panel)==n);
+                assert(memcmp(saved,r.pixels,n));
+                readout::setBold(false);
+                assert(r.rasterize(row,value,5,held,panel)==n && !memcmp(saved,r.pixels,n));
+            }
+        }
+    }
+    assert(r.draw(19,"WARMED UP bar",5));
+    assert(r.draw(0,"-1.00",5,true));
+    assert(r.draw(16,"99.9%",5));
+    readout::setBold(true);
     // A negative boost reading must stay inside the scale labels.
     assert(r.rasterize(0,"-14.5",5));
     for(int y=0;y<73;++y) for(int x=0;x<266;++x)
@@ -50,6 +78,10 @@ int main() {
     // The PSI context has its own caption, including an empty Off state.
     assert(sizeof readout::rows / sizeof readout::rows[0] == 20);
     const char* contexts[]={"","COLD PSI","WARMED UP PSI"};
+    for(unsigned wheel=0;wheel<4;++wheel) {
+        assert(r.draw(8+2*wheel,"2.15 bar",2));
+        assert(r.draw(8+2*wheel,"6.89 bar",4,true));
+    }
     for (unsigned i=0;i<sizeof contexts/sizeof contexts[0];++i)
         assert(r.draw(19,contexts[i],5));
     const char* samples[]={"14.2","14.2","--","148^F","72^F","221^F","208^F","189^F",

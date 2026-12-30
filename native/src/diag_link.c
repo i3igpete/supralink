@@ -7,6 +7,7 @@
 #include <arpa/inet.h>
 #include <errno.h>
 #include <fcntl.h>
+#include <ifaddrs.h>
 #include <netinet/in.h>
 #include <netinet/tcp.h>
 #include <poll.h>
@@ -43,7 +44,7 @@ static int transfer(int fd, unsigned char *buf, size_t n, int sending, uint64_t 
     }
     return n == 0;
 }
-int diag_hsfz_connect(const char *host, unsigned port) {
+static int hsfz_connect_from(const char *host, unsigned port, uint32_t source) {
     struct sockaddr_in a;
     int fd, error = 0, no_delay = 1;
     socklen_t len = sizeof error;
@@ -51,6 +52,13 @@ int diag_hsfz_connect(const char *host, unsigned port) {
     if (inet_pton(AF_INET, host, &a.sin_addr) != 1) return -1;
     fd = socket(AF_INET, SOCK_STREAM, 0);
     if (fd < 0) return -1;
+    if (source) {
+        struct sockaddr_in local;
+        memset(&local,0,sizeof local);
+        local.sin_family=AF_INET;
+        local.sin_addr.s_addr=source;
+        if (bind(fd,(struct sockaddr *)&local,sizeof local)) { close(fd); return -1; }
+    }
     setsockopt(fd, IPPROTO_TCP, TCP_NODELAY, &no_delay, sizeof no_delay);
     if (fcntl(fd, F_SETFL, O_NONBLOCK) < 0) { close(fd); return -1; }
     if (connect(fd, (struct sockaddr *)&a, sizeof a) < 0 && errno != EINPROGRESS) {
@@ -61,6 +69,210 @@ int diag_hsfz_connect(const char *host, unsigned port) {
         close(fd); return -1;
     }
     return fd;
+}
+int diag_hsfz_connect(const char *host, unsigned port) {
+    return hsfz_connect_from(host,port,0);
+}
+
+/* Adapted from iDriveDeck v0.8.1 source/native/src/common/diag_link.c
+ * (06931b40211482b0e99132efbc12626d4975e34a), MIT, copyright (c) 2026
+ * ID6 Apps contributors. See LICENSE and licenses/idrive7-apps-LICENSE. */
+enum identity { INVALID, GATEWAY, HEAD_UNIT };
+static enum identity enet_identity(const unsigned char *p, size_t n) {
+    if (n<15 || p[0] || p[1] || (size_t)(p[2]*256+p[3])!=n-6 ||
+        p[4] || p[5]!=0x11 || memcmp(p+6,"DIAGADR",7)) return INVALID;
+    if (n!=15 && (n<18 || memcmp(p+15,"BMW",3))) return 0;
+    for (size_t i=15; i+7<=n; ++i)
+        if (!memcmp(p+i,"DIAGADR",7)) return 0;
+    if (p[13]=='1' && p[14]=='0') return GATEWAY;
+    if (p[13]=='6' && (p[14]=='2' || p[14]=='3')) return HEAD_UNIT;
+    return INVALID;
+}
+
+struct enet_subnet { uint32_t local, mask; };
+enum { MAX_SUBNETS=8 };
+
+static int link_local(uint32_t ip) {
+    return ip>=0xa9fe0100u && ip<0xa9feff00u;
+}
+static int peer_on(struct enet_subnet net,uint32_t ip) {
+    return (net.local&net.mask)==(ip&net.mask) && ip!=net.local &&
+        (ip&~net.mask)!=0 && (ip&~net.mask)!=~net.mask &&
+        (!link_local(net.local) || link_local(ip));
+}
+
+static int subnet_of(const struct ifaddrs *a,struct enet_subnet *net) {
+    /* UP, BROADCAST and RUNNING, excluding loopback and point-to-point. */
+    if (!a->ifa_name || !a->ifa_addr || !a->ifa_netmask ||
+        (a->ifa_flags&0x5bu)!=0x43u) return 0;
+    const unsigned char *addr=(const unsigned char *)a->ifa_addr;
+    const unsigned char *mask=(const unsigned char *)a->ifa_netmask;
+    unsigned end=8;
+#if defined(__QNXNTO__) || defined(SUPRALINK_BSD_IFADDRS)
+    /* QNX shortens sockaddr masks after the last nonzero byte. */
+    if (addr[0]<8 || addr[1]!=AF_INET) return 0;
+    if (mask[0]<end) end=mask[0];
+#else
+    if (a->ifa_addr->sa_family!=AF_INET) return 0;
+#endif
+    net->mask=0;
+    for (unsigned i=4;i<8;++i)
+        net->mask=(net->mask<<8) | (i<end ? mask[i] : 0);
+    uint32_t host=~net->mask, ip;
+    memcpy(&ip,addr+4,4);
+    ip=ntohl(ip);
+    if (host<3 || (host&(host+1)) || !(ip&host) || (ip&host)==host) return 0;
+    net->local=ip;
+    /* The entire broadcast domain must lie in a single permitted range. */
+    if (link_local(ip) || (ip>>16)==0xc0a8) return host<=0xffff;
+    if ((ip>>20)==0xac1) return host<=0xfffff;
+    return (ip>>24)==10 && host<=0xffffff;
+}
+
+static int ethernet_media(const struct ifaddrs *list,const char *name) {
+#if defined(__QNXNTO__) || defined(SUPRALINK_BSD_IFADDRS)
+    /* QNX sockaddr_dl, as in the stats sampler. AF_LINK and IFT_ETHER. */
+    for (const struct ifaddrs *a=list;a;a=a->ifa_next) {
+        const unsigned char *dl=(const unsigned char *)a->ifa_addr;
+        if (dl && dl[0]>=8 && dl[1]==18 && dl[4]==6 && a->ifa_name &&
+            !strcmp(name,a->ifa_name)) return 1;
+    }
+    return 0;
+#else
+    (void)list; (void)name;
+    return 1;
+#endif
+}
+
+/* Identify one vehicle interface before opening any sockets. Private-only
+ * interfaces need a matching configured gateway. An ENET link may also
+ * carry private aliases. Never infer a vehicle from an arbitrary LAN. */
+static int vehicle_subnets(const struct ifaddrs *list,const unsigned char *configured,
+                           struct enet_subnet nets[MAX_SUBNETS]) {
+    uint32_t hint=0;
+    if (configured) memcpy(&hint,configured,4);
+    hint=ntohl(hint);
+    const char *name=NULL;
+    int enet_link=0;
+    struct enet_subnet net;
+    for (const struct ifaddrs *a=list;a;a=a->ifa_next) {
+        if (!subnet_of(a,&net) || (!link_local(net.local) && !peer_on(net,hint))) continue;
+        if (!ethernet_media(list,a->ifa_name)) continue;
+        if (name && strcmp(name,a->ifa_name)) return -1;
+        name=a->ifa_name;
+        if (link_local(net.local)) enet_link=1;
+    }
+    if (!name) return 0;
+    int count=0;
+    for (const struct ifaddrs *a=list;a;a=a->ifa_next) {
+        if (!subnet_of(a,&net) || strcmp(name,a->ifa_name)) continue;
+        if (!configured && !link_local(net.local)) continue;
+        if (!enet_link && !peer_on(net,hint)) continue;
+        /* A source address alone cannot disambiguate overlapping routes. */
+        for (const struct ifaddrs *b=list;b;b=b->ifa_next) {
+            struct enet_subnet other;
+            if (b!=a && subnet_of(b,&other) &&
+                !((net.local^other.local)&net.mask&other.mask)) return -1;
+        }
+        if (count==MAX_SUBNETS) return -1;
+        nets[count++]=net;
+    }
+    return count;
+}
+
+static int start_discovery(int fd,struct enet_subnet net) {
+    static const unsigned char query[]={0,0,0,0,0,0x11};
+    struct sockaddr_in addr;
+    int enable=1;
+    memset(&addr,0,sizeof addr);
+    addr.sin_family=AF_INET;
+    addr.sin_addr.s_addr=htonl(net.local);
+    if (bind(fd,(struct sockaddr *)&addr,sizeof addr) ||
+        setsockopt(fd,SOL_SOCKET,SO_BROADCAST,&enable,sizeof enable) ||
+        fcntl(fd,F_SETFL,O_NONBLOCK)) return 0;
+    addr.sin_port=htons(6811);
+    addr.sin_addr.s_addr=htonl(net.local|~net.mask);
+    return sendto(fd,query,sizeof query,0,(struct sockaddr *)&addr,sizeof addr)==sizeof query;
+}
+
+/* All source-bound sockets share the existing time and packet budgets. */
+static int collect_gateways(struct pollfd *fds,const struct enet_subnet *nets,int count,
+                            unsigned char ip[4]) {
+    uint64_t until=bd_mono_ms()+600;
+    uint32_t found=0, heads[64];
+    unsigned head_count=0;
+    unsigned packets=0;
+    while (diag_running && packets<64) {
+        uint64_t now=bd_mono_ms();
+        int rc=now>=until ? 0 : poll(fds,count,(int)(until-now));
+        if (rc<0 && errno==EINTR) continue;
+        if (rc<0 || !diag_running) return 0;
+        if (!rc) {
+            if (found) memcpy(ip,&found,4);
+            return found!=0;
+        }
+        for (int i=0;i<count && packets<64;++i) {
+            if (!fds[i].revents) continue;
+            if (!(fds[i].revents&POLLIN)) return 0;
+            unsigned char reply[1025];
+            struct sockaddr_in sender;
+            socklen_t size=sizeof sender;
+            ssize_t n=recvfrom(fds[i].fd,reply,sizeof reply,0,(struct sockaddr *)&sender,&size);
+            ++packets;
+            if (n<0) return 0;
+            if (n>1024 || size<sizeof sender || sender.sin_family!=AF_INET ||
+                sender.sin_port!=htons(6811)) continue;
+            uint32_t addr=sender.sin_addr.s_addr;
+            if (!peer_on(nets[i],ntohl(addr))) continue;
+            enum identity role=enet_identity(reply,(size_t)n);
+            if (role==INVALID) continue;
+            if (role==HEAD_UNIT) {
+                if (addr==found) return -1;
+                heads[head_count++]=addr;
+                continue;
+            }
+            for (unsigned j=0;j<head_count;++j) if (heads[j]==addr) return -1;
+            if (found && found!=addr) return -1;
+            found=addr;
+        }
+    }
+    return 0;
+}
+
+static int current_subnets(const unsigned char configured[4],struct enet_subnet nets[MAX_SUBNETS]) {
+    struct ifaddrs *list=NULL;
+    if (getifaddrs(&list)) return 0;
+    int count=vehicle_subnets(list,configured,nets);
+    freeifaddrs(list);
+    return count;
+}
+
+uint32_t diag_gateway_source(const unsigned char ip[4],const unsigned char configured[4]) {
+    struct enet_subnet nets[MAX_SUBNETS];
+    int count=current_subnets(configured,nets);
+    uint32_t addr;
+    memcpy(&addr,ip,4);
+    for (int i=0;i<count;++i)
+        if (peer_on(nets[i],ntohl(addr))) return htonl(nets[i].local);
+    return 0;
+}
+
+int diag_discover_gateway(unsigned char ip[4],const unsigned char configured[4]) {
+    struct enet_subnet nets[MAX_SUBNETS];
+    struct pollfd fds[MAX_SUBNETS];
+    int count=current_subnets(configured,nets);
+    if (count<=0) return count;
+    int opened=0, result=0;
+    for (int i=0;i<count;++i) {
+        int fd=socket(AF_INET,SOCK_DGRAM,0);
+        if (fd<0) goto done;
+        fds[opened++]=(struct pollfd){fd,POLLIN,0};
+        if (!start_discovery(fd,nets[i])) goto done;
+    }
+    result=collect_gateways(fds,nets,count,ip);
+done:
+    while (opened) close(fds[--opened].fd);
+    return result;
 }
 
 /* Callers supply the UDS service, target, and response prefix. */
@@ -209,7 +421,7 @@ int diag_link_up(struct diag_link *l) {
             l->gateway_busy = errno == EADDRINUSE;
             return 0;
         }
-        l->fd = diag_hsfz_connect(l->cfg.host, l->cfg.port);
+        l->fd = hsfz_connect_from(l->cfg.host, l->cfg.port, l->enet_source);
         if (l->fd < 0) {
             ++l->hsfz_fails;
             if (!oneshot) release_gateway(&l->fd, &l->lock);

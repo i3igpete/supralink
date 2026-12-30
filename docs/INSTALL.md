@@ -32,7 +32,7 @@ Check these points first:
 | **You need** | An Android 13 phone or newer with the NBTApps app, and the NBTApps Agent 1.6.0 or later on the head unit | A Windows PC (x64 or ARM64), an ENET cable, [Bavarian SSH Client](https://ssh.bavarian-aa.uk/) and an authorized head-unit password or SSH key |
 | **Connection** | Wireless | ENET cable to the car's OBD port |
 | **Compatibility report** | No. The package only checks the display size and looks for an older SupraLink. | Yes, with the firmware, display and framework fingerprints |
-| **Updates and removal** | In the NBTApps app | Updates with the installer. Removal by hand, see below. |
+| **Updates and removal** | In the NBTApps app | In the Windows installer. See [Removing SupraLink](#removing-supralink). |
 | **Available** | Check the community catalogue for availability | [GitHub Releases](https://github.com/kchan438/supralink/releases) |
 
 Use one way for a car and stay with it. The Windows installer refuses to change a SupraLink that NBTApps installed.
@@ -73,7 +73,13 @@ At the car, the installer works from the files on the laptop and needs no intern
 
 Temporary SSH ends when iDrive restarts. If it restarts before you finish, use **Enable SSH** again before repeating the compatibility check. You can open the installed dashboard without SSH.
 
-Leave **Connection settings** as they are. The installer finds the head unit on the ENET network by itself and uses `169.254.21.3` as the diagnostic gateway. Enter addresses there only if discovery fails and you know the right ones.
+For a wired `169.254.x.x` connection, leave **Vehicle adapter** on **Automatic · wired link-local**. For an adapter that assigns a private address, open **Connection settings** and choose the vehicle adapter by its name and local address. Check the prefix shown beside it. Select only the connection to the car. Private discovery covers `10.0.0.0/8`, `172.16.0.0/12` and `192.168.0.0/16` using the adapter’s actual subnet. If networks overlap, disconnect the unrelated connection and retry.
+
+**Manual fallback**
+
+- **Head unit IP** is the address Windows uses for SSH. Enter it if the adapter does not forward identification replies. If the connection is routed through an adapter and the head is outside its subnet, leave the adapter selector on Automatic and enter the known head address manually.
+- **Gateway IP from iDrive** is the diagnostic gateway reachable *from the head unit*. Enter it only if known. A private gateway discovered from Windows is used only for the PC check. Finding the head unit alone leaves gateway connectivity unverified.
+- A blank gateway field checks the current SupraLink folder, a verified legacy SupraLink in the BoostDeck folder, settings kept during removal, then the shared setting, in that order. An address entered in **Gateway IP from iDrive** overrides the saved address. A separate BoostDeck installation keeps its own gateway. On a fresh install the installer uses a discovered link-local gateway or warns before writing `169.254.21.3`. A failed wired gateway check blocks installation. The installer checks for changes again after uploading the files and before replacing the dashboard. If the saved gateway changes, repeat **Check compatibility**. If the address is uncertain, cancel installation and verify the connection first.
 
 ### 3. Check compatibility
 
@@ -98,7 +104,7 @@ Leave **Connection settings** as they are. The installer finds the head unit on 
 3. Watch the steps: staging, backup, publishing and file verification. Keep iDrive awake until the installer reports success.
 4. After the installer verifies the dashboard files on the head unit, a green check appears beside **SupraLink installed**. Choose **Copy** to save the backup path, for example `/var/opt/hmi/data/ID5/GaugeDeck-…`. Choose **Done** or **×** to close the dialog. **Restart instructions** reopens it until you start another check or change the selection.
 
-The installer copies the dashboard into `/var/opt/hmi/data/ID5/Plugins/SupraLink`. Besides that folder it only creates the backup folder and, if you come from v0.1.0-beta.6 or older, moves the old copy out of BoostDeck's folder into that backup. If publishing fails, the installer attempts to restore the previous state. If it reports that rollback needs inspection, save the error and backup path and stop before retrying.
+The installer copies the dashboard into `/var/opt/hmi/data/ID5/Plugins/SupraLink`. When upgrading from v0.1.0-beta.6 or older it moves the legacy copy out of BoostDeck's folder into the backup. On reinstall, the installer moves preferences kept in `/var/opt/hmi/data/ID5/SupraLink-settings` into `restored-settings` inside the new backup and copies them to the dashboard. If publishing fails, the installer attempts to restore the previous state. If it reports that rollback needs inspection, save the error and backup path and stop before retrying.
 
 **Installation failed** means the installer detected an error, such as a file that did not match the staged copy. **Installation unconfirmed** means the installer lost the final result or could not verify the published files. SupraLink may already be installed. Check the head unit before trying again.
 
@@ -133,6 +139,10 @@ Then [check that it works](#check-that-it-works).
 
 Then [check that it works](#check-that-it-works).
 
+## Tuning controls
+
+Both packages include the same three integrations. A fresh installation starts in Stock. An in-place upgrade or reinstall retains the previous selection, including a legacy tuning page. Check **Options → Tuning options** after updating. Selecting Stock stops tuning communication and leaves the installed tune in place. Review [which actions can write settings](TUNING.md) before using any controls.
+
 ## Check that it works
 
 Do these checks while still parked:
@@ -158,18 +168,16 @@ If something does not work, see [Troubleshooting](#troubleshooting). If it works
 
 **Installed with NBTApps.** Remove SupraLink in the NBTApps app. This also deletes its settings.
 
-**Installed with the Windows installer.** The installer has no remove option for SupraLink yet. The manual removal and rollback steps below follow the installer’s directory layout. They still need verification on a parked T24081I. Only proceed with authorized SSH access and a known recovery method.
+**Installed with the Windows installer.** Use a Windows installer that includes **Uninstall SupraLink**. Removal needs no dashboard download or gateway compatibility check. Automatic discovery can still query the gateway to locate the head unit. In **Connection settings**, select your vehicle adapter for private-network discovery or enter the head unit IP directly.
 
-1. [Connect over ENET and enable SSH with Bavarian SSH Client](#2-connect-at-the-car), then sign in to the head unit with your SSH terminal.
-2. Confirm that `SupraLink-removed` does not already exist under `/var/opt/hmi/data/ID5`. Move SupraLink out of the Plugins folder. Stop if the move fails.
+1. Park, wake iDrive and [connect over ENET and enable SSH with Bavarian SSH Client](#2-connect-at-the-car).
+2. Under **Vehicle connection**, choose **Uninstall SupraLink**. Confirm the head unit and sign in if prompted. This first check makes no changes.
+3. Review the detected version and folder. Some builds show an unknown version, and beta.3 and beta.4 share the same plugin. If the installer finds a legacy copy in BoostDeck's folder, removing it leaves that slot empty. Reinstall BoostDeck separately if you want it back.
+4. Leave **Restore settings on the next Windows install** checked to keep your preferences and dashboard gateway in `/var/opt/hmi/data/ID5/SupraLink-settings`. Clear it to start with default preferences and use the normal gateway selection described above. The complete backup includes the original settings either way. Cancel to leave the installation unchanged.
+5. Confirm **Uninstall SupraLink** and sign in again if prompted. Save the backup path. The installer moves the folder to `old-SupraLink` (or `old-BoostDeck` for a legacy copy) inside that folder and checks the backup and active plugin path.
+6. [Restart iDrive](#5-restart-idrive). Check that **My Vehicle** no longer lists SupraLink and that your other apps still open.
 
-   ```sh
-   mv /var/opt/hmi/data/ID5/Plugins/SupraLink /var/opt/hmi/data/ID5/SupraLink-removed
-   ```
-
-3. Restart iDrive as in [step 5](#5-restart-idrive). SupraLink is gone from My Vehicle.
-
-Moving the folder keeps it, settings included, so you can put it back later with the reverse `mv`. Keep the folder until you have checked iDrive and the other apps.
+The installer stops if it cannot identify the dashboard safely or finds both copies. If a move or settings copy fails, it attempts to restore the previous installation. If removal is unconfirmed, the lock remains or rollback needs inspection, save the error and transaction path. Check the head unit before retrying. Keep the backup until you have verified iDrive.
 
 ## Going back to the previous version
 
@@ -190,16 +198,35 @@ An in-place Windows upgrade backs up the previous standalone SupraLink folder as
 
 A first installation or migration from BoostDeck’s folder may have no `old-SupraLink`. In that case these rollback steps do not apply.
 
+## ENET readings
+
+Leave **Diagnostic connection** on **Auto** for normal use. It tries MOST first. If Ethernet is needed, SupraLink tries the saved address or the default and searches automatically if that fails. This also works without a saved address on a fresh NBTApps install. No file editing is required.
+
+If a warning appears, check the ENET connection while parked. If your adapter needs USB power, make sure it is powered. The dashboard notice disappears after five seconds, even if ENET stays offline. SupraLink keeps retrying silently. Switching to **MOST only** clears the notice immediately and stops ENET searches.
+
+To see the connection hint or retry immediately, choose **Options → Developers options → Search for gateway**. This checks for an Ethernet gateway without changing modes. **MOST only** keeps Ethernet off. If multiple gateways reply, SupraLink waits for a single result. Check for other connected networks and try again.
+
+Discovery needs an active Ethernet route. It cannot power up a disconnected link. The discovered address is temporary and the original settings are preserved. For a private search the head unit needs an active Ethernet interface with an ENET link-local address on the same interface, or a private subnet matching the configured gateway. If neither is available, use the manual fallback above. A search result identifies a candidate. The worker rechecks that the address is still on an eligible subnet when it starts and after a diagnostic handoff. Confirm live ENET readings separately.
+
+### Parked validation for issue #89
+
+Both checks are pending on the A90 GR Supra with NBT Evo ID6 T24081I. Record the build, ignition state, interface prefixes, Windows results and iDrive results separately. For each setup check automatic recovery, **Search for gateway**, fresh ENET readings, diagnostic handoff and recovery after an ignition cycle. Confirm that healthy MOST stays in use in Auto and that the outage notice clears after five seconds.
+
+| Setup | Additional check | Result |
+| --- | --- | --- |
+| Wired ENET | Confirm automatic link-local selection and the existing wired gateway check. | Pending |
+| Private-subnet adapter | Confirm only the selected adapter is used. Compare the PC and head-unit gateways and verify that a temporary result leaves the saved setting intact. | Pending |
+
 ## Troubleshooting
 
 | What you see | What to do |
 | --- | --- |
-| *No 169.254.x.x network adapter found* | Check the ENET cable and adapter. Wake iDrive, wait until Windows shows the Ethernet connection, then try again. |
+| *No matching ENET connection* | Check the ENET cable and adapter. Wake iDrive, wait until Windows shows the Ethernet connection, then try again. |
 | Bavarian SSH Client cannot find the car | Check the ENET cable and wake iDrive. Temporarily disconnect Wi-Fi and other networks, leave **SSH IP** blank and try **Enable SSH** again. |
-| *No head unit with SSH enabled answered over wired ENET* | Wait for **Bavarian SSH Client** to confirm **Enable SSH**, then retry **Check compatibility** in SupraLink Installer. If discovery still fails, enter the known head unit IP under **Connection settings**. |
+| *No head unit identified on the vehicle adapter* | Wait for **Bavarian SSH Client** to confirm **Enable SSH**, then retry **Check compatibility** in SupraLink Installer. If discovery still fails, enter the known head unit IP under **Connection settings**. |
 | *SSH could not connect … Check that temporary SSH access is enabled* | If iDrive restarted, choose **Enable SSH** again in **Bavarian SSH Client**. Check the head-unit address and sign-in details before retrying. |
 | *The head unit did not accept an SSH key from this PC* | Enter the head unit password when the installer asks for it. |
-| *Could not reach the diagnostic gateway on port 6801* | Check the gateway address under **Connection settings**. The usual address is `169.254.21.3`. |
+| *Could not reach the diagnostic gateway on port 6801* | Check the vehicle adapter and the PC-side gateway. Use **Gateway IP from iDrive** only for a known dashboard gateway. |
 | *SupraLink was installed with NBTApps* | Update or remove SupraLink in the NBTApps app. |
 | *The install lock already exists* | An earlier installation was interrupted or is still running. Close any other installer window and try again. If the message stays, [report it](#reporting-a-problem) with the full text and do not remove files by hand. |
 | SupraLink is missing after installing | Restart iDrive fully as in [step 5](#5-restart-idrive). |

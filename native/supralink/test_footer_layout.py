@@ -2,6 +2,8 @@ import unittest
 from pathlib import Path
 from xml.etree import ElementTree as ET
 
+from option_order import folder_of
+
 
 class FooterLayoutTest(unittest.TestCase):
     @classmethod
@@ -23,9 +25,8 @@ class FooterLayoutTest(unittest.TestCase):
         self.assertEqual(len(options), 1)
         self.assertIsNotNone(self.app.find(f"actions/raAction[@id='{options[0].get('action')}']"))
         self.assertEqual({item.get("text") for item in root.findall("optionComponents/*")},
-                         {"Tire profile", "Shift lights", "SupraLink on full screen", "Units",
-                          "Color coding", "Peak markers",
-                          "Developers options", "Warning limits", "Reset peak values"})
+                         {"SupraLink on full screen", "Reset peak values", "Display", "Alerts and limits",
+                          "Tuning options", "Developers options"})
 
     def test_back_can_reopen_the_factory_options_overlay(self):
         event = self.app.find("events/focusEvent[@id='4401']")
@@ -34,9 +35,15 @@ class FooterLayoutTest(unittest.TestCase):
         self.assertIsNotNone(target)
         self.assertEqual((target.get("modelType"), target.get("value")), ("NativeStateID", "2"))
 
+    def test_tuning_back_restores_options_like_developers(self):
+        plugin = Path(__file__).with_name("plugin.cpp").read_text(encoding="utf-8")
+        handlers = plugin.split("::optionsGroupFocus<false>", 1)[1].split("h.m_exec=", 1)[0]
+        for state in (4270, 5300):
+            self.assertIn(f"addHandler({state},1,h)", handlers)
+
     def test_units_menu_uses_the_shared_dashboard_parent(self):
-        home = self.app.find("hmiStates/hmiState[@id='100']")
-        buttons = home.findall("optionComponents/button[@text='Units']")
+        home = self.app.find(f"hmiStates/hmiState[@id='{folder_of('Units')}']")
+        buttons = home.findall("components/button[@text='Units']")
         self.assertEqual(len(buttons), 1)
         action = self.app.find(f"actions/hmiAction[@id='{buttons[0].get('action')}']")
         menu = self.app.find(f"hmiStates/hmiState[@id='{action.get('target')}']")
@@ -54,8 +61,15 @@ class FooterLayoutTest(unittest.TestCase):
         opener = self.app.find(f"actions/hmiAction[@id='{group.get('action')}']")
         developers = self.app.find(f"hmiStates/hmiState[@id='{opener.get('target')}']")
         self.assertEqual(developers.get("parentId"), "100")
-        self.assertEqual([item.get("text") for item in developers.find("components")][:2],
-                         ["Diagnostic connection", "Show STALE"])
+        self.assertEqual([item.get("text") for item in developers.find("components")][:3],
+                         ["Diagnostic connection", "Search for gateway", "Show STALE"])
+        search = developers.find("components/button[@text='Search for gateway']")
+        self.assertEqual(search.get("action"), "4163")
+        self.assertIsNotNone(self.app.find("actions/raAction[@id='4163']"))
+        preview = self.app.find("hmiStates/hmiState[@id='5401']/components")
+        for model in ("5406", "5407"):  # search result and independent connection hint
+            self.assertIsNotNone(self.app.find(f"models/raDataModel[@id='{model}']"))
+            self.assertIsNotNone(preview.find(f"label[@model='{model}']"))
         button = developers.find("components/button[@text='Diagnostic connection']")
         action = self.app.find(f"actions/hmiAction[@id='{button.get('action')}']")
         menu = self.app.find(f"hmiStates/hmiState[@id='{action.get('target')}']")
@@ -69,10 +83,10 @@ class FooterLayoutTest(unittest.TestCase):
             self.assertIsNotNone(self.app.find(f"models/raBoolModel[@id='{radio.get('model')}']"))
 
     def test_shift_checkbox_drives_existing_action_and_persisted_state_model(self):
-        group = self.app.find(".//optionComponents/button[@text='Shift lights']")
+        group = self.app.find(".//components/button[@text='Shift lights']")
         action = self.app.find(f"actions/hmiAction[@id='{group.get('action')}']")
         menu = self.app.find(f"hmiStates/hmiState[@id='{action.get('target')}']")
-        self.assertEqual(menu.get("parentId"), "100")
+        self.assertEqual(menu.get("parentId"), folder_of("Shift lights"))
         row, alert = menu.findall("components/checkbox")
         self.assertEqual(row.get("text"), "RPM shift lights")
         self.assertEqual(alert.get("text"), "Flash for red alerts")
@@ -126,25 +140,26 @@ class FooterLayoutTest(unittest.TestCase):
         buttons = self.app.findall("hmiStates/hmiState[@id='100']/components/button")
         targets = [button for button in buttons if button.find(
             "properties/property[@id='2'][@value='false']") is None]
-        self.assertEqual([int(button.get("id")) for button in targets], list(range(350, 356)))
+        self.assertEqual([int(button.get("id")) for button in targets], list(range(350, 357)))
         for i, button in enumerate(targets):
             with self.subTest(page=i):
                 props = {int(prop.get("id")): prop.get("value")
                          for prop in button.findall("properties/property")}
-                self.assertEqual(int(button.get("action")), (48, 49, 51, 52, 54, 57)[i])
+                self.assertEqual(int(button.get("action")), (48, 49, 51, 52, 54, 58, 57)[i])
                 self.assertEqual(props[25], "1")
                 rect = tuple(int(props[key]) for key in (20, 21, 9, 10))
-                # Head unit stats starts hidden in its six-tab slot; plugin.cpp
-                # shows it and moves the five tabs when the option is on.
+                # MHD+ and Head unit stats start hidden in the sixth slot of a
+                # six-tab list; plugin.cpp shows them and moves every tab to
+                # the list it shows (page_list.h).
                 if i < 5:
                     self.assertEqual(rect, (370 + 96*i, 413, 96, 46))
                     self.assertNotIn(3, props)
                 else:
-                    self.assertEqual(rect, (322 + 96*i, 413, 96, 46))
+                    self.assertEqual(rect, (322 + 96*5, 413, 96, 46))
                     self.assertEqual(props[3], "false")
 
     def test_focus_events_target_each_page_button(self):
-        for page, action in enumerate((48,49,51,52,54,57)):
+        for page, action in enumerate((48,49,51,52,54,58,57)):
             with self.subTest(page=page):
                 event = self.app.find(f"events/focusEvent[@id='{2500 + page}']")
                 self.assertIsNotNone(event)

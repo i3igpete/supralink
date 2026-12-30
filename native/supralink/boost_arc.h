@@ -18,29 +18,52 @@ static const unsigned short sine[]={
 
 struct Renderer {
     unsigned char raw[(PANEL_W+1)*PANEL_H], png[(WIDTH+1)*HEIGHT+2048];
-    int width,height,lastDegree;
-    Renderer():width(0),height(0),lastDegree(-2) {}
+    int width,height,lastMilliDegree;
+    Renderer():width(0),height(0),lastMilliDegree(-2) {}
+
+    bool renderPsi(bool valid,double psi,bool panel=false) {
+        if(!valid || !__builtin_isfinite(psi)) return render(-1,panel);
+        // The dial spans -1 to +2 bar. Anchor the 0.05 PSI grid at zero
+        // and keep both exact stops, which fall just outside the grid.
+        if(psi<=-14.5038) return render(0,panel);
+        if(psi>=29.0076) return render(270,panel);
+        const int ticks=int(psi*20+(psi<0?-0.5:0.5));
+        return renderMilliDegrees(int(90000.5+ticks*(90000.0/(20*14.5038))),panel);
+    }
 
     bool render(int degree,bool panel=false) {
+        return renderMilliDegrees(degree<0 || degree>270?-1:degree*1000,panel);
+    }
+
+private:
+    // Interpolate the two neighboring Q14 samples within one quadrant.
+    static int sinMilliDegrees(int angle) {
+        const int index=angle/1000, fraction=angle%1000;
+        if(!fraction) return sine[index];
+        return sine[index]+((sine[index+1]-sine[index])*fraction+500)/1000;
+    }
+    bool renderMilliDegrees(int position,bool panel) {
         const int w=panel?PANEL_W:WIDTH;
-        if(degree==lastDegree && width==w) return false;
-        lastDegree=degree;
+        if(position==lastMilliDegree && width==w) return false;
+        lastMilliDegree=position;
         width=w;
         height=panel?PANEL_H:HEIGHT;
         memset(raw,0,(width+1)*height);
-        if(degree<0 || degree>270 || degree==90) return true;
+        if(position<0 || position==90000) return true;
 
         // Coordinates in 1/64 RHMI pixels, sampled at the destination pixel
         // centres. Intersect the 18 px ring with the two flat end planes.
-        const int sweep=degree<90?90-degree:degree-90;
-        const int angle=sweep>90?180-sweep:sweep;
-        const int dx=sweep>90?sine[90-angle]:-int(sine[90-angle]);
-        const int dy=sine[angle];
+        const bool vacuum=position<90000;
+        const int sweep=vacuum?90000-position:position-90000;
+        const int angle=sweep>90000?180000-sweep:sweep;
+        const int cosine=sinMilliDegrees(90000-angle);
+        const int dx=sweep>90000?cosine:-cosine;
+        const int dy=sinMilliDegrees(angle);
         const int inner=144*64, outer=162*64;
         int lo=0, hi=0;
         for(int row=0;row<height;++row) {
             const int y=(2*row+1)*32*HEIGHT/height-168*64;
-            const int v=degree<90?y:-y;
+            const int v=vacuum?y:-y;
             if(v<=-32 || v>outer+32) continue;
             // Only visit the two short spans that can contain ink.
             const int yy=v*v;
@@ -49,7 +72,7 @@ struct Renderer {
             while(lo<hi && radius2(lo)+yy<(inner-32)*(inner-32)) ++lo;
             while(lo && radius2(lo-1)+yy>=(inner-32)*(inner-32)) --lo;
             for(int side=-1;side<=1;side+=2) {
-                if(side>0 && sweep<90) continue;
+                if(side>0 && sweep<90000) continue;
                 for(int i=lo;i<hi;++i) {
                     const int col=side<0?width/2-1-i:(width+1)/2+i;
                     paint(row,col,v,dx,dy,inner,outer);
@@ -76,6 +99,7 @@ struct Renderer {
         if(coverage>b) coverage=b;
         if(coverage>0) raw[row*(width+1)+1+col]=coverage>=64?255:coverage*4;
     }
+public:
     unsigned encode() {
         static const unsigned char signature[]={137,80,78,71,13,10,26,10};
         if(width!=WIDTH) return 0;

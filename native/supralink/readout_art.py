@@ -31,4 +31,4 @@ def export_atlas(dest, bold, regular):
     with Path(dest).open("w", encoding="ascii", newline="\n") as f:
         f.write("static const Row rows[]={"+",".join("{%d,%d,%d,%d}"%(w,h,a,s) for x,y,w,h,a,s in LAYOUT)+"};\n")
         f.write("static const Face faces[]={"+",".join("{%d,%d,%d,%d,%d}"%face for face in FACES)+"};\n")
-        export(f, bold)
+        export(f, bold, regular)

@@ -69,7 +69,7 @@ def numeral(ch, weight):
     return mask
 
 
-def export(f, bold):
+def export(f, bold, regular):
     from topic_art import array
     masks = bytearray()
 
@@ -115,4 +115,23 @@ def export(f, bold):
             row.append(store(im.resize((w, (5*size+2)//4), Image.Resampling.LANCZOS)))
         letters.append(row)
     table('letters', letters)
+    # Standard uses the original Home point sizes and the same baseline
+    # as the detail rows. Keep prefiltered masks for both output sizes.
+    symbols = DIGITAL + 'FCPSI%bar'
+    sizes = list(range(10, 34)) + [36, 44, 47, 56, 60]
+    f.write(f'static const char standardSymbols[]="{symbols}";\n')
+    f.write(array("standardSizes", sizes))
+    standard = []
+    # Only the tire temperature uses regular Arial.
+    for size, path in [(s, bold) for s in sizes] + [(25, regular), (27, regular)]:
+        font = ImageFont.truetype(path, size * 4)
+        row = []
+        for ch in symbols:
+            glyph = {"^": "°", "~": "Δ"}.get(ch, ch)
+            w = max(1, round(font.getlength(glyph) / 4))
+            im = Image.new("L", (4*w, 5*size))
+            ImageDraw.Draw(im).text((0, 4*size), glyph, font=font, fill=255, anchor="ls")
+            row.append(store(im.resize((w, (5*size+2)//4), Image.Resampling.LANCZOS)))
+        standard.append(row)
+    table("standard", standard)
     f.write(array('masks', masks))

@@ -1,9 +1,13 @@
 #include <cassert>
 #include <cmath>
+#include <cstdio>
 #include <cstring>
+#include <ctime>
+#include <limits>
 #include <zlib.h>
 #include "boost_arc.h"
 #include "boost_peak.h"
+#include "reading_hold.h"
 
 static boost_arc::Renderer arc;
 static unsigned char prior[(boost_arc::WIDTH+1)*boost_arc::HEIGHT];
@@ -42,6 +46,142 @@ static void check_png() {
     }
     assert(offset==size && gotPalette && gotTransparency && gotIDAT);
 }
+// Replay the previous whole-degree mapping against the same flat tip.
+static bool wholeDegree(double psi,bool panel) {
+    return arc.render(int((psi+14.5038)*270/43.5114+0.5),panel);
+}
+
+static unsigned long frames[871];
+// Check the tip independently of the fixed-point angle and lookup table.
+// At the pixel nearest its centre, alpha follows distance to the flat edge.
+static void checkTip(double psi) {
+    const double angle=std::fabs(psi)*3.141592653589793/(2*14.5038);
+    const double dx=-std::cos(angle), dy=std::sin(angle);
+    const int sign=psi<0?1:-1;
+    const int col=int((179+153*dx)*arc.width/358);
+    const int row=int((168+sign*153*dy)*arc.height/337);
+    const double x=(col+0.5)*358/arc.width-179;
+    const double v=sign*((row+0.5)*337/arc.height-168);
+    const double d=v*dx-x*dy;
+    const double coverage=0.5+(d<v?d:v);
+    const int expected=coverage<=0?0:coverage>=1?255:int(255*coverage);
+    const int actual=arc.raw[row*(arc.width+1)+1+col];
+    // Allow 0.06 px for rounding coordinates, the normal and coverage.
+    assert(std::fabs(double(actual-expected))<16);
+}
+
+static int sweep(bool panel,int direction,bool legacy) {
+    static unsigned char last[sizeof arc.raw];
+    const int start=direction>0?-290:580;
+    int changedFrames=0, largestDelta=0;
+    for(int tick=start;tick>=-290 && tick<=580;tick+=direction) {
+        const double psi=tick/20.0;
+        const bool changed=legacy?wholeDegree(psi,panel):arc.renderPsi(true,psi,panel);
+        const int count=(arc.width+1)*arc.height;
+        if(!legacy) {
+            assert(!arc.renderPsi(true,psi,panel));
+            if(tick) checkTip(psi);
+            const unsigned long checksum=crc32(0,arc.raw,count);
+            if(direction>0) frames[tick+290]=checksum;
+            else assert(frames[tick+290]==checksum);
+        }
+        if(tick!=start) {
+            if(!legacy) assert(changed);
+            if(!changed) continue;
+            ++changedFrames;
+            const bool growing=direction*tick>0;
+            int delta=0;
+            for(int i=0;i<count;++i) {
+                const int difference=arc.raw[i]-last[i];
+                assert(growing ? difference>=0 : difference<=0);
+                delta+=growing?difference:-difference;
+            }
+            assert(delta>0);
+            if(delta>largestDelta) largestDelta=delta;
+        }
+        memcpy(last,arc.raw,count);
+    }
+    assert(changedFrames==(legacy?270:870));
+    return largestDelta;
+}
+
+static void checkSweep(bool panel) {
+    const int oldJump=sweep(panel,1,true);
+    const int newJump=sweep(panel,1,false);
+    assert(oldJump==sweep(panel,-1,true));
+    assert(newJump==sweep(panel,-1,false));
+    // Sum of changed alpha divided by 255 gives equivalent opaque pixels.
+    assert(newJump*2<oldJump);
+    std::printf("%s largest change %.2f -> %.2f opaque pixels per 0.05 PSI\n",
+                panel?"Panel":"RHMI",oldJump/255.0,newJump/255.0);
+
+    // The first frame after each abrupt change must match the slow sweep.
+    const int jumps[]={0,557,-258,580,-290,1,-1,0};
+    for(unsigned i=0;i<sizeof jumps/sizeof jumps[0];++i) {
+        assert(arc.renderPsi(true,jumps[i]/20.0,panel));
+        assert(crc32(0,arc.raw,(arc.width+1)*arc.height)==frames[jumps[i]+290]);
+    }
+}
+
+static void checkPressure(bool panel) {
+    arc.renderPsi(true,0,panel);
+    const int count=(arc.width+1)*arc.height;
+    for(int i=0;i<count;++i) assert(!arc.raw[i]);
+    assert(!arc.renderPsi(true,0.0249,panel));
+    assert(arc.renderPsi(true,0.025,panel));
+    assert(!arc.renderPsi(true,0.0749,panel));
+    assert(arc.renderPsi(true,-0.025,panel));
+    assert(!arc.renderPsi(true,-0.0749,panel));
+    assert(arc.renderPsi(true,-0.0249,panel));
+    assert(arc.renderPsi(true,-14.5038,panel));
+    assert(!arc.render(0,panel) && !arc.renderPsi(true,-100,panel));
+    assert(crc32(0,arc.raw,count)!=frames[0]);
+    assert(arc.renderPsi(true,29.0076,panel));
+    assert(!arc.render(270,panel) && !arc.renderPsi(true,100,panel));
+    assert(crc32(0,arc.raw,count)!=frames[870]);
+    assert(arc.renderPsi(true,std::numeric_limits<double>::quiet_NaN(),panel));
+    for(int i=0;i<count;++i) assert(!arc.raw[i]);
+    assert(!arc.renderPsi(true,std::numeric_limits<double>::infinity(),panel));
+    assert(!arc.renderPsi(false,9,panel));
+    assert(arc.renderPsi(true,12.53,panel));
+    assert(arc.renderPsi(true,12.53,!panel));
+    assert(arc.renderPsi(true,12.53,panel));
+    if(!panel) check_png();
+}
+
+static void checkHeldReading(bool panel) {
+    ReadingHold hold;
+    snapshot sample=snapshot();
+    sample.time=1000;
+    sample.updated=BIT(BOOST);
+    put(&sample,BOOST,16.234);
+    hold.observe(sample);
+    BoostPeak peak;
+    peak.observe(sample.value[BOOST]);
+    assert(arc.renderPsi(sample.valid&BIT(BOOST),sample.value[BOOST],panel));
+    for(int metric=1;metric>=0;--metric) {
+        peak.setMetric(metric);
+        assert(hold.display(sample,1251)==BIT(BOOST));
+        assert(!arc.renderPsi(sample.valid&BIT(BOOST),sample.value[BOOST],panel));
+        assert(sample.value[BOOST]==16.234 && peak.value==16.234);
+    }
+    assert(!hold.display(sample,3501) && !(sample.valid&BIT(BOOST)));
+    assert(arc.renderPsi(sample.valid&BIT(BOOST),sample.value[BOOST],panel));
+    for(int i=0;i<(arc.width+1)*arc.height;++i) assert(!arc.raw[i]);
+    if(!panel) check_png();
+}
+
+static void timeSweep(bool panel) {
+    const std::clock_t start=std::clock();
+    for(int tick=-290;tick<=580;++tick) {
+        assert(arc.renderPsi(true,tick/20.0,panel));
+        if(!panel) assert(arc.encode());
+    }
+    std::printf("%s host CPU mean %.3f ms/frame\n",
+                panel?"Panel raster":"RHMI raster + PNG",
+                (std::clock()-start)*1000.0/CLOCKS_PER_SEC/871);
+}
+
 int main() {
     BoostPeak peak;
     for(int sign=-1;sign<=1;sign+=2) {
@@ -133,4 +273,10 @@ int main() {
     }
     assert(arc.render(270,false));
     check_png();
+    for(int panel=0;panel<=1;++panel) {
+        checkSweep(panel);
+        checkPressure(panel);
+        checkHeldReading(panel);
+        timeSweep(panel);
+    }
 }

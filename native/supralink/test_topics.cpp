@@ -623,8 +623,8 @@ static void check_free_notice() {
     assert(!display.render(data,false,1001));
     display.notice.visible=false;
     assert(display.render(data,false,1100) && display.next[marker]==display.ink(4) && !display.next[topics::WIDTH*200+600]);
-    display.tabs=hustats::MAX_TABS;
-    for(int page=1;page<display.tabs;++page) {
+    display.list=pagelist::STATS|pagelist::MHD;
+    for(int page=1;page<display.tabs();++page) {
         display.select(page,1200);
         display.notice.visible=true;
         assert(display.render(data,false,1200) && !memcmp(display.next,plate,topics::PIXELS));
@@ -720,7 +720,7 @@ static void check_stats_page() {
     context.baseline=true; context.baselineTenths=99; context.baselinePage="G Meter";
     hustats::build(sample,context,view);
 
-    display.tabs=hustats::tabs(true);
+    display.list=pagelist::STATS;
     display.stats=&view;
     display.select(hustats::STATS_PAGE,1000);
     assert(display.footerImage()==52015u);
@@ -747,16 +747,167 @@ static void check_stats_page() {
     display.markers[2]=4;
     assert(display.render(empty,false,1200) && display.next[six]==display.ink(4));
     // Turned off on the page: the plugin selects the page before it.
-    display.tabs=hustats::tabs(false);
-    display.select(hustats::keep(hustats::STATS_PAGE,false),1300);
+    display.list=0;
+    display.select(pagelist::keep(hustats::STATS_PAGE,0),1300);
     assert(display.page==G_METER_PAGE && display.footerImage()==52000u+G_METER_PAGE);
     assert(display.render(empty,false,1300));
     const unsigned five=w*(topics::HEIGHT-3)+topics::Screen::FOOTER_LEFT+topics::Screen::BUTTON_PITCH*2+8+24;
     assert(display.next[five]==display.ink(4) && display.next[six]!=display.ink(4));
     // The tab count alone repaints the footer markers.
-    display.tabs=hustats::tabs(true);
+    display.list=pagelist::STATS;
     assert(display.render(empty,false,1400) && display.next[six]==display.ink(4));
     assert(display.footerImage()==52010u+G_METER_PAGE);
+    // With MHD+ the list holds seven tabs; Head unit stats moves to the seventh.
+    display.list=pagelist::STATS|pagelist::MHD;
+    display.select(hustats::STATS_PAGE,1500);
+    assert(display.footerImage()==52036u);
+    const unsigned seven=w*(topics::HEIGHT-3)+display.footerLeft()+topics::Screen::BUTTON_PITCH*2+8+24;
+    assert(display.footerLeft()==topics::Screen::FOOTER_LEFT-topics::Screen::BUTTON_PITCH);
+    assert(display.render(empty,false,1500) && display.next[seven]==display.ink(4) && display.next[six]!=display.ink(4));
+}
+// The MHD+ page: the DME-accepted map filled and ringed in green, a request in
+// flight ringed in amber, engine speed beside Max Cooling, and its own footers.
+static void checkMhdPage() {
+    tuning::setting()=tuning::Mhd;
+    static topics::DashboardScreen display;
+    snapshot data={};
+    mhdui::View view=mhdui::idle();
+    display.list=pagelist::MHD;
+    display.mhd=&view;
+    display.select(pagelist::MHD_PAGE,1000);
+    assert(display.footerImage()==52025u);
+    display.list=pagelist::MHD|pagelist::STATS;
+    assert(display.footerImage()==52035u);
+    display.list=pagelist::MHD;
+    assert(display.render(data,false,1000));
+    assert(!display.render(data,false,1001));
+    const topics::mhd::Box& map2=topics::mhd::tiles[1];
+    const topics::mhd::Box& map3=topics::mhd::tiles[2];
+    assert(!count_band(display,map2.x,map2.y,map2.w,map2.h,2) && !count_band(display,map2.x,map2.y,map2.w,map2.h,3));
+    mhdui::sending(view,mhdui::MAP,3);
+    assert(display.render(data,false,1100));
+    assert(count_band(display,map3.x,map3.y,map3.w,map3.h,3)>100);   // amber ring while sending
+    mhdui::finish(view,"Accepted by DME: Map 3");
+    mhdui::sending(view,mhdui::MAP,2);
+    assert(display.render(data,false,1200));
+    assert(count_band(display,map3.x,map3.y,map3.w,map3.h,2)>1000);  // map 3 accepted: green
+    assert(count_band(display,map2.x,map2.y,map2.w,map2.h,3)>100);   // map 2 on the wire: amber
+    data.valid=BIT(RPM); data.value[RPM]=850;
+    assert(display.render(data,false,1300));
+    capture("host-mhd.png",display.encode(),display);
+    display.tuningRoute=topics::Screen::Unavailable;
+    display.force=true;
+    assert(display.render(data,false,1310));
+    assert(count_band(display,165,20,260,32,4)>40);
+    assert(!display.render(data,false,1320));
+    display.tuningRoute=topics::Screen::OnDemand;
+    // The worker's line as it is: a long one wraps onto two lines under the tiles.
+    mhdui::finish(view,"Start the engine first. Max Cooling ON needs live RPM.");
+    assert(display.render(data,false,1400));
+    assert(count_band(display,41,300,510,26,3)>50 && count_band(display,41,328,510,26,3)>50);
+}
+// The Bootmod3 page on the MHD+ tab: its own backplate and footer title, the
+// map the DME reports in green, a request in flight in amber, the Active Sound
+// and flap states, and a status line that wraps when it is long.
+static void checkMgPage() {
+    static topics::DashboardScreen display;
+    snapshot data={};
+    mgui::View view=mgui::idle();
+    tuning::setting()=tuning::MgFlasher;
+    display.list=pagelist::MHD;
+    display.mg=&view;
+    display.select(pagelist::MHD_PAGE,1000);
+    assert(display.footerImage()==52042u);
+    display.list=pagelist::MHD|pagelist::STATS;
+    assert(display.footerImage()==52043u);
+    display.select(1,1000);
+    assert(display.footerImage()==52031u);
+    display.select(pagelist::MHD_PAGE,1000);
+    display.list=pagelist::MHD;
+    assert(display.render(data,false,1000));
+    assert(!display.render(data,false,1001));
+    const topics::mhd::Box& slot2=topics::mhd::tiles[1];
+    const topics::mhd::Box& slot3=topics::mhd::tiles[2];
+    const topics::mhd::Box& closed=topics::mhd::tiles[6];
+    assert(!count_band(display,slot2.x,slot2.y,slot2.w,slot2.h,2) && !count_band(display,slot2.x,slot2.y,slot2.w,slot2.h,3));
+    mgui::sending(view,mgui::MAP,3);
+    assert(display.render(data,false,1100));
+    assert(count_band(display,slot3.x,slot3.y,slot3.w,slot3.h,3)>100);   // amber ring and tag while sending
+    mgui::finish(view,"Verified: Map slot: 3");
+    mgui::sending(view,mgui::EXHAUST,1);
+    assert(display.render(data,false,1200));
+    assert(count_band(display,slot3.x,slot3.y,slot3.w,slot3.h,2)>1000);  // slot 3 verified: green
+    assert(count_band(display,closed.x,closed.y,closed.w,closed.h,3)>100);   // flap closed on the wire: amber
+    mgui::finish(view,"Select the DME generation for MG Custom Code 7.3\xe2\x80\x93" "7.3.4 first.");
+    assert(display.render(data,false,1300));
+    // The long line wraps onto a second line below the first.
+    assert(count_band(display,topics::mhd::StatusX,topics::mhd::StatusY+topics::mhd::LineGap,
+                      topics::mhd::StatusWidth,26,3)>40);
+    mgui::finish(view,"Map slot: 3\nMax Cooling: On\nExhaust flap: Closed");
+    assert(display.render(data,false,1400));
+    capture("host-mg.png",display.encode(),display);
+    tuning::setting()=tuning::None;
+}
+
+static void checkBm3Page() {
+    static topics::DashboardScreen display;
+    snapshot data={};
+    bm3ui::View view=bm3ui::idle();
+    tuning::setting()=tuning::Bootmod3;
+    display.list=pagelist::MHD;
+    display.bm3=&view;
+    display.select(pagelist::MHD_PAGE,1000);
+    assert(display.footerImage()==52040u);
+    display.list=pagelist::MHD|pagelist::STATS;
+    assert(display.footerImage()==52041u);
+    display.select(1,1000);
+    assert(display.footerImage()==52031u);
+    display.select(pagelist::MHD_PAGE,1000);
+    display.list=pagelist::MHD;
+    assert(display.render(data,false,1000));
+    assert(!display.render(data,false,1001));
+    const topics::mhd::Box& map2=topics::mhd::tiles[1];
+    const topics::mhd::Box& map3=topics::mhd::tiles[2];
+    const topics::mhd::Box& open=topics::mhd::tiles[5];
+    assert(!count_band(display,map2.x,map2.y,map2.w,map2.h,2) && !count_band(display,map2.x,map2.y,map2.w,map2.h,3));
+    bm3ui::sending(view,bm3ui::MAP,3);
+    assert(display.render(data,false,1100));
+    assert(count_band(display,map3.x,map3.y,map3.w,map3.h,3)>100);   // amber ring and tag while sending
+    bm3ui::finish(view,"Map 3 verified by DME readback.");
+    bm3ui::sending(view,bm3ui::FLAP,1);
+    assert(display.render(data,false,1200));
+    assert(count_band(display,map3.x,map3.y,map3.w,map3.h,2)>1000);  // map 3 reported: green
+    assert(count_band(display,open.x,open.y,open.w,open.h,3)>100);   // flap open on the wire: amber
+    bm3ui::finish(view,"This Bootmod3 CustomROM is outside the supported profile list.");
+    assert(display.render(data,false,1300));
+    // The long line wraps onto a second line below the first.
+    assert(count_band(display,topics::mhd::StatusX,topics::mhd::StatusY+topics::mhd::LineGap,
+                      topics::mhd::StatusWidth,26,3)>40);
+    view.sound=1; view.flap=2;
+    assert(display.render(data,false,1400));
+    capture("host-bm3.png",display.encode(),display);
+    // A locked tap is dashboard feedback, not a new result in Options.
+    bm3ui::sending(view,bm3ui::CURRENT_MAP,0);
+    bm3ui::finish(view,"Current map: 2");
+    assert(display.render(data,false,1500));
+    static unsigned char beforeLock[sizeof display.next];
+    memcpy(beforeLock,display.next,sizeof beforeLock);
+    display.showTileLockNotice(1600);
+    assert(display.render(data,false,1600));
+    assert(count_band(display,41,300,510,52,3)>40);
+    assert(view.map==2 && !strcmp(view.text,"Current map: 2"));
+    assert(!display.render(data,false,5099));
+    assert(display.render(data,false,5100));
+    assert(!memcmp(beforeLock,display.next,sizeof beforeLock));
+    display.showTileLockNotice(5200);
+    assert(display.render(data,false,5200));
+    display.clearTileLockNotice();
+    assert(display.render(data,false,5300));
+    assert(!memcmp(beforeLock,display.next,sizeof beforeLock));
+    // MHD+ again: the MHD+ backplate and painter, and its footer.
+    tuning::setting()=tuning::Mhd;
+    assert(display.footerImage()==52025u);
+    tuning::setting()=tuning::None;
 }
 // Options > Peak markers: a pointer at the drive peak of every bar, gone with
 // the option off while the drive peak values stay. Oil pressure marks the
@@ -774,23 +925,25 @@ static void check_peak_markers() {
     drive::Watch watch;
     display.watch=&watch;
     const snapshot empty={};
-    watch.observe(reading(1000,OIL,100));
-    snapshot pair=reading(1100,PRESSURE,42);
+    // The engine started ten seconds earlier, so its pressure margins count.
+    watch.observe(reading(1000,::RPM,900));
+    watch.observe(reading(11000,OIL,100));
+    snapshot pair=reading(11100,PRESSURE,42);
     pair.updated|=BIT(::RPM); put(&pair,::RPM,2000);
     watch.observe(pair);
-    watch.observe(reading(1200,::RPM,6100));
-    watch.observe(reading(1300,OUTSIDE,30));
-    watch.observe(reading(1300,INTAKE,50));
-    watch.observe(reading(1300,MANIFOLD,16));
-    watch.observe(reading(1400,COOLANT,95));
-    watch.observe(reading(1400,RADIATOR,85));
-    watch.observe(reading(1400,RADIATOR_FAN_REQUEST,24));
-    watch.observe(reading(1500,TURBO_PUMP_ACTUAL,140));
+    watch.observe(reading(11200,::RPM,6100));
+    watch.observe(reading(11300,OUTSIDE,30));
+    watch.observe(reading(11300,INTAKE,50));
+    watch.observe(reading(11300,MANIFOLD,16));
+    watch.observe(reading(11400,COOLANT,95));
+    watch.observe(reading(11400,RADIATOR,85));
+    watch.observe(reading(11400,RADIATOR_FAN_REQUEST,24));
+    watch.observe(reading(11500,TURBO_PUMP_ACTUAL,140));
     assert(watch.lowestMarginPressure()==42 && watch.has(drive::FAN_REQUEST_MAX));
     assert(watch.peak(drive::FAN_REQUEST_MAX)==24);
 
-    display.select(OIL_PAGE,2000,topics::Immediate);
-    assert(display.render(empty,false,2000));
+    display.select(OIL_PAGE,12000,topics::Immediate);
+    assert(display.render(empty,false,12000));
     const Slot* pressure=display.slot(topics::ROWBAR,topics::OIL_PRESSURE);
     const Slot* margin=display.slot(topics::MARGINBAR,topics::OIL_PRESSURE_MARGIN);
     const Slot* rpm=display.slot(topics::ROWBAR,topics::RPM);
@@ -816,14 +969,14 @@ static void check_peak_markers() {
     assert(pointerAbove(display,pump,peakColumn(pump,scale(140,0,255))));
     capture("host-peak-markers-oil.png",display.encode(),display);
     display.bar=true;                                   // metric: 0-6 bar and -1 to +3 bar
-    assert(display.render(empty,false,2100));
+    assert(display.render(empty,false,12100));
     assert(pointerAbove(display,pressure,peakColumn(pressure,scale(42,0,topics::BAR_SCALE_TOP_PSI))));
     assert(pointerAbove(display,margin,
                         peakColumn(margin,scale(lowest,topics::BAR_MARGIN_LOW_PSI,topics::BAR_MARGIN_HIGH_PSI))));
     display.bar=false;
 
-    display.select(INTAKE_PAGE,2300,topics::Immediate);
-    assert(display.render(empty,false,2300));
+    display.select(INTAKE_PAGE,12300,topics::Immediate);
+    assert(display.render(empty,false,12300));
     const Slot* outside=display.slot(topics::INTAKE_FUEL_BAR,topics::AMBIENT_TEMP);
     const Slot* intake=display.slot(topics::INTAKE_FUEL_BAR,topics::INTAKE_TEMP);
     assert(outside && intake);
@@ -835,11 +988,11 @@ static void check_peak_markers() {
 
     peakmarkers::current()=0;
     display.force=true;
-    assert(display.render(empty,false,2400));
+    assert(display.render(empty,false,12400));
     assert(!pointerAbove(display,outside,outsidePeak));
     assert(!pointerAbove(display,intake,intakePeak));
-    display.select(OIL_PAGE,2500,topics::Immediate);
-    assert(display.render(empty,false,2500));
+    display.select(OIL_PAGE,12500,topics::Immediate);
+    assert(display.render(empty,false,12500));
     assert(!pointerAbove(display,pressure,peakColumn(pressure,scale(42,0,90))));
     assert(!pointerAbove(display,margin,peakColumn(margin,scale(lowest,-15,45))));
     assert(!pointerAbove(display,rpm,peakColumn(rpm,scale(6100,0,7000))));
@@ -848,7 +1001,7 @@ static void check_peak_markers() {
     assert(count_band(display,oilPeak->x,oilPeak->y,oilPeak->width,30,2)>40);   // the drive peak stays
     peakmarkers::current()=peakmarkers::Default;
     display.force=true;
-    assert(display.render(empty,false,2600));
+    assert(display.render(empty,false,12600));
     assert(display.next[columnPointer]==display.ink(0));
 }
 // Cylinder table: the spread once all six compare, zones from the warning
@@ -1030,7 +1183,12 @@ static void check_intake_fuel() {
     assert(Screen::glyph('/')!=0);
     assert(Screen::fit("",18,-1)==0);
     assert(screen.measure("1111",26)==screen.measure("8888",26));
+    const int standardWidth=screen.measure("8888",26);
+    assert(standardWidth>0 && standardWidth<84);
+    readout::setBold(true);
+    assert(screen.measure("1111",26)==screen.measure("8888",26));
     assert(screen.measure("8888",26)>=84);
+    readout::setBold(false);
     screen.tankLitres=Reading();
     assert(screen.render(s,true,1020));
     assert(screen.next[peakRow+50]==screen.ink(1)); // tank loss leaves the peak intact
@@ -1098,7 +1256,117 @@ static void check_intake_fuel() {
 
 }
 
+static void check_enet_status() {
+    static topics::Screen view;
+    snapshot data={};
+    assert(view.render(data,false,1));
+    unsigned long clean=view.lastHash;
+    snapshot failure={};
+    failure.recent_tires=SNAPSHOT_ENET_FAILED;
+    failure.enet.source=ENET_DEFAULT;
+    failure.enet.ip[0]=169; failure.enet.ip[1]=254;
+    failure.enet.ip[2]=21; failure.enet.ip[3]=3;
+    view.connectionStatus(failure,false);
+    assert(strstr(view.enetMessage(),"adapter") && strstr(view.enetMessage(),"automatically"));
+    assert(view.render(data,false,2) && view.lastHash!=clean);
+    assert(view.textRun(view.enetMessage(),16).count==int(strlen(view.enetMessage())));
+    assert(!strstr(view.enetMessage(),"169.254") && !strstr(view.enetMessage(),".txt"));
+    view.connectionStatus(failure,false);
+    assert(!view.render(data,false,3));
+    view.connectionStatus(failure,true);
+    assert(view.render(data,false,4) && strstr(view.enetMessage(),"Vehicle data"));
+    failure.recent_tires|=SNAPSHOT_ENET_AMBIGUOUS;
+    view.connectionStatus(failure,true);
+    assert(view.render(data,false,5) && strstr(view.enetMessage(),"Multiple") && !strstr(view.enetMessage(),".txt"));
+    // A manual reply can replace a failed worker or seed a hidden one.
+    // Finding the gateway, restarting and receiving an ACK cannot clear a warning.
+    assert(view.useGatewayResult(true) && view.useGatewayResult(false));
+    view.connectionStatus(data,true); // page ACK
+    assert(!view.render(data,false,6));
+    // One five-second window, even across retries, reason changes and page switches.
+    for(unsigned t=502;t<5002;t+=500) {
+        view.connectionStatus(failure,true);
+        assert(!view.render(data,false,t));
+    }
+    assert(!view.render(data,false,5001));
+    assert(view.render(data,false,5002) && view.lastHash==clean);
+    assert(view.useGatewayResult(true));
+    failure.recent_tires=SNAPSHOT_ENET_FAILED;
+    view.connectionStatus(failure,true);
+    assert(!view.render(data,false,6000));
+    view.select(OIL_PAGE,6001,topics::Immediate);
+    assert(view.render(data,false,6001));
+    view.select(0,6002,topics::Immediate);
+    assert(view.render(data,false,6002) && view.lastHash==clean);
+    data.valid=data.updated=BIT(RPM);
+    view.connectionStatus(data,true);
+    view.render(data,false,6003);
+    assert(!view.useGatewayResult(true));
+    // A new outage waits behind the first-run notice and ends early on recovery.
+    view.notice.visible=true;
+    view.connectionStatus(failure,false);
+    assert(view.render(data,false,6004));
+    view.notice.visible=false;
+    assert(view.render(data,false,16004) && view.lastHash!=clean);
+    view.connectionStatus(data,false);
+    assert(view.render(data,false,16005) && view.lastHash==clean);
+    assert(!view.useGatewayResult(true) && view.useGatewayResult(false));
+    view.connectionStatus(failure,true);
+    assert(view.render(data,false,16006) && view.lastHash!=clean);
+    view.clearConnectionStatus();  // explicit mode change
+    assert(view.render(data,false,16007) && view.lastHash==clean);
+    assert(!view.enetMessage()[0]);
+    failure.recent_tires=SNAPSHOT_ENET_FAILED | SNAPSHOT_ENET_NO_DATA;
+    view.connectionStatus(failure,false);
+    assert(strstr(view.enetMessage(),"readings") && !strstr(view.enetMessage(),"power"));
+    assert(view.useGatewayResult(true));
+}
+
+static void check_font_switch() {
+    static topics::DashboardScreen screen;
+    snapshot data={};
+    put(&data,::RPM,5977);
+    put(&data,PRESSURE,70);
+    put(&data,INTAKE,30);
+    put(&data,IGN_ACTUAL,10);
+    gm::View meter={};
+    meter.lateral.set(.42);
+    meter.longitudinal.set(-.31);
+    for(int panel=0;panel<2;++panel) {
+        for(int page=OIL_PAGE;page<=G_METER_PAGE;++page) {
+            screen.select(page,2000);
+            screen.setPanel(panel!=0);
+            unsigned long hashes[3];
+            for(int i=0;i<3;++i) {
+                readout::setBold(i==1);
+                // Same invalidation as the Options handler, with unchanged data.
+                screen.force=true;
+                screen.hasFrame=false;
+                assert(screen.render(data,true,2000,&meter));
+                hashes[i]=screen.lastHash;
+                assert(!screen.render(data,true,2000,&meter));
+                assert((screen.width==1280)==bool(panel));
+            }
+            assert(hashes[0]==hashes[2] && hashes[0]!=hashes[1]);
+        }
+    }
+    for(int page=pagelist::MHD_PAGE;page<=pagelist::STATS_PAGE;++page) {
+        screen.select(page,2000);
+        screen.setPanel(true);
+        assert(screen.width==topics::WIDTH);
+        assert(screen.render(data,true,2000));
+        const unsigned long hash=screen.lastHash;
+        readout::setBold(true);
+        screen.force=true;
+        screen.render(data,true,2000);
+        assert(screen.lastHash==hash);
+        readout::setBold(false);
+    }
+}
+
 int main() {
+    check_font_switch();
+    check_enet_status();
     check_metric_pressure();
     check_stale_pressure();
     check_row_baseline();
@@ -1111,6 +1379,9 @@ int main() {
     check_free_notice();
     check_notice_starts();
     check_covered_warning();
+    checkMhdPage();
+    checkBm3Page();
+    checkMgPage();
     check_peak_markers();
     check_peaks_clear_of_stale();
     check_ignition_table();

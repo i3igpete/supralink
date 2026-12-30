@@ -109,7 +109,7 @@ inline void value(Screen& screen,int x,int y,int size,int width,const gm::Value&
     char digits[32];
     const char* unit=text(screen,digits,sizeof digits,v,format);
     stale=stale && v.valid;
-    screen.value(x,y,size,width,digits,v.valid?band:0,unit,stale);
+    screen.value(x,y,size,width,digits,v.valid?band:0,unit,stale,false,format==EngineRPM && y==FactTop);
 }
 inline Slot axisBar(int y) {
     const Slot s={G_METER_PAGE,ROWBAR,0,BarX,y,BarW,BarH,-Scale,Scale};

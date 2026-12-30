@@ -10,6 +10,10 @@ extern "C" int snprintf(char*,__SIZE_TYPE__,const char*,...);
 #include "peak_markers.h"
 #include "head_unit_stats.h"
 #include "free_notice.h"
+#include "mhd_view.h"
+#include "bm3_view.h"
+#include "mg_view.h"
+#include "tuning_option.h"
 namespace topics {
 enum { WIDTH=1172, HEIGHT=400, PIXELS=WIDTH*HEIGHT };
 enum PageMotion { Slide, Immediate };
@@ -64,19 +68,88 @@ struct Screen {
     bool filteringLoad, trackingLoad;
     unsigned pendingColor;
     // Footer tabs: footer_layout.py places the buttons BUTTON_PITCH apart,
-    // centred: FOOTER_TABS of them, or one more with Head unit stats shown.
+    // centred: FOOTER_TABS of them, and one more for each optional page the
+    // list holds (page_list.h). Markers are indexed by tab position.
     enum { FOOTER_TABS=G_METER_PAGE+1, FOOTER_LEFT=(WIDTH-(FOOTER_TABS*64+(FOOTER_TABS-1)*32))/2, BUTTON_PITCH=96 };
-    unsigned char markers[hustats::MAX_TABS], paintedMarkers[hustats::MAX_TABS];
-    int tabs, paintedTabs;
+    unsigned char markers[pagelist::MAX_TABS], paintedMarkers[pagelist::MAX_TABS];
+    unsigned list, paintedList;
+    int tabs() const { return pagelist::tabs(list); }
     // Head unit stats (set by the plugin): what the page shows.
     const hustats::View* stats;
     unsigned long statsHash;
     freenotice::Notice notice;
+    enum ConnectionIssue { NoIssue, EnetUnavailable, AutoUnavailable, NoReadings, MultipleGateways };
+    ConnectionIssue connectionIssue;
+    // Keep the failed link eligible for recovery after the dashboard notice fades.
+    bool showEnetNotice;
+    uint64_t enetNoticeUntil;
+    bool useGatewayResult(bool running) const {
+        return !running || connectionIssue!=NoIssue;
+    }
+    const char* enetMessage() const {
+        switch(connectionIssue) {
+        case NoReadings: return "No vehicle readings. Check ignition. Retrying automatically.";
+        case MultipleGateways: return "Multiple ENET gateways found. Retrying automatically.";
+        case AutoUnavailable: return "Vehicle data unavailable. Check ENET adapter power. Retrying automatically.";
+        case EnetUnavailable: return "ENET unavailable. Check adapter power. Retrying automatically.";
+        default: return "";
+        }
+    }
+    void clearConnectionStatus() {
+        if(showEnetNotice) force=true;
+        connectionIssue=NoIssue;
+        showEnetNotice=false;
+        enetNoticeUntil=0;
+    }
+    void connectionStatus(const snapshot& s,bool automatic) {
+        if(!(s.recent_tires & SNAPSHOT_ENET_FAILED)) {
+            if(s.valid & s.updated) clearConnectionStatus();
+            return;
+        }
+        const ConnectionIssue issue=(s.recent_tires & SNAPSHOT_ENET_AMBIGUOUS) ?
+            MultipleGateways : (s.recent_tires & SNAPSHOT_ENET_NO_DATA) ?
+            NoReadings : automatic ? AutoUnavailable : EnetUnavailable;
+        if(connectionIssue==NoIssue) showEnetNotice=true;
+        if(showEnetNotice && connectionIssue!=issue) force=true;
+        connectionIssue=issue;
+    }
+    // Last explicit tuning request only. Dashboard ENET and MOST have their own state.
+    enum TuningRoute { OnDemand, Pending, Replied, Unavailable, Ambiguous, CheckResult };
+    TuningRoute tuningRoute;
+    // A blocked tap must not replace the worker result shared with Options.
+    uint64_t tileLockNoticeUntil;
+    void showTileLockNotice(uint64_t now) {
+        tileLockNoticeUntil=now+3500;
+        force=true;
+    }
+    void clearTileLockNotice() {
+        if(tileLockNoticeUntil) force=true;
+        tileLockNoticeUntil=0;
+    }
+    void paintTuningRoute() {
+        const char* text=tuningRoute==Pending?"HSFZ requesting":
+                         tuningRoute==Replied?"HSFZ last reply OK":
+                         tuningRoute==Unavailable?"HSFZ unavailable":
+                         tuningRoute==Ambiguous?"HSFZ multiple gateways":
+                         tuningRoute==CheckResult?"HSFZ check result":"HSFZ on demand";
+        const int band=tuningRoute==Replied?2:tuningRoute==Unavailable || tuningRoute==Ambiguous?4:
+                       tuningRoute==OnDemand?0:3;
+        label(180,22,19,band,text,250);
+    }
     enum { NOTICE_BACKGROUND=-1 };
-    int footerLeft() const { return (WIDTH-(tabs*64+(tabs-1)*32))/2; }
+    // MHD+ (set by the plugin): the last requests and what the DME accepted.
+    const mhdui::View* mhd;
+    unsigned long mhdHash;
+    // Bootmod3 (set by the plugin): the reported map and the last requests.
+    // It takes the MHD+ page when the driver chooses bootmod3 (tuning_option.h).
+    const bm3ui::View* bm3;
+    // MG Flasher (set by the plugin): the settings read or verified, likewise.
+    const mgui::View* mg;
+    int footerLeft() const { return (WIDTH-(tabs()*64+(tabs()-1)*32))/2; }
     Screen():width(WIDTH),height(HEIGHT),page(0),direction(0),backgroundPage(0),began(0),painted(),lastHash(0),meterHash(0),hasFrame(false),force(true),
              bar(false),boostPeakPsi(0),paintedBoostPeakPsi(0),paintedUnits(-1),staleChannels(0),paintedStale(0),watch(0),paintedRevision(0),filteringLoad(false),trackingLoad(false),pendingColor(0),
-             tabs(FOOTER_TABS),paintedTabs(FOOTER_TABS),stats(0),statsHash(0) {
+             list(0),paintedList(0),stats(0),statsHash(0),connectionIssue(NoIssue),
+             showEnetNotice(false),enetNoticeUntil(0),tuningRoute(OnDemand),tileLockNoticeUntil(0),mhd(0),mhdHash(0),bm3(0),mg(0) {
         memset(next,0,PIXELS); memset(back,0,PIXELS);
         memset(markers,0,sizeof markers); memset(paintedMarkers,0,sizeof paintedMarkers);
     }
@@ -91,6 +164,7 @@ struct Screen {
             } else memcpy(prior,next,PIXELS);
             direction=target>page?1:-1;
         }
+        clearTileLockNotice();
         page=target; began=now; force=true;
     }
     static unsigned ink(int band,int shade=16) { return 145+16*band+shade-1; }
@@ -311,9 +385,9 @@ struct Screen {
     // The last row of a digit drawn at size from its top (font rows 12-58 of 64).
     static int baseRow(int size) { return (59*size+63)/64-1; }
     int label(int x,int y,int size,int band,const char* s,int available,int shade=16) {
-        if(page!=hustats::STATS_PAGE) {
+        if(page<=G_METER_PAGE && !notice.visible) {
             if(size<=0 || available<=0 || !*s || x<0 || y<0) return 0;
-            const readout::Run run=boldRun(s,size);
+            const readout::Run run=textRun(s,size);
             const int base=py(y+baseRow(size)+1);
             if(base<run.ascent || base-run.ascent+run.height>height || x>=WIDTH) return 0;
             int used=width==WIDTH?run.width:(run.width*WIDTH+640)/1280;
@@ -470,15 +544,19 @@ struct Screen {
         int room=s.width;
         if(a.stale && !cylinder && s.kind!=ROWVALUE)
             room-=staleTag(s.x+s.width,s.y+baseRow(s.size)-baseRow(19));
-        value(s.x,s.y,s.size,room,text,c,unit,a.stale && s.kind==ROWVALUE,narrow);
+        const bool compact=narrow && (k==RAIL_PRESSURE || k==PEAK_FUEL_FLOW || k==INTAKE_MANIFOLD_PRESSURE);
+        value(s.x,s.y,s.size,room,text,c,unit,a.stale && s.kind==ROWVALUE,narrow,compact);
     }
-    void value(int x,int y,int size,int room,const char* text,int band,const char* unit,bool stale,bool narrow=false) {
+    void value(int x,int y,int size,int room,const char* text,int band,const char* unit,bool stale,bool narrow=false,bool compact=false) {
         const char* tag=stale?"STALE":unit;
         const int small=stale?15:narrow?16:17;
-        const int gap=stale || narrow?5:8;
+        const bool smaller=readout::boldEnabled() && (compact || stale);
+        const int gap=smaller?8:stale || narrow?5:8;
+        if(smaller && narrow) room-=7; // Preserve clearance before the bar.
         const int base=y+baseRow(size);
         const int tail=*tag?gap+measure(tag,small):0;
-        const int digits=stale && size>23 && measure(text,size)>room-tail?23:size;
+        const int digits=smaller?(stale?(size>22?22:size):size-2):
+                         stale && size>23 && measure(text,size)>room-tail?23:size;
         const int used=label(x,base-baseRow(digits),digits,band,text,room-tail);
         if(*tag) label(x+used+gap,base-baseRow(small),small,stale?3:0,tag,room-used-gap);
     }
@@ -680,7 +758,7 @@ struct Screen {
     }
     // Footer warning markers: a short bar above each footer tab.
     void paintMarkers() {
-        for(int i=0;i<tabs && i<hustats::MAX_TABS;++i)
+        for(int i=0;i<tabs() && i<pagelist::MAX_TABS;++i)
             if(markers[i]) pill(footerLeft()+BUTTON_PITCH*i+8,HEIGHT-5,48,4,ink(markers[i]));
     }
     // Held readings that carry the STALE tag: none with Options > Developers options > Show STALE off.
@@ -691,16 +769,24 @@ struct Screen {
     }
     void paintMeter(const gm::View&);
     void paintStats(const hustats::View&);
+    void paintMhd(const snapshot&,const mhdui::View&);
+    void paintBm3(const bm3ui::View&);
+    void paintMg(const mgui::View&);
+    void statusLines(int x,int y,int band,const char* text,int available);
     void statsBar(int row,unsigned char filled,unsigned char band);
-    readout::Run boldRun(const char* s,int size) const {
+    readout::Run textRun(const char* s,int size) const {
         // Scale ticks stay in the label face. Values use the custom digits,
         // including their signs, delta prefix, comma and degree suffix.
         const bool numeric=size>13 && ((*s>='0' && *s<='9') || *s=='-' || *s=='+' || *s=='~');
-        return readout::Run(s,numeric?(py(size)*705+500)/1000:py(size),numeric);
+        if(!numeric) return readout::Run(s,py(size),readout::Label);
+        if(!readout::boldEnabled()) return readout::Run(s,py(size),readout::Standard);
+        int cap=(py(size)*705+500)/1000;
+        if(page==IGNITION_PAGE && (*s=='~' || ((*s=='+' || *s=='-') && size<=23))) --cap;
+        return readout::Run(s,cap,readout::Custom);
     }
     int measure(const char* s,int size) const {
-        if(page!=hustats::STATS_PAGE) {
-            int n=boldRun(s,size).width;
+        if(page<=G_METER_PAGE && !notice.visible) {
+            int n=textRun(s,size).width;
             return width==WIDTH?n:(n*WIDTH+640)/1280;
         }
         int width=0;
@@ -708,7 +794,15 @@ struct Screen {
         return width;
     }
     bool render(const snapshot& data,bool fahrenheit,uint64_t now,const gm::View* meter=0) {
+        if(tileLockNoticeUntil && now>=tileLockNoticeUntil) clearTileLockNotice();
         if(notice.visible && backgroundPage==NOTICE_BACKGROUND && hasFrame && !force) return false;
+        if(showEnetNotice && !notice.visible) {
+            if(!enetNoticeUntil) enetNoticeUntil=now+5000;
+            if(now>=enetNoticeUntil) {
+                showEnetNotice=false;
+                force=true;
+            }
+        }
         uint64_t relevant=data.valid & page_channels(page);
         bool changed=page && relevant!=(painted.valid & page_channels(page));
         for(unsigned ch=0;page && !changed && ch<CHANNELS;++ch)
@@ -756,8 +850,15 @@ struct Screen {
             if(hash!=statsHash) changed=true;
             statsHash=hash;
         }
-        for(int i=0;i<hustats::MAX_TABS;++i) if(markers[i]!=paintedMarkers[i]) changed=true;
-        if(tabs!=paintedTabs) changed=true;
+        if(page==pagelist::MHD_PAGE) {
+            const unsigned long hash=bm3ui::shown()?(bm3?crc32(0,(const unsigned char*)bm3,sizeof *bm3):0):
+                                     mgui::shown()?(mg?crc32(0,(const unsigned char*)mg,sizeof *mg):0):
+                                     mhd?crc32(0,(const unsigned char*)mhd,sizeof *mhd):0;
+            if(hash!=mhdHash) changed=true;
+            mhdHash=hash;
+        }
+        for(int i=0;i<pagelist::MAX_TABS;++i) if(markers[i]!=paintedMarkers[i]) changed=true;
+        if(list!=paintedList) changed=true;
         const int background=notice.visible?int(NOTICE_BACKGROUND):page;
         if(backgroundPage!=background) changed=true;
         if(!force && !direction && !changed) return false;
@@ -765,7 +866,9 @@ struct Screen {
             // Read the latest selected page once even if several detents arrived
             // between presentations.
             unsigned long size=width*height;
-            const Backplate& plate=notice.visible?noticeBackplate:width==WIDTH?art[page]:panels[page];
+            const Backplate& plate=notice.visible?noticeBackplate:width!=WIDTH?panels[page]:
+                page!=pagelist::MHD_PAGE?art[page]:bm3ui::shown()?bm3Backplate:
+                mgui::shown()?mgBackplate:art[page];
             if((!notice.visible && !page) || uncompress(back,&size,plate.data,plate.size)!=0 || size!=unsigned(width*height))
                 memset(back,0,width*height);
             backgroundPage=background;
@@ -784,6 +887,18 @@ struct Screen {
                 paintMeter(meter?*meter:missing);
             } else if(page==hustats::STATS_PAGE) {
                 if(stats) paintStats(*stats);
+            } else if(page==pagelist::MHD_PAGE && bm3ui::shown()) {
+                // Built in place: a copied view would call __aeabi_memcpy4, which the plugin lacks.
+                if(bm3) paintBm3(*bm3);
+                else { const bm3ui::View none=bm3ui::idle(); paintBm3(none); }
+            } else if(page==pagelist::MHD_PAGE && mgui::shown()) {
+                // Built in place: a copied view would call __aeabi_memcpy4, which the plugin lacks.
+                if(mg) paintMg(*mg);
+                else { const mgui::View none=mgui::idle(); paintMg(none); }
+            } else if(page==pagelist::MHD_PAGE) {
+                // Built in place: a copied view would call __aeabi_memcpy4, which the plugin lacks.
+                if(mhd) paintMhd(data,*mhd);
+                else { const mhdui::View none=mhdui::idle(); paintMhd(data,none); }
             } else if(page) {
                 Values values(data,comparable,stale);
                 if(page==INTAKE_PAGE) {
@@ -801,9 +916,17 @@ struct Screen {
                     label(770-measure(state,17),24,17,trackingLoad?1:0,state,160);
                 }
             }
+            if(!notice.visible && page==pagelist::MHD_PAGE && tuning::shown()) paintTuningRoute();
+            if(!notice.visible && showEnetNotice) {
+                const char* message=enetMessage();
+                rect(0,0,WIDTH,19,ink(0,1));
+                // Leave one row above the glyph origin for the native font mask.
+                const int size=fit(message,16,WIDTH-24);
+                label((WIDTH-measure(message,size))/2,1,size,3,message,WIDTH);
+            }
             if(!notice.visible) paintMarkers();
             memcpy(paintedMarkers,markers,sizeof markers);
-            paintedTabs=tabs;
+            paintedList=list;
             paintedRevision=revision;
             painted=data;
             painted.ignition.comparable=comparable;
@@ -862,17 +985,25 @@ struct DashboardScreen : Screen {
         // A covered page cannot acknowledge a warning, even if it is selected.
         if(notice.visible) return;
         watch.seen(tab,now);
-        for(unsigned i=0;i<unsigned(tabs);++i) {
+        for(unsigned i=0;i<unsigned(tabs());++i) {
             bool blink=false;
             const unsigned band=i==tab ? 0 : watch.marker(i,now,blink);
             markers[i]=(unsigned char)(band && (!blink || blinkOn(now)) ? band : 0);
         }
     }
     void select(int target,uint64_t now) { Screen::select(target,now,Immediate); }
-    // 52010 on: the footers of the six-tab list with Head unit stats.
-    unsigned footerImage() const { return (tabs>FOOTER_TABS?52010u:52000u)+page; }
+    // One footer image per page list and tab: 52000+10*list+slot (page_list.h).
+    // Bootmod3 and MG Flasher share the MHD+ tab and icon; only their own page's title differs.
+    unsigned footerImage() const {
+        if(page==pagelist::MHD_PAGE && bm3ui::shown()) return pagelist::BM3_FOOTER+((list&pagelist::STATS)?1u:0u);
+        if(page==pagelist::MHD_PAGE && mgui::shown()) return pagelist::MG_FOOTER+((list&pagelist::STATS)?1u:0u);
+        return 52000u+10u*list+unsigned(pagelist::slot(page,list));
+    }
 };
 }
 #include "g_meter_screen.h"
 #include "stats_screen.h"
+#include "mhd_screen.h"
+#include "bm3_screen.h"
+#include "mg_screen.h"
 #endif

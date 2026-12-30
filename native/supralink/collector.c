@@ -13,9 +13,13 @@
 
 #define COUNT(a) (sizeof(a)/sizeof((a)[0]))
 int run_factory_tires(int parent);
+int run_mhd_maps(int argc, char **argv);
+int run_exhaust_flap(int argc, char **argv);
+int run_bm3(int argc, char **argv);
+int run_mg_flasher(int argc, char **argv);
 
 enum { DME_TIMEOUT_MS=650, CHASSIS_TIMEOUT_MS=150, CHASSIS_RETRY_MS=10000 };
-enum { COLLECT_RETRY=-1, COLLECT_STOP, COLLECT_RESTORED, COLLECT_CHASSIS_FAILED, COLLECT_YIELD };
+enum { COLLECT_RETRY=-1, COLLECT_STOP, COLLECT_RESTORED, COLLECT_CHASSIS_FAILED, COLLECT_YIELD, COLLECT_EMPTY, COLLECT_NO_DATA };
 
 struct most_probe {
     pthread_t thread;
@@ -331,7 +335,7 @@ static int collect(struct diag_link *link,struct enet_target target,int parent,s
     unsigned chassis_step=0;
     int matched=0;
     const int on_most=diag_link_on_most(link);
-    int reported=0;
+    int reported=0,received_data=0,no_readings=0;
     if(subscription->pump_on_most!=on_most) {
         subscription->flow_dropped_link=0;
         memset(subscription->pump_failure,0,sizeof subscription->pump_failure);
@@ -364,7 +368,7 @@ static int collect(struct diag_link *link,struct enet_target target,int parent,s
     uint64_t previous_read=0,penultimate_read=0;
     uint64_t received_at[COUNT(channels)]={0};
     uint64_t started=bd_mono_ms(), last[COUNT(channels)]={0}, chassis_due=started;
-    uint64_t last_secondary=started;
+    uint64_t last_secondary=started,last_reading=started;
     /* Drive watch (dashboard.h). watch_last records every read from either
      * source and spans page changes; last[] keeps the visible page's turns. */
     const uint64_t watch=watch_channels(on_most);
@@ -1029,6 +1033,15 @@ static int collect(struct diag_link *link,struct enet_target target,int parent,s
         if(load_boundary) sample.ignition_load|=IGN_LOAD_RESET;
         if(write(1,&sample,sizeof sample)!=sizeof sample) return COLLECT_STOP;
         load_boundary=0;
+        if(sample.valid & sample.updated) {
+            received_data=1;
+            last_reading=sample.time;
+        } else if(!on_most && link->cfg.port==6801 && sample.time-last_reading>=2*DIAGNOSTIC_TTL_MS) {
+            /* A peer can reject every read without closing TCP. Allow two
+             * freshness windows for partial replies and scalar fallback. */
+            no_readings=1;
+            goto link_lost;
+        }
         /* A watch value is valid only in the snapshot of its own read, so
          * every other snapshot still carries exactly the page's channels. */
         sample.valid &= ~hidden;
@@ -1063,8 +1076,71 @@ link_lost:
         sample.recent_tires=on_most ? SNAPSHOT_DME_MOST : 0;
         if(write(1,&sample,sizeof sample)!=sizeof sample) return COLLECT_STOP;
     }
-    return COLLECT_RETRY;
+    if(no_readings) return COLLECT_NO_DATA;
+    return received_data ? COLLECT_RETRY : COLLECT_EMPTY;
 }
+/* The plugin and one-shot agree on the selected suite before taking a
+ * diagnostic lease. A stale action cannot target Stock or another suite.
+ * Only a host fixture can inject a loopback gateway and skip the file. */
+struct tuning_worker { const char *mode; unsigned suite; int (*run)(int,char**); };
+static const struct tuning_worker tuning_workers[]={
+    {"--mhd-maps",1,run_mhd_maps},{"--exhaust-flap",1,run_exhaust_flap},
+    {"--bm3",2,run_bm3},{"--mg",3,run_mg_flasher}};
+static int run_tuning(const struct tuning_worker *worker,int argc,char **argv) {
+#ifdef MOST_HOST
+    if(argc>=4 && !strcmp(argv[2],"--host") && !strcmp(argv[3],"127.0.0.1"))
+        return worker->run(argc-1,argv+1);
+    const char *preference="tuning-suite";
+#else
+    const char *preference=SUPRALINK_APP_DIR "tuning-suite";
+#endif
+    if(argc!=(worker->suite==3 ? 6 : 4) || !strcmp(argv[2],"--host")) return 2;
+#ifndef MOST_HOST
+    if(worker->suite==3 && strcmp(argv[3],SUPRALINK_APP_DIR "mg-flasher-profile")) return 2;
+#endif
+    unsigned suite=0;
+    char extra;
+    FILE *file=fopen(preference,"rb");
+    int selected=file && fread(&suite,1,sizeof suite,file)==sizeof suite &&
+                 !fread(&extra,1,1,file) && !ferror(file) && suite==worker->suite;
+    if(file) fclose(file);
+    if(!selected) {
+        puts("Platform inactive. No command sent.");
+        return 0;
+    }
+#if !defined(SUPRALINK_INSTALLER_GATEWAY) && !defined(VEHICLE_GATEWAY_BYTES)
+    const unsigned port=46801;
+#else
+    const unsigned port=6801;
+#endif
+    char host[16], port_text[8], host_option[]="--host", port_option[]="--port", *args[16];
+    const struct enet_target target=gateway_target();
+    snprintf(host,sizeof host,"%u.%u.%u.%u",target.ip[0],target.ip[1],target.ip[2],target.ip[3]);
+    snprintf(port_text,sizeof port_text,"%u",port);
+    int n=0;
+    args[n++]=argv[1]; args[n++]=host_option; args[n++]=host;
+    for(int i=2;i<argc;++i) args[n++]=argv[i];
+    args[n++]=port_option; args[n++]=port_text; args[n]=NULL;
+    return worker->run(n,args);
+}
+static int enet_failure(struct enet_target target,unsigned reason) {
+    struct snapshot status={0};
+    status.time=bd_mono_ms();
+    status.enet=target;
+    status.recent_tires=SNAPSHOT_ENET_FAILED | reason;
+    return write(1,&status,sizeof status)==sizeof status;
+}
+
+static struct enet_target search_gateway(void) {
+    struct enet_target result={{0},ENET_UNKNOWN};
+#ifdef SUPRALINK_INSTALLER_GATEWAY
+    const struct enet_target settings=gateway_target();
+    int found=diag_discover_gateway(result.ip,settings.ip);
+    result.source=found>0 ? ENET_DISCOVERED : found<0 ? ENET_MULTIPLE : ENET_UNKNOWN;
+#endif
+    return result;
+}
+
 int main(int argc,char **argv) {
     if(argc==2 && !strcmp(argv[1],"--build-info")) {
         fputs("SupraLink G-meter polling collector v3\n" SUPRALINK_SNAPSHOT_ABI "\n",stderr);
@@ -1075,14 +1151,39 @@ int main(int argc,char **argv) {
 #endif
     int parent=getppid();
     if(argc==2 && !strcmp(argv[1],"--factory-tires")) return run_factory_tires(parent);
+    if(argc==2 && !strcmp(argv[1],"--search-gateway")) {
+        diag_link_signals();
+        struct enet_target result=search_gateway();
+        return write(1,&result,sizeof result)==sizeof result ? 0 : 1;
+    }
     trace_event("SupraLink collector started\n");
     struct diag_link_cfg cfg={NULL,6801,DIAG_PREFER_MOST,DIAG_LOOP,"supralink",0};
+    /* One tuning request, then exit. The telemetry loop below stays read-only. */
+    for(unsigned i=0;argc>=2 && i<COUNT(tuning_workers);++i)
+        if(!strcmp(argv[1],tuning_workers[i].mode)) return run_tuning(&tuning_workers[i],argc,argv);
     if(argc>1 && strcmp(argv[1],"--transport")) return 2;
     if(argc>=2 && !strcmp(argv[1],"--transport")) {
-        if(argc!=3) return 2;
+        if(argc!=3 && argc!=4) return 2;
         if(!strcmp(argv[2],"most")) cfg.transport=DIAG_MOST;
         else if(!strcmp(argv[2],"hsfz")) cfg.transport=DIAG_HSFZ;
         else if(strcmp(argv[2],"auto")) return 2;
+    }
+    /* Installer builds alone opt into discovery. Keep a successful address
+     * across lease handoffs, never write it to either settings file. */
+    struct enet_target candidate={{0},ENET_UNKNOWN};
+    enum { DISCOVERY_COOLDOWN_MS=10000 };
+    uint64_t next_discovery=0;
+    struct enet_target settings=gateway_target();
+    int ambiguous=0,empty_session=0;
+    if(argc==4) {
+#ifdef SUPRALINK_INSTALLER_GATEWAY
+        if(cfg.transport==DIAG_MOST || !parse_installer_gateway(argv[3],strlen(argv[3]),candidate.ip) ||
+           !diag_gateway_source(candidate.ip,settings.ip)) return 2;
+        candidate.source=ENET_DISCOVERED;
+        next_discovery=bd_mono_ms()+DISCOVERY_COOLDOWN_MS;
+#else
+        return 2;
+#endif
     }
     char host[16];
     struct enet_target target={{0},ENET_UNKNOWN};
@@ -1103,15 +1204,38 @@ int main(int argc,char **argv) {
         if(probe_complete(&probe)) finish_probe(&probe,&link);
         if(link.fd<0 && !link.on_most) {
             target=gateway_target();
+            if(memcmp(settings.ip,target.ip,4)) {
+                settings=target;
+                candidate.source=ENET_UNKNOWN;
+                ambiguous=empty_session=0;
+                next_discovery=0;
+            }
+#ifdef SUPRALINK_INSTALLER_GATEWAY
+            /* Recheck the route after a handoff. Never send a temporary
+             * target through the default route if the ENET link is gone. */
+            link.enet_source=0;
+            if(candidate.source==ENET_DISCOVERED) {
+                link.enet_source=diag_gateway_source(candidate.ip,settings.ip);
+                if(!link.enet_source) candidate.source=ENET_UNKNOWN;
+            }
+#endif
+            if(candidate.source==ENET_DISCOVERED) target=candidate;
             const unsigned char *ip=target.ip;
             snprintf(host,sizeof host,"%u.%u.%u.%u",ip[0],ip[1],ip[2],ip[3]);
             if(link.cfg.transport!=DIAG_MOST) link.cfg.host=host;
         }
+        int failed=0,no_data=0;
+        unsigned prior_failures=link.hsfz_fails;
         if(diag_link_up(&link)) {
+            ambiguous=0;
             if(link.on_most && link.cfg.transport==DIAG_PREFER_MOST) fputs("transport: MOST\n",stderr);
             trace_event("SupraLink telemetry connected\n");
             int result=collect(&link,target,parent,&subscription,++link_generation,&disabled_groups[diag_link_on_most(&link)!=0],
                                &probe,&chassis_retry_at);
+            /* Only consecutive empty connections count. A handoff, page
+             * probe failure or MOST session breaks the streak too. */
+            const int was_empty=empty_session;
+            empty_session=!link.on_most && result==COLLECT_EMPTY;
             /* A disconnect can race a lease request. Retire ENET before
              * joining a probe even when the read failed before the poll. */
             if(!link.on_most) diag_link_drop(&link);
@@ -1129,7 +1253,36 @@ int main(int argc,char **argv) {
             if(switched || result==COLLECT_RESTORED) continue;
             if(link.cfg.transport==DIAG_MOST && diag_link_lost(&link)) { status=1; break; }
             if(link.on_most) diag_link_drop(&link);
-            if(result==COLLECT_CHASSIS_FAILED) continue;
+            else if(result==COLLECT_CHASSIS_FAILED) continue;
+            else if(cfg.port==6801) {
+                /* An unsupported group can close a working socket. Keep the
+                 * address through scalar fallback, but retire a silent peer
+                 * after two consecutive sessions without fresh values. */
+                no_data=result==COLLECT_NO_DATA;
+                failed=(empty_session && was_empty) || no_data;
+                if(no_data && !enet_failure(target,SNAPSHOT_ENET_NO_DATA)) break;
+            }
+        } else if(diag_running && link.hsfz_fails!=prior_failures) {
+            empty_session=0;
+            failed=1;
+        }
+        if(failed && diag_running) {
+            /* A file is a hint, including a previously working address.
+             * Search outside the lease and reconnect under the normal lease.
+             * Contention and healthy MOST never trigger a search. */
+            candidate.source=ENET_UNKNOWN;
+            if(cfg.port==6801 && bd_mono_ms()>=next_discovery) {
+                struct enet_target found=search_gateway();
+                next_discovery=bd_mono_ms()+DISCOVERY_COOLDOWN_MS;
+                ambiguous=found.source==ENET_MULTIPLE;
+                if(found.source==ENET_DISCOVERED && memcmp(target.ip,found.ip,4)) {
+                    empty_session=0;
+                    candidate=found;
+                    continue;
+                }
+            }
+            if((!no_data || ambiguous) &&
+               !enet_failure(target,ambiguous ? SNAPSHOT_ENET_AMBIGUOUS : 0)) break;
         }
         if(diag_running) poll(NULL,0,link.gateway_busy ? DIAG_LEASE_POLL_MS : 500);
     }

@@ -14,6 +14,7 @@ struct diag_link {
     struct diag_link_cfg cfg;
     int fd, lock;                     /* HSFZ connection and lease lock, -1 when closed */
     int gateway_busy;                 /* HSFZ connect deferred by another lease owner */
+    uint32_t enet_source;             /* network byte order, zero for configured routes */
     int on_most, most_usable, lost;
     int request_timed_out;            /* Last request exhausted its reply deadline. */
     int hsfz_seen;                    /* original AUTO sticks to a previously connected gateway */
@@ -47,6 +48,10 @@ void diag_link_tick(struct diag_link *);       /* arms the 60 s loop alarm while
 void diag_link_close(struct diag_link *);      /* bounded shutdown */
 /* Plain HSFZ, for workers that never use MOST: a connected fd or -1, and one request on it with
    diag_link_request's return values, without -3. Both stop early once diag_running is cleared. */
+/* 1 unique reply, 0 unavailable, -1 ambiguous. No TCP or lease here. */
+int diag_discover_gateway(unsigned char ip[4], const unsigned char configured[4]);
+/* Validate a temporary candidate without transmitting. Zero means no eligible route. */
+uint32_t diag_gateway_source(const unsigned char ip[4], const unsigned char configured[4]);
 int  diag_hsfz_connect(const char *host, unsigned port);
 int  diag_hsfz_exchange(int fd, unsigned ecu, const unsigned char *uds, unsigned n,
                         const unsigned char *prefix, unsigned pn, unsigned char *reply, unsigned cap,
