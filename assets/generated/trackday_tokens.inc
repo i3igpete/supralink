@@ -56,7 +56,7 @@ static const double OIL_PRESSURE_SCALE_MAX_BAR = 7.0;
 static const double OIL_PRESSURE_SEGMENT_STEP_PSI = 2.5;
 enum { OIL_PRESSURE_SEGMENTS = 40 };
 
-static const double G_BLUE_MAX = 0.9;
+static const double G_NEUTRAL_MAX = 0.9;
 static const double G_GREEN_REF = 1.0;
 static const double G_SCALE_RADIUS = 1.5;
 enum { G_PERSISTENCE_COUNT = 5, G_DEFAULT_PERSISTENCE_INDEX = 2 };

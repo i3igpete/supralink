@@ -732,7 +732,7 @@ inline unsigned char gRampColor(double magnitude, bool stale, double alpha01) {
     if (shade > 16) shade = 16;
     if (stale) return (unsigned char)Screen::ink(0, shade);
     const trackday::GCoachBand cb = trackday::classifyGMagnitude(magnitude, true, false);
-    if (cb == trackday::GCoachBlue) return (unsigned char)(TD_RAMP_BLUE + shade - 1);
+    if (cb == trackday::GCoachNeutral) return (unsigned char)(TD_RAMP_NEUTRAL + shade - 1);
     if (cb == trackday::GCoachGreen) return (unsigned char)(TD_RAMP_GREEN + shade - 1);
     return (unsigned char)(TD_RAMP_MID + shade - 1);
 }
@@ -740,12 +740,12 @@ inline unsigned char gRampColor(double magnitude, bool stale, double alpha01) {
 inline int gTextBand(double magnitude, bool stale) {
     if (stale) return 0;
     const trackday::GCoachBand cb = trackday::classifyGMagnitude(magnitude, true, false);
-    return cb == trackday::GCoachGreen ? 2 : 1;
+    return cb == trackday::GCoachGreen ? 2 : 5;
 }
 
 inline bool isTrailCanvasPixel(unsigned char px) {
     return px == TD_PANEL ||
-           (px >= TD_RAMP_BLUE && px < TD_RAMP_BLUE + 48);
+           (px >= TD_RAMP_NEUTRAL && px < TD_RAMP_NEUTRAL + 48);
 }
 
 inline void fillTriangle(
@@ -1046,8 +1046,17 @@ inline void paintGPanel(Screen& s, uint64_t now, const trackday::Config& cfg) {
             if (n > 0) {
                 const trackday::GViewPoint& dot = pts[n - 1];
                 const int dx = roundNearest(dot.x), dy = roundNearest(dot.y);
-                filledDisc(s, dx, dy, 9, TD_WHITE);
-                filledDisc(s, dx, dy, 7, gRampColor(dot.magnitude, stale, 1.0));
+                const trackday::GCoachBand cb = trackday::classifyGMagnitude(dot.magnitude, true, stale);
+                if (stale) {
+                    filledDisc(s, dx, dy, 9, TD_BG);
+                    filledDisc(s, dx, dy, 7, (unsigned char)Screen::ink(0, 16));
+                } else if (cb == trackday::GCoachNeutral) {
+                    filledDisc(s, dx, dy, 9, TD_BG);
+                    filledDisc(s, dx, dy, 7, TD_WHITE);
+                } else {
+                    filledDisc(s, dx, dy, 9, TD_WHITE);
+                    filledDisc(s, dx, dy, 7, gRampColor(dot.magnitude, false, 1.0));
+                }
             }
         }
 
@@ -1095,13 +1104,14 @@ inline void Screen::paintTrackday(const snapshot& data, uint64_t stale, bool fah
     trackdayNextAlertMs = 0;
     td::paintGPanel(*this, now, cfg);
 
-    // Right 2x2 critical vitals grid: Oil Temp, Coolant Temp, Trans Temp, Oil Pressure.
+    // Right 2x2 critical vitals grid: Oil Pressure top-left (alertPolicy.priorityOrder #1,
+    // closest to the G-meter / LHD driver), followed by Oil Temp, Coolant Temp, Trans Temp.
     // Every card evaluates its own confirmed StateBand independently so simultaneous
     // Critical cards stay equally loud (Principle 20).
-    td::paintFluidCard(*this, td::VitalCol1X, td::VitalRow1Y, trackday::OilTemp, OIL, 0, data, stale, fahrenheit, now, cfg, &trackdayNextAlertMs);
-    td::paintFluidCard(*this, td::VitalCol2X, td::VitalRow1Y, trackday::CoolantTemp, COOLANT, 1, data, stale, fahrenheit, now, cfg, &trackdayNextAlertMs);
-    td::paintFluidCard(*this, td::VitalCol1X, td::VitalRow2Y, trackday::TransTemp, TRANS, 2, data, stale, fahrenheit, now, cfg, &trackdayNextAlertMs);
-    td::paintOilPressureCard(*this, td::VitalCol2X, td::VitalRow2Y, 3, data, stale, bar, now, cfg, &trackdayNextAlertMs);
+    td::paintOilPressureCard(*this, td::VitalCol1X, td::VitalRow1Y, 3, data, stale, bar, now, cfg, &trackdayNextAlertMs);
+    td::paintFluidCard(*this, td::VitalCol2X, td::VitalRow1Y, trackday::OilTemp, OIL, 0, data, stale, fahrenheit, now, cfg, &trackdayNextAlertMs);
+    td::paintFluidCard(*this, td::VitalCol1X, td::VitalRow2Y, trackday::CoolantTemp, COOLANT, 1, data, stale, fahrenheit, now, cfg, &trackdayNextAlertMs);
+    td::paintFluidCard(*this, td::VitalCol2X, td::VitalRow2Y, trackday::TransTemp, TRANS, 2, data, stale, fahrenheit, now, cfg, &trackdayNextAlertMs);
 }
 } // namespace topics
 #endif

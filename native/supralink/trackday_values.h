@@ -598,23 +598,24 @@ inline VitalSlot selectHighestPriorityAlert(
     return VitalNone;
 }
 
-// Non-alert G-meter coaching color reference: blue <= 0.90 g, green >= 1.00 g.
+// Non-alert G-meter coaching color reference: neutral white ball / gray tracer <= 0.90 g,
+// blending into green >= 1.00 g (avoids semantic collision with Cold #37cafa).
 enum GCoachBand {
     GCoachMuted = 0,
-    GCoachBlue = 1,
+    GCoachNeutral = 1,
     GCoachTransition = 2,
     GCoachGreen = 3
 };
 
 inline GCoachBand classifyGMagnitude(double magnitudeG, bool present, bool stale) {
     if (!present || stale) return GCoachMuted;
-    if (magnitudeG <= G_BLUE_MAX) return GCoachBlue;
+    if (magnitudeG <= G_NEUTRAL_MAX) return GCoachNeutral;
     if (magnitudeG >= G_GREEN_REF) return GCoachGreen;
     return GCoachTransition;
 }
 
 inline double gTransitionFraction(double magnitudeG) {
-    return clampVal((magnitudeG - G_BLUE_MAX) / (G_GREEN_REF - G_BLUE_MAX), 0.0, 1.0);
+    return clampVal((magnitudeG - G_NEUTRAL_MAX) / (G_GREEN_REF - G_NEUTRAL_MAX), 0.0, 1.0);
 }
 
 // Prevent "-0.00g" jitter near zero (matches mockup fmtG deadband).

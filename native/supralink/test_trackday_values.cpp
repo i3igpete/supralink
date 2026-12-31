@@ -316,8 +316,8 @@ static void checkP20HysteresisPersistenceAndIdleTransitions() {
 static void checkGCoachingAndZeroClean() {
     assert(classifyGMagnitude(1.2, false, false) == GCoachMuted);
     assert(classifyGMagnitude(1.2, true, true) == GCoachMuted);
-    assert(classifyGMagnitude(0.0, true, false) == GCoachBlue);
-    assert(classifyGMagnitude(0.90, true, false) == GCoachBlue);
+    assert(classifyGMagnitude(0.0, true, false) == GCoachNeutral);
+    assert(classifyGMagnitude(0.90, true, false) == GCoachNeutral);
     assert(classifyGMagnitude(0.95, true, false) == GCoachTransition);
     assert(near(gTransitionFraction(0.95), 0.5));
     assert(classifyGMagnitude(1.00, true, false) == GCoachGreen);

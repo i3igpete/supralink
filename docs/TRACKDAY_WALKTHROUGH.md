@@ -1,6 +1,6 @@
 # Sandboxed Trackday All-in-One View — Implementation Walkthrough
 
-Implemented on branch [`feature/trackday`](https://github.com/i3igpete/supralink/tree/feature/trackday) cleanly rebased onto `kchan438/supralink` `main` (`2f74209`), and synced with design spec [`i3igpete/trackday-hmi-guide@71b7200`](https://github.com/i3igpete/trackday-hmi-guide/commit/71b7200).
+Implemented on branch [`feature/trackday`](https://github.com/i3igpete/supralink/tree/feature/trackday) cleanly rebased onto `kchan438/supralink` `main` (`825ce0c`), and synced with design spec [`i3igpete/trackday-hmi-guide@71b7200`](https://github.com/i3igpete/trackday-hmi-guide/commit/71b7200).
 
 - **Full diff against upstream `main`:** https://github.com/kchan438/supralink/compare/main...i3igpete:supralink:feature/trackday
 - **Interactive design spec & human-factors guide:** https://i3igpete.github.io/trackday-hmi-guide/previews/trackday-gauges.html (`i3igpete/trackday-hmi-guide`)
@@ -55,6 +55,15 @@ All five images below are direct PNG outputs from `topics::DashboardScreen` (`tr
    - `DigitHold` caps both hero vital digits and bottom `LAT` / `LONG` / `TOTAL` G digits to `≤1 Hz` (`1000 ms`), breaking early only on confirmed band transitions. Simultaneous `Critical` cards stay equally loud on the 2×2 grid.
 6. **Opaque `NO DATA` center pill, `CardinalPeaks` `BRK` spacing, and zero-occlusion `ArcNeedle`:**
    - `paintCenteredNoDataPill()` prevents crosshairs/rings from striking through `"NO DATA"`; `GCenterY = 183, GRadius = 99` (`33 / 66 / 99 px` rings) gives `CardinalPeaks` `"BRK"` `10 px` clear margin below `"G-FORCE"`; and `drawAnalogNeedle()` trims the pointer to the outer annulus (`r = 62..91 px`) with a `#03090d` halo + `#f7fbfc` spine so zero needle pixels ever touch hero digits.
+7. **Neutral low-G coloring & quiet-cockpit visual hierarchy:**
+   - Below `0.90 g`, the G-meter no longer uses blue (which collided semantically with `Cold #37cafa` on the fluid cards and added unnecessary visual noise on straights and cooldown laps).
+   - **Live `≤ 0.90 g`:** crisp white live ball (`#f7fbfc` with dark `#03090d` halo) + crisp white `LAT` / `LONG` / `TOTAL` digits (`#edf4f7`) + neutral cool-gray fading tracer (`#b4c5cc` into `#0b141a`), so the sensor stays unmistakably **live** while keeping the baseline screen quiet.
+   - **Transition `0.90 → 1.00 g` / `≥ 1.00 g`:** blends smoothly from neutral gray into green (`#4ec496`), making cornering/braking loads pop cleanly against the achromatic rings.
+   - **`STALE` / `NO DATA`:** stays muted gray (`#b4c5cc`) plus the explicit `NO DATA` / `STALE` pill — zero ambiguity with live white digits or the live white dot.
+8. **Left G-meter & 2×2 proximity rationale (LHD ergonomics & paired oil row):**
+   - **Why the G-meter stays on the left:** The 2×2 vital cards are exception-based / peripheral alerts (`4 px` bold amber/red border + corner badge on `Warn`/`Critical`) that break through peripheral vision across the `8.8"` panel. By contrast, actively reading the G-tracer (shape, trail-braking taper, corner peak) requires *foveal* inspection—so keeping the G-meter closer to the LHD driver reduces eye travel and angular eccentricity for the higher-detail graphic.
+   - **Why `Oil Pressure` sits top-left of the 2×2 grid:** `Oil Pressure` is `#1` in `alertPolicy.priorityOrder` (the single highest-consequence engine fault). Moving it from bottom-right to top-left puts it directly beside the G-meter where the driver's gaze already sits, minimizing eccentricity for urgent alerts without flipping the G-meter.
+   - **Added proximity-compatibility benefit:** Placing `Oil Pressure` (top-left) next to `Oil Temp` (top-right) makes the two correlated oil signals **horizontally adjacent** on the top row instead of diagonal—allowing quick side-by-side cross-checking of heat-induced viscosity/pressure drop—while pairing `Coolant Temp` (bottom-left) and `Trans Temp` (bottom-right) on the bottom row. *(Note: RHD vehicles mirror driver proximity.)*
 
 ---
 

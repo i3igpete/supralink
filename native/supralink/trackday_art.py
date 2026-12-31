@@ -54,7 +54,7 @@ TD_ZONE_CRITICAL = 14
 TD_NEEDLE = 15
 TD_NOTICE_BG = 16
 
-TD_RAMP_BLUE = 17          # 17..32  (16 steps over TD_PANEL)
+TD_RAMP_NEUTRAL = 17       # 17..32  (16 steps of neutral gray over TD_PANEL, <= 0.90 g)
 TD_RAMP_MID = 33           # 33..48  (16 steps over TD_PANEL, 0.90..1.00 g midpoint)
 TD_RAMP_GREEN = 49         # 49..64  (16 steps over TD_PANEL)
 TD_RAMP_RING = 65          # 65..80  (16 steps over TD_PANEL, major ring AA)
@@ -98,7 +98,7 @@ def build_palette(tokens):
     z_warn = trackday_tokens.parse_rgb(zbg["warn"])
     z_crit = trackday_tokens.parse_rgb(zbg["critical"])
     needle = trackday_tokens.parse_rgb(c["optionalNeedle"]["analogRect"])
-    mid_g = _blend(cold, operating, 0.5)
+    mid_g = _blend(muted, operating, 0.5)
     notice_bg = (6, 13, 17)
 
     entries = [(0, 0, 0)] * 256
@@ -127,7 +127,7 @@ def build_palette(tokens):
         for step in range(1, count + 1):
             entries[base_idx + step - 1] = _blend(over_rgb, target_rgb, step / float(count))
 
-    fill_ramp(TD_RAMP_BLUE, panel, cold)
+    fill_ramp(TD_RAMP_NEUTRAL, panel, muted)
     fill_ramp(TD_RAMP_MID, panel, mid_g)
     fill_ramp(TD_RAMP_GREEN, panel, operating)
     fill_ramp(TD_RAMP_RING, panel, ring_major)
@@ -191,11 +191,12 @@ def draw_backplate(fonts, tokens):
     d.text((G_TOTAL_X, G_READOUT_LABEL_Y + 15), "TOTAL", font=bold20, fill=muted, anchor="rs")
 
     # 2x2 vital card titles (no raw hex DIDs on driving display).
+    # Oil Pressure sits top-left right beside the G-meter (alertPolicy.priorityOrder #1).
     titles = (
-        (VITAL_COL1_X, VITAL_ROW1_Y, "OIL TEMP"),
-        (VITAL_COL2_X, VITAL_ROW1_Y, "COOLANT TEMP"),
-        (VITAL_COL1_X, VITAL_ROW2_Y, "TRANS TEMP"),
-        (VITAL_COL2_X, VITAL_ROW2_Y, "OIL PRESSURE"),
+        (VITAL_COL1_X, VITAL_ROW1_Y, "OIL PRESSURE"),
+        (VITAL_COL2_X, VITAL_ROW1_Y, "OIL TEMP"),
+        (VITAL_COL1_X, VITAL_ROW2_Y, "COOLANT TEMP"),
+        (VITAL_COL2_X, VITAL_ROW2_Y, "TRANS TEMP"),
     )
     for cx, cy, title in titles:
         d.text((cx + 14, cy + 26), title, font=bold20, fill=muted, anchor="ls")
@@ -243,7 +244,7 @@ def export(fonts, out_path=DEFAULT_OUT):
         f"TD_ZONE_COLD={TD_ZONE_COLD}, TD_ZONE_OPERATING={TD_ZONE_OPERATING}, "
         f"TD_ZONE_WARN={TD_ZONE_WARN}, TD_ZONE_CRITICAL={TD_ZONE_CRITICAL}, "
         f"TD_NEEDLE={TD_NEEDLE}, TD_NOTICE_BG={TD_NOTICE_BG} }};",
-        f"enum {{ TD_RAMP_BLUE={TD_RAMP_BLUE}, TD_RAMP_MID={TD_RAMP_MID}, TD_RAMP_GREEN={TD_RAMP_GREEN}, "
+        f"enum {{ TD_RAMP_NEUTRAL={TD_RAMP_NEUTRAL}, TD_RAMP_MID={TD_RAMP_MID}, TD_RAMP_GREEN={TD_RAMP_GREEN}, "
         f"TD_RAMP_RING={TD_RAMP_RING}, TD_RAMP_NEEDLE={TD_RAMP_NEEDLE}, TD_RAMP_MINOR={TD_RAMP_MINOR}, "
         f"TD_RAMP_BG_BORDER={TD_RAMP_BG_BORDER}, TD_RAMP_PANEL_BORDER={TD_RAMP_PANEL_BORDER}, "
         f"TD_RAMP_BADGE_TEXT={TD_RAMP_BADGE_TEXT} }};",

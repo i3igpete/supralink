@@ -116,8 +116,8 @@ def load_and_validate(path=DEFAULT_TOKENS):
     gm = tokens["thresholds"]["gMeter"]
     if gm["scaleRadiusG"] != 1.5 or gm["ringsG"] != [0.5, 1.0, 1.5] or not gm["neutralRings"]:
         raise ValueError("G-meter must keep neutral 0.5 / 1.0 / 1.5 g rings at 1.5 g radius")
-    if not (0 < gm["blueMaxG"] < gm["greenRefG"] <= gm["scaleRadiusG"]):
-        raise ValueError("Invalid G-meter blue/green coaching thresholds")
+    if not (0 < gm["neutralMaxG"] < gm["greenRefG"] <= gm["scaleRadiusG"]):
+        raise ValueError("Invalid G-meter neutral/green coaching thresholds")
     if gm["defaultPersistenceSec"] not in gm["persistenceOptionsSec"]:
         raise ValueError("defaultPersistenceSec must be in persistenceOptionsSec")
 
@@ -228,7 +228,7 @@ def render_inc(tokens):
         f"static const double OIL_PRESSURE_SEGMENT_STEP_PSI = {float(oilp['segmentStepPsi']):.1f};",
         f"enum {{ OIL_PRESSURE_SEGMENTS = {oilp_segs} }};",
         "",
-        f"static const double G_BLUE_MAX = {gm['blueMaxG']};",
+        f"static const double G_NEUTRAL_MAX = {gm['neutralMaxG']};",
         f"static const double G_GREEN_REF = {gm['greenRefG']:.1f};",
         f"static const double G_SCALE_RADIUS = {gm['scaleRadiusG']};",
         f"enum {{ G_PERSISTENCE_COUNT = {len(persist_ms)}, G_DEFAULT_PERSISTENCE_INDEX = {default_persist_idx} }};",

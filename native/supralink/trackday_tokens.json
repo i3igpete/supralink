@@ -157,16 +157,18 @@
       "note": "Balanced static pair: Crit <35 PSI (2.4 bar), Warn <45 PSI (3.1 bar) on static 0-100 PSI (0-7 bar) axis (idle-gated <2,000 RPM) — zero sliding ticks and no dynamic RPM margin toggle. Verify DME 4436 abs-vs-gauge and log hot baseline on-car before shipping."
     },
     "gMeter": {
-      "blueMaxG": 0.9,
+      "neutralMaxG": 0.9,
       "greenRefG": 1.0,
       "scaleRadiusG": 1.5,
       "ringsG": [0.5, 1.0, 1.5],
       "ringLabelsG": [0.5, 1.0, 1.5],
       "neutralRings": true,
+      "lowGLiveBallColor": "#edf4f7",
+      "lowGTracerColor": "#b4c5cc",
       "tracerStyles": ["line", "dots", "ribbon", "slice"],
       "persistenceOptionsSec": [0.5, 2, 5, 10, 12],
       "defaultPersistenceSec": 5,
-      "note": "Non-alert performance reference only; 1.0 g is not a traction or tire-grip limit. SupraLink sign convention: lon < 0 = Brake (BRK up), lon > 0 = Accel (ACC down), lat < 0 = Left, lat > 0 = Right (kept intentionally pending parked-car check against driving.acceleration; trackday-hmi-guide uses +lon = BRK up)."
+      "note": "Non-alert performance reference only; 1.0 g is not a traction or tire-grip limit. Low-G (<=0.90 g) stays achromatic (crisp white live ball/digits + neutral gray fading tracer) to avoid semantic collision with Cold (#37cafa) and preserve peripheral attention for Oil Pressure / fluid alerts; blends into green (#4ec496) at >=1.00 g. Left placement minimizes LHD eye travel for active tracer evaluation; Oil Pressure sits top-left of the 2x2 grid directly beside the G-meter. SupraLink sign convention: lon < 0 = Brake (BRK up), lon > 0 = Accel (ACC down), lat < 0 = Left, lat > 0 = Right (kept intentionally pending parked-car check against driving.acceleration; trackday-hmi-guide uses +lon = BRK up)."
     }
   }
 }
