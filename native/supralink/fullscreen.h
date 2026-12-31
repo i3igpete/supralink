@@ -2,6 +2,7 @@
 #define SUPRALINK_FULLSCREEN_H
 #include "dashboard.h"
 #include "guest_io.h"
+#include "bold.h"
 
 // Optional Screen surface owned by the focused dashboard in fullscreen mode.
 // The native HMI handles CID gestures, controller focus and Back navigation.
@@ -27,8 +28,8 @@ public:
     }
     bool enabled() const { return active; }
     bool needsFocus(unsigned page) const { return cursor!=page; }
-    bool request(unsigned page) {
-        if(!active || !needsFocus(page)) return false;
+    bool request(unsigned page,bool moved=false) {
+        if(!active || (!moved && !needsFocus(page))) return false;
         detentGain=0;
         expectedGain|=1u<<page;
         expectedSelection|=1u<<page;
@@ -101,14 +102,20 @@ inline const Sprite *findSprite(unsigned id) {
 
 struct Layer {
     unsigned id,width,height;
-    unsigned char *rgba;
-    Layer():id(0),width(0),height(0),rgba(0) {}
-    void clear() { delete[] rgba; rgba=0; width=height=id=0; }
-    void resize(unsigned w,unsigned h) {
-        if(width==w && height==h) return;
-        // Each RGBA row reserves its PNG filter byte. Sprite rows inflate
-        // directly into their final storage on Screen.
-        clear(); rgba=new unsigned char[(w*4+1)*h]; width=w; height=h;
+    unsigned char *pixels;
+    bool native,indexed;
+    unsigned firstRow;
+    Layer():id(0),width(0),height(0),pixels(0),native(false),indexed(false),firstRow(0) {}
+    void clear() { firstRow=0; native=indexed=false; delete[] pixels; pixels=0; width=height=id=0; }
+    void resize(unsigned w,unsigned h,bool asIndices=false) {
+        // Keep one palette index per pixel for both topic sizes. A page
+        // change only changes the stride, even when returning to Home.
+        if(!pixels || indexed!=asIndices || (!indexed && (width!=w || height!=h))) {
+            clear();
+            pixels=new unsigned char[asIndices?(1280+1)*430:(w*4+1)*h];
+        }
+        indexed=asIndices;
+        width=w; height=h;
     }
 };
 
@@ -119,7 +126,7 @@ class View {
     bool dirty;
     int panel[2];
     unsigned short sourceX[1920];
-    uint32_t row[W];
+    uint32_t row[1280], topicColors[256];
     Layer layers[sizeof layout/sizeof *layout];
     int (*makeContext)(void**,int),(*makeWindow)(void**,void*),
         (*makeGroup)(void*,const char*),(*setName)(void*,int,int,const char*),
@@ -136,15 +143,34 @@ class View {
         return 0;
     }
     void composeRow(unsigned y) {
+        const bool full=nativePanel();
+        const unsigned columns=full?1280:W;
         memset(row,0,sizeof row);
         for(unsigned i=0;i<sizeof layers/sizeof *layers;++i) {
             const Layer &layer=layers[i];
             const Placement &pos=layout[i];
-            if(!layer.rgba || pos.x+layer.width>W || y<pos.y || y-pos.y>=layer.height) continue;
-            const unsigned char *src=layer.rgba+(y-pos.y)*(4*layer.width+1)+1;
-            unsigned char *dst=reinterpret_cast<unsigned char*>(row+pos.x);
-            if(pos.model==77 || pos.model==151) { memcpy(dst,src,4*layer.width); continue; }
-            for(unsigned x=0;x<layer.width;++x,src+=4,dst+=4) {
+            if(!layer.pixels) continue;
+            const bool stretch=full && !layer.native;
+            const unsigned sy=stretch?y*H/480:y;
+            const unsigned top=layer.native?readout::panelY(pos.y):pos.y;
+            if(sy<top+layer.firstRow || sy-top>=layer.height) continue;
+            const unsigned left=stretch?(pos.x*1280+W-1)/W:layer.native?readout::panelX(pos.x):pos.x;
+            const unsigned right=stretch?((pos.x+layer.width)*1280+W-1)/W:left+layer.width;
+            if(right>columns) continue;
+            if(layer.indexed) {
+                // Index zero is transparent on Home and on RHMI overlays.
+                const unsigned char *line=layer.pixels+(sy-top)*(layer.width+1)+1;
+                for(unsigned x=left;x<right;++x) {
+                    const unsigned k=line[stretch?sourceX[x]-pos.x:x-left];
+                    if(k) row[x]=topicColors[k];
+                }
+                continue;
+            }
+            const unsigned char *line=layer.pixels+(sy-top)*(4*layer.width+1)+1;
+            unsigned char *dst=reinterpret_cast<unsigned char*>(row+left);
+            if(!stretch && (pos.model==77 || pos.model==151)) { memcpy(dst,line,4*layer.width); continue; }
+            for(unsigned x=left;x<right;++x,dst+=4) {
+                const unsigned char *src=line+4*(stretch?sourceX[x]-pos.x:x-left);
                 const unsigned alpha=src[3];
                 if(alpha==255) memcpy(dst,src,4);
                 else if(alpha) for(unsigned c=0;c<3;++c) dst[c]=(src[c]*alpha+dst[c]*(255-alpha)+127)/255;
@@ -152,7 +178,7 @@ class View {
         }
         // The NBT Evo compositor reads B,G,R,A bytes from Screen format 8.
         // Keep PNGs in RGBA for RHMI and convert only the final, opaque row.
-        for(unsigned x=0;x<W;++x) {
+        for(unsigned x=0;x<columns;++x) {
             const uint32_t rgba=row[x];
             row[x]=0xff000000u | ((rgba&255u)<<16) | (rgba&0xff00u) | ((rgba>>16)&255u);
         }
@@ -160,6 +186,7 @@ class View {
 public:
     View():lib(0),context(0),window(0),dirty(false) {}
     bool active() const { return window!=0; }
+    bool nativePanel() const { return active() && panel[0]==1280 && panel[1]==480; }
     bool visible() const { return display.shown(); }
     void close() {
         display.close();
@@ -194,15 +221,16 @@ public:
     void image(unsigned m,unsigned id) {
         Layer *l=model(m);
         if(!active() || !l || l->id==id) return;
-        const Sprite *s=findSprite(id);
+        const Sprite *s=nativePanel()?findSprite(100000+id):0;
+        if(!s) s=findSprite(id);
         if(!s) return;
         l->resize(s->w,s->h);
         const unsigned long expected=(s->w*4+1)*s->h;
         unsigned long size=expected;
         // sprite_png emits signature + IHDR + IDAT header (41 bytes),
         // then the zlib stream, the IDAT CRC and IEND (16 bytes).
-        if(uncompress(l->rgba,&size,packed+s->offset+41,s->length-57) || size!=expected) { close(); return; }
-        l->id=id; dirty=true;
+        if(uncompress(l->pixels,&size,packed+s->offset+41,s->length-57) || size!=expected) { close(); return; }
+        l->id=id; l->native=s->id!=id; dirty=true;
     }
     // RGBA rows with their filter byte, as a sprite unpacks; a later image()
     // of any id replaces them.
@@ -210,21 +238,48 @@ public:
         Layer *l=model(m);
         if(!active() || !l) return;
         l->resize(w,h);
-        memcpy(l->rgba,rows,(w*4+1)*h);
-        l->id=0; dirty=true;
+        memcpy(l->pixels,rows,(w*4+1)*h);
+        l->id=0; l->native=false; dirty=true;
+    }
+    // Full-size topic plates are opaque. Keep their packed indices and
+    // write directly to Screen, skipping Home and RGBA expansion.
+    template<unsigned N>
+    void topic(unsigned w,unsigned h,const unsigned char *rows,const unsigned char (&palette)[N]) {
+        const bool native=nativePanel() && w==1280 && h==430;
+        if(!active() || (!native && (w!=W || h!=400)) || N>3*256) return;
+        Layer *l=model(150);
+        if(!l) return;
+        l->resize(w,h,true);
+        l->native=native;
+        // Native plates bypass composeRow and need Screen's BGRA order.
+        for(unsigned k=0;k<N/3;++k) {
+            const unsigned r=palette[3*k],g=palette[3*k+1],b=palette[3*k+2];
+            topicColors[k]=0xff000000u | (g<<8) | (native?((r<<16)|b):((b<<16)|r));
+        }
+        l->firstRow=0;
+        if(!native) {
+            const unsigned char *p=rows;
+            while(p<rows+(w+1)*h && !*p) ++p;
+            l->firstRow=(p-rows)/(w+1);
+        }
+        memcpy(l->pixels,rows,(w+1)*h);
+        dirty=true;
     }
     void indexed(unsigned m,unsigned w,unsigned h,const unsigned char *rows,
-                 const unsigned char *palette,unsigned color) {
+                 const unsigned char *palette,unsigned color,bool native=false) {
         Layer *l=model(m);
         if(!active() || !l) return;
         l->resize(w,h);
+        l->native=native;
+        l->firstRow=h;
         for(unsigned y=0;y<h;++y) for(unsigned x=0;x<w;++x) {
             unsigned k=rows[y*(w+1)+1+x];
-            unsigned char *p=l->rgba+y*(w*4+1)+1+4*x;
+            unsigned char *p=l->pixels+y*(w*4+1)+1+4*x;
             p[0]=palette?palette[k*3]:color>>16;
             p[1]=palette?palette[k*3+1]:color>>8;
             p[2]=palette?palette[k*3+2]:color;
             p[3]=palette?(k?255:0):k;
+            if(k && y<l->firstRow) l->firstRow=y;
         }
         dirty=true;
     }
@@ -237,12 +292,19 @@ public:
         void *available[2]={0,0},*pixels=0; int stride=0;
         if(getBuffers(window,37,available) || !available[0] || pointer(available[0],34,&pixels) || !pixels ||
            integer(available[0],44,&stride) || stride<panel[0]*4 || stride%4) { close(); return; }
+        const Layer* body=model(150);
         int lastRow=-1;
         for(int y=0;y<panel[1];++y) {
-            const int sourceY=y*H/panel[1];
-            if(sourceY!=lastRow) { composeRow(sourceY); lastRow=sourceY; }
             uint32_t *dst=reinterpret_cast<uint32_t*>(static_cast<unsigned char*>(pixels)+y*stride);
-            for(int x=0;x<panel[0];++x) dst[x]=row[sourceX[x]];
+            if(body && body->indexed && body->native && nativePanel() && unsigned(y)<body->height) {
+                const unsigned char* line=body->pixels+y*(body->width+1)+1;
+                for(unsigned x=0;x<body->width;++x) dst[x]=topicColors[line[x]];
+                continue;
+            }
+            const int sourceY=nativePanel()?y:y*H/panel[1];
+            if(sourceY!=lastRow) { composeRow(sourceY); lastRow=sourceY; }
+            if(nativePanel()) memcpy(dst,row,1280*4);
+            else for(int x=0;x<panel[0];++x) dst[x]=row[sourceX[x]];
         }
         const int damage[]={0,0,panel[0],panel[1]};
         if(post(window,available[0],1,damage,0) || !display.show(now,panel[0],panel[1],prepare,owner)) close();

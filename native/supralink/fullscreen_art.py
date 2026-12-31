@@ -8,9 +8,11 @@ from zipfile import ZipFile
 import zlib
 
 from PIL import Image
-from footer_layout import BUTTON_GAP, BUTTON_WIDTH, CONTENT_WIDTH, FOOTER_ACTIONS, button_left
+from footer_layout import BUTTON_GAP, BUTTON_WIDTH, CONTENT_WIDTH, FOOTER_ACTIONS, TAB_ACTIONS, button_left
 from swipe_widget import WIDGET_NAME
 from notice_art import OK_BUTTON
+from mhd_art import TILES
+from mhd_menu import BODY_TARGETS
 
 
 def add_view(app):
@@ -58,13 +60,20 @@ def build(payload, dest):
         out.write("static const unsigned char packed[]={\n")
         for key in sorted(int(Path(n).stem) for n in images.namelist()):
             img = Image.open(BytesIO(images.read(f"{key}.png"))).convert("RGBA")
-            data = sprite_png(img)
-            specs.append((key, img.width, img.height, offset, len(data)))
-            for i in range(0, len(data), 64):
-                out.write(",".join(map(str, data[i:i+64])) + ",\n")
-            offset += len(data)
+            # Resample fixed artwork once, never on the telemetry thread.
+            # Keep original sprites for RHMI, other panels and marked bars.
+            variants = [(key, img)]
+            if key in (5100,5101) or 51800 <= key <= 51891 or 52000 <= key <= 52043:
+                size = (round(img.width*1280/1172), round(img.height*480/446))
+                variants.append((key+100000, img.resize(size, Image.Resampling.LANCZOS)))
+            for sprite_id, sprite in variants:
+                data = sprite_png(sprite)
+                specs.append((sprite_id, sprite.width, sprite.height, offset, len(data)))
+                for i in range(0, len(data), 64):
+                    out.write(",".join(map(str, data[i:i+64])) + ",\n")
+                offset += len(data)
         out.write("};\nstatic const Sprite sprites[]={\n")
-        for spec in specs:
+        for spec in sorted(specs):
             out.write("{%d,%d,%d,%d,%d},\n" % spec)
         out.write("};\nstatic const Placement layout[]={\n")
         for img in state.findall("components/image"):
@@ -85,12 +94,22 @@ def build(payload, dest):
         x0, y0, x1, y1 = OK_BUTTON
         rect = (x0 + 24, y0 + 13, x1 - x0, y1 - y0)
         out.write("static const ButtonBounds noticeOK={326,{%s},{%s}};\n" % tuple(bounds(rect)))
-        # The footer buttons with Head unit stats shown: six tabs, centred.
-        out.write("static const ButtonBounds statsFooterBounds[]={\n")
-        for tab in range(len(FOOTER_ACTIONS)):
-            left = button_left(tab, len(FOOTER_ACTIONS), CONTENT_WIDTH) - BUTTON_GAP // 2
-            rect = (left + 24, 413, BUTTON_WIDTH + BUTTON_GAP, 46)
-            out.write("{%d,{%s},{%s}},\n" % (350 + tab, *bounds(rect)))
+        # Footer tab bounds by list length (five dashboard tabs plus none, one
+        # or both optional pages, page_list.h) and tab position, centred.
+        base, most = len(TAB_ACTIONS), len(FOOTER_ACTIONS)
+        out.write("static const ButtonBounds footerBounds[%d][%d]={\n" % (most - base + 1, most))
+        for count in range(base, most + 1):
+            rows = []
+            for slot in range(most):
+                left = button_left(min(slot, count - 1), count, CONTENT_WIDTH) - BUTTON_GAP // 2
+                rect = (left + 24, 413, BUTTON_WIDTH + BUTTON_GAP, 46)
+                rows.append("{0,{%s},{%s}}" % tuple(bounds(rect)))
+            out.write("{" + ",".join(rows) + "},\n")
+        out.write("};\n")
+        # On the tuning page the Overview body targets cover its tiles (mhd_menu.py).
+        out.write("static const ButtonBounds tileBounds[]={\n")
+        for j, (x, y, w, h) in enumerate(TILES):
+            out.write("{%d,{%s},{%s}},\n" % (BODY_TARGETS + j, *bounds((x + 24, y + 13, w, h))))
         out.write("};\n")
 
 

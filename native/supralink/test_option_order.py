@@ -2,6 +2,7 @@ import unittest
 from pathlib import Path
 from xml.etree import ElementTree as ET
 
+from color_menu import add_display_options
 from option_order import FOLDERS, OPTIONS, folder_of, order_options
 
 PAYLOAD = Path(__file__).resolve().parents[2] / "installer/payload/SupraLink"
@@ -27,9 +28,31 @@ class OptionOrderTest(unittest.TestCase):
         options = self.app.find("hmiStates/hmiState[@id='100']/optionComponents")
         self.assertEqual([row.get("text") for row in options], [
             "SupraLink on full screen", "Reset peak values", "Display", "Alerts and limits",
-            "Developers options"])
-        self.assertEqual(self.contents(5200), ["Units", "Color coding", "Peak markers"])
+            "Tuning options", "Developers options"])
+        self.assertEqual(self.contents(5200), ["Units", "Color coding", "Peak markers", "Fonts", "Trackday"])
         self.assertEqual(self.contents(5210), ["Warning limits", "Tire profile", "Shift lights"])
+
+    def test_display_fonts_opens_two_native_choices_and_returns_to_display(self):
+        generated, _ = app_with("Units")
+        ET.SubElement(generated, "models")
+        add_display_options(generated)
+        order_options(generated)
+        for app in (generated, self.app):
+            display = app.find("hmiStates/hmiState[@id='5200']/components")
+            button = display.find("button[@text='Fonts']")
+            self.assertIsNotNone(button)
+            action = app.find(f"actions/hmiAction[@id='{button.get('action')}']")
+            state = app.find(f"hmiStates/hmiState[@id='{action.get('target')}']")
+            self.assertEqual((state.get("id"), state.get("parentId")), ("5800", "5200"))
+            rows = list(state.find("components"))
+            self.assertEqual([(r.tag, r.get("text"), r.get("action"), r.get("model")) for r in rows], [
+                ("radiobutton", "Standard", "5805", "5807"),
+                ("radiobutton", "GT7 Bold", "5806", "5808")])
+            for row in rows:
+                self.assertIsNotNone(app.find(f"models/raBoolModel[@id='{row.get('model')}']"))
+                self.assertIsNotNone(app.find(f"actions/raAction[@id='{row.get('action')}']"))
+            for row in [button, *rows]:
+                self.assertIsNotNone(app.find(f"models/raPreviewModel[@id='{row.get('previewModel')}']"))
 
     def test_folders_open_from_options_and_their_menus_step_back_to_them(self):
         options = self.app.find("hmiStates/hmiState[@id='100']/optionComponents")
@@ -44,6 +67,33 @@ class OptionOrderTest(unittest.TestCase):
                 if opener is not None:
                     menu = self.app.find(f"hmiStates/hmiState[@id='{opener.get('target')}']")
                     self.assertEqual(menu.get("parentId"), str(state), row.get("text"))
+
+    def test_platform_rows_expand_in_place_with_context_help(self):
+        rows = self.app.find("hmiStates/hmiState[@id='5300']/components")
+        self.assertIsNotNone(rows)
+        self.assertEqual([r.get("text") for r in rows if r.tag == "radiobutton"],
+                         ["Stock", "MHD+", "bootmod3", "MG Flasher"])
+        self.assertLessEqual(len(rows), 60)
+        current = -1
+        counts = [0]*4
+        for row in rows:
+            if row.tag == "radiobutton":
+                current += 1
+            elif row.tag == "button":
+                counts[current] += 1
+                link = self.app.find(f"actions/hmiAction[@id='{row.get('action')}']")
+                if link is not None:
+                    self.assertEqual(self.app.find(f"hmiStates/hmiState[@id='{link.get('target')}']").get("parentId"), "5300")
+            if row.tag != "label":
+                self.assertIsNotNone(self.app.find(f"models/raPreviewModel[@id='{row.get('previewModel')}']"))
+        self.assertEqual(counts, [0, 3, 5, 11])
+
+    def test_refresh_rows_show_the_status_models_with_idle_prompts(self):
+        rows = self.app.find("hmiStates/hmiState[@id='5300']/components")
+        for refresh, model in (("Read current map", "4512"), ("Refresh current settings", "4712")):
+            index = next(i for i, row in enumerate(rows) if row.get("text") == refresh)
+            status = rows[index + 1]
+            self.assertEqual((status.tag, status.get("model")), ("label", model))
 
     def test_developers_options_start_with_the_data_source(self):
         developers = self.app.find("hmiStates/hmiState[@id='4270']/components")

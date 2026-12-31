@@ -10,6 +10,12 @@ extern "C" int snprintf(char*,__SIZE_TYPE__,const char*,...);
 #include "peak_markers.h"
 #include "head_unit_stats.h"
 #include "free_notice.h"
+#include "trackday_values.h"
+#include "g_trace.h"
+#include "mhd_view.h"
+#include "bm3_view.h"
+#include "mg_view.h"
+#include "tuning_option.h"
 namespace topics {
 enum { WIDTH=1172, HEIGHT=400, PIXELS=WIDTH*HEIGHT };
 enum PageMotion { Slide, Immediate };
@@ -20,6 +26,7 @@ struct Slot { int page,kind,key,x,y,width,size; double low,high; };
 struct Glyph { unsigned offset,width; };
 struct Backplate { const unsigned char* data; unsigned size; };
 #include "topic_atlas.inc"
+#include "trackday_atlas.inc"
 }
 #include "topic_values.h"
 namespace topics {
@@ -29,8 +36,24 @@ inline double barFromPsi(double psi) { return psi/14.5038; }
 static const double BAR_SCALE_TOP_PSI=6*14.5038;
 // The oil pressure margin bar spans -15 to +45 PSI, in metric -1 to +3 bar.
 static const double BAR_MARGIN_LOW_PSI=-1*14.5038, BAR_MARGIN_HIGH_PSI=3*14.5038;
+static const char crankAngleUnit[]="^CA";
 struct Screen {
-    unsigned char back[PIXELS], next[PIXELS], prior[PIXELS], raw[PIXELS+HEIGHT], png[PIXELS+4096];
+    enum { PanelWidth=1280, PanelHeight=430, Capacity=PanelWidth*PanelHeight };
+    unsigned char back[Capacity], next[Capacity], prior[PIXELS], raw[Capacity+PanelHeight], png[PIXELS+4096];
+    int width,height;
+    int px(int x) const { return width==WIDTH?x:readout::panelX(x); }
+    int py(int y) const { return height==HEIGHT?y:readout::panelY(y); }
+    // Dashboard selections are immediate. Slides and PNG output use RHMI dimensions.
+    void setPanel(bool enabled) {
+        const bool large=enabled && !notice.visible && page>=OIL_PAGE && page<=G_METER_PAGE;
+        if(large==(width==PanelWidth)) return;
+        width=large?int(PanelWidth):int(WIDTH);
+        height=large?int(PanelHeight):int(HEIGHT);
+        direction=0;
+        backgroundPage=-2;
+        force=true;
+        hasFrame=false;
+    }
     int page, direction, backgroundPage;
     uint64_t began;
     snapshot painted;
@@ -49,16 +72,33 @@ struct Screen {
     bool filteringLoad, trackingLoad;
     unsigned pendingColor;
     // Footer tabs: footer_layout.py places the buttons BUTTON_PITCH apart,
-    // centred: FOOTER_TABS of them, or one more with Head unit stats shown.
-    enum { FOOTER_TABS=G_METER_PAGE+1, FOOTER_LEFT=(WIDTH-(FOOTER_TABS*64+(FOOTER_TABS-1)*32))/2, BUTTON_PITCH=96 };
-    unsigned char markers[hustats::MAX_TABS], paintedMarkers[hustats::MAX_TABS];
-    int tabs, paintedTabs;
+    // centred: FOOTER_TABS of them, and one more for each optional page the
+    // list holds (page_list.h). Markers are indexed by tab position.
+    enum { FOOTER_TABS=LAST_PAGE+1, FOOTER_LEFT=(WIDTH-(FOOTER_TABS*64+(FOOTER_TABS-1)*32))/2, BUTTON_PITCH=96 };
+    unsigned char markers[pagelist::MAX_TABS], paintedMarkers[pagelist::MAX_TABS];
+    unsigned list, paintedList;
+    int tabs() const { return pagelist::tabs(list); }
     // Head unit stats (set by the plugin): what the page shows.
     const hustats::View* stats;
     unsigned long statsHash;
+    const trackday::GTrace* trackdayTrace;
+    unsigned long trackdayHash;
+    uint64_t trackdayNextAlertMs;
+    trackday::DigitHold trackdayHold[7];
+    trackday::FluidAlertFilter trackdayFluidFilter[3];
+    trackday::OilPressureAlertFilter trackdayOilpFilter;
     freenotice::Notice notice;
     enum ConnectionIssue { NoIssue, EnetUnavailable, AutoUnavailable, NoReadings, MultipleGateways };
     ConnectionIssue connectionIssue;
+    // A page acknowledgement includes the target too. Only a usable read
+    // on this particular ENET session proves that it is a live gateway.
+    enet_target liveGateway;
+    unsigned gatewayGeneration;
+    uint64_t gatewayReadAt;
+    void forgetGateway() { gatewayReadAt=0; }
+    const unsigned char* connectedGateway(uint64_t now) const {
+        return factory_fresh(gatewayReadAt,now,DIAGNOSTIC_TTL_MS) ? liveGateway.ip : 0;
+    }
     // Keep the failed link eligible for recovery after the dashboard notice fades.
     bool showEnetNotice;
     uint64_t enetNoticeUntil;
@@ -75,14 +115,26 @@ struct Screen {
         }
     }
     void clearConnectionStatus() {
+        forgetGateway();
         if(showEnetNotice) force=true;
         connectionIssue=NoIssue;
         showEnetNotice=false;
         enetNoticeUntil=0;
     }
     void connectionStatus(const snapshot& s,bool automatic) {
+        if(s.link_generation!=gatewayGeneration ||
+           (s.recent_tires & (SNAPSHOT_DME_MOST | SNAPSHOT_ENET_FAILED))) forgetGateway();
         if(!(s.recent_tires & SNAPSHOT_ENET_FAILED)) {
-            if(s.valid & s.updated) clearConnectionStatus();
+            if(s.valid & s.updated) {
+                clearConnectionStatus();
+                if(!(s.recent_tires & SNAPSHOT_DME_MOST) && s.enet.ip[0] &&
+                   (s.enet.source==ENET_CONFIGURED || s.enet.source==ENET_DEFAULT ||
+                    s.enet.source==ENET_DISCOVERED)) {
+                    liveGateway=s.enet;
+                    gatewayGeneration=s.link_generation;
+                    gatewayReadAt=s.time;
+                }
+            }
             return;
         }
         const ConnectionIssue issue=(s.recent_tires & SNAPSHOT_ENET_AMBIGUOUS) ?
@@ -92,19 +144,67 @@ struct Screen {
         if(showEnetNotice && connectionIssue!=issue) force=true;
         connectionIssue=issue;
     }
+    // Last explicit tuning request only. Dashboard ENET and MOST have their own state.
+    enum TuningRoute { OnDemand, Pending, Replied, Unavailable, Ambiguous, CheckResult };
+    TuningRoute tuningRoute;
+    // A blocked tap must not replace the worker result shared with Options.
+    uint64_t tileLockNoticeUntil;
+    void showTileLockNotice(uint64_t now) {
+        tileLockNoticeUntil=now+3500;
+        force=true;
+    }
+    void clearTileLockNotice() {
+        if(tileLockNoticeUntil) force=true;
+        tileLockNoticeUntil=0;
+    }
+    void paintTuningRoute() {
+        const char* text=tuningRoute==Pending?"HSFZ requesting":
+                         tuningRoute==Replied?"HSFZ last reply OK":
+                         tuningRoute==Unavailable?"HSFZ unavailable":
+                         tuningRoute==Ambiguous?"HSFZ multiple gateways":
+                         tuningRoute==CheckResult?"HSFZ check result":"HSFZ on demand";
+        const int band=tuningRoute==Replied?2:tuningRoute==Unavailable || tuningRoute==Ambiguous?4:
+                       tuningRoute==OnDemand?0:3;
+        label(180,22,19,band,text,250);
+    }
     enum { NOTICE_BACKGROUND=-1 };
-    int footerLeft() const { return (WIDTH-(tabs*64+(tabs-1)*32))/2; }
-    Screen():page(0),direction(0),backgroundPage(0),began(0),painted(),lastHash(0),meterHash(0),hasFrame(false),force(true),
+    // MHD+ (set by the plugin): the last requests and what the DME accepted.
+    const mhdui::View* mhd;
+    unsigned long mhdHash;
+    // Bootmod3 (set by the plugin): the reported map and the last requests.
+    // It takes the MHD+ page when the driver chooses bootmod3 (tuning_option.h).
+    const bm3ui::View* bm3;
+    // MG Flasher (set by the plugin): the settings read or verified, likewise.
+    const mgui::View* mg;
+    int footerLeft() const { return (WIDTH-(tabs()*64+(tabs()-1)*32))/2; }
+    Screen():width(WIDTH),height(HEIGHT),page(0),direction(0),backgroundPage(0),began(0),painted(),lastHash(0),meterHash(0),hasFrame(false),force(true),
              bar(false),boostPeakPsi(0),paintedBoostPeakPsi(0),paintedUnits(-1),staleChannels(0),paintedStale(0),watch(0),paintedRevision(0),filteringLoad(false),trackingLoad(false),pendingColor(0),
-             tabs(FOOTER_TABS),paintedTabs(FOOTER_TABS),stats(0),statsHash(0),connectionIssue(NoIssue),
-             showEnetNotice(false),enetNoticeUntil(0) {
+             list(0),paintedList(0),stats(0),statsHash(0),trackdayTrace(0),trackdayHash(0),trackdayNextAlertMs(0),connectionIssue(NoIssue),
+             liveGateway(),gatewayGeneration(0),gatewayReadAt(0),
+             showEnetNotice(false),enetNoticeUntil(0),tuningRoute(OnDemand),tileLockNoticeUntil(0),mhd(0),mhdHash(0),bm3(0),mg(0) {
         memset(next,0,PIXELS); memset(back,0,PIXELS);
         memset(markers,0,sizeof markers); memset(paintedMarkers,0,sizeof paintedMarkers);
     }
+    const unsigned char* activePalette() const {
+        return (page==TRACKDAY_PAGE && !notice.visible) ? trackdayPalette : palette;
+    }
+    void resetTrackdayState() {
+        trackdayHash=0;
+        trackdayNextAlertMs=0;
+        for(unsigned i=0;i<sizeof trackdayHold/sizeof trackdayHold[0];++i)
+            trackdayHold[i].reset();
+        for(unsigned i=0;i<sizeof trackdayFluidFilter/sizeof trackdayFluidFilter[0];++i)
+            trackdayFluidFilter[i].reset();
+        trackdayOilpFilter.reset();
+    }
     void select(int target,uint64_t now,PageMotion motion=Slide) {
-        if(target<0 || target>=int(sizeof art/sizeof art[0]) || target==page) return;
+        if(target<0 || target>=pagelist::MAX_TABS || target==page) return;
+        if(page==TRACKDAY_PAGE || target==TRACKDAY_PAGE) {
+            motion=Immediate;
+            resetTrackdayState();
+        }
         direction=0;
-        if(motion==Slide) {
+        if(motion==Slide && width==WIDTH) {
             // Continue an interrupted slide from the last visible frame.
             if(hasFrame) {
                 for(unsigned y=0;y<HEIGHT;++y)
@@ -112,12 +212,14 @@ struct Screen {
             } else memcpy(prior,next,PIXELS);
             direction=target>page?1:-1;
         }
+        clearTileLockNotice();
         page=target; began=now; force=true;
     }
     static unsigned ink(int band,int shade=16) { return 145+16*band+shade-1; }
     void rect(int x,int y,int w,int h,int color) {
         if(w<=0 || h<=0 || x<0 || y<0 || x+w>WIDTH || y+h>HEIGHT) return;
-        for(int i=0;i<h;++i) memset(next+(y+i)*WIDTH+x,color,w);
+        const int left=px(x), span=px(x+w)-left, bottom=py(y+h);
+        for(int i=py(y);i<bottom;++i) memset(next+i*width+left,color,span);
     }
     // Bars share one shape: the corners are cut by two pixels and one pixel,
     // which rounds the ends of the 11 and 15 px tracks without antialiasing.
@@ -331,6 +433,17 @@ struct Screen {
     // The last row of a digit drawn at size from its top (font rows 12-58 of 64).
     static int baseRow(int size) { return (59*size+63)/64-1; }
     int label(int x,int y,int size,int band,const char* s,int available,int shade=16) {
+        if(page<=G_METER_PAGE && !notice.visible) {
+            if(size<=0 || available<=0 || !*s || x<0 || y<0) return 0;
+            const readout::Run run=textRun(s,size);
+            const int base=py(y+baseRow(size)+1);
+            if(base<run.ascent || base-run.ascent+run.height>height || x>=WIDTH) return 0;
+            int used=width==WIDTH?run.width:(run.width*WIDTH+640)/1280;
+            if(used>available) used=available;
+            if(used>WIDTH-x) used=WIDTH-x;
+            run.paint(next,width,px(x),base,px(x+used)-px(x),band,shade);
+            return used;
+        }
         size=fit(s,size,available);
         if(size<1) return 0;
         int start=x;
@@ -408,7 +521,7 @@ struct Screen {
                 }
             }
             if(v.median.ok) number(text,sizeof text,v.median.value,1);
-            rightValue(s,v.median.ok?text:"--",v.median.ok?5:0,"^KW");
+            rightValue(s,v.median.ok?text:"--",v.median.ok?5:0,crankAngleUnit);
             return;
         }
         if(s.kind==SPREAD) {
@@ -421,15 +534,14 @@ struct Screen {
                 if(!i || d.value<low) low=d.value;
                 if(!i || d.value>high) high=d.value;
             }
-            char degrees[24];
-            if(all) { number(degrees,sizeof degrees,high-low,1); snprintf(text,sizeof text,"%s^",degrees); }
-            rightValue(s,all?text:"--",all?5:0,"");
+            if(all) degreeValue(s,high-low,5);
+            else rightValue(s,"--",0,"");
             return;
         }
         if(s.kind==RIGHTVALUE) {
             if(a.ok) number(text,sizeof text,n,1);
             // No room for a separate tag: a held value names itself in place of the unit.
-            rightValue(s,a.ok?text:"--",c,a.stale?"STALE":"^KW",a.stale?3:0);
+            rightValue(s,a.ok?text:"--",c,a.stale?"STALE":crankAngleUnit,a.stale?3:0);
             return;
         }
         if(s.kind==BAR || s.kind==SIGNEDBAR) {
@@ -463,33 +575,48 @@ struct Screen {
             }
             Reading delta=v.deviation[k-IGN_FIRE_ANGLE_CYL_1];
             if(!delta.ok && a.stale) { label(s.x,s.y+(s.size-19)/2,19,3,"STALE",s.width); return; }
-            if(delta.ok) {
-                char degrees[24];
-                number(degrees,sizeof degrees,delta.value,1,true);
-                snprintf(text,sizeof text,"~ %s^",degrees);
-            }
-            else snprintf(text,sizeof text,"--");
-            label(s.x,s.y,s.size,c,text,s.width); return;
+            if(delta.ok) degreeValue(s,delta.value,c);
+            else numberColumn(s.x,s.y,s.size,c,"--",s.width);
+            return;
         }
         // Amber legend ticks: the calculated minimum and the pump target mark their bars.
         if(page==OIL_PAGE && (k==OIL_PRESSURE_MIN || k==TURBO_PUMP_TARGET_RPM)) rect(s.x,s.y-20,3,13,ink(3));
         const char* unit=valueText(text,sizeof text,a,k,fahrenheit);
-        if(s.kind==ROWVALUE) {
-            // A held value names itself in place of the unit. The unit sits on
-            // the baseline of the number, also when the number shrinks to fit.
-            const char* tag=a.stale?"STALE":unit;
-            const int room=s.width-8-measure(tag,18), base=s.y+baseRow(s.size);
-            const int size=fit(text,s.size,room);
-            const int used=label(s.x,base-baseRow(size),size,c,text,room);
-            label(s.x+used+8,base-baseRow(18),18,a.stale?3:0,tag,s.width-used-8);
+        // Align decimals and units across cylinders. A held angle already
+        // has its STALE tag in the Now column.
+        if(k>=IGN_FIRE_ANGLE_CYL_1 && k<=IGN_FIRE_ANGLE_CYL_6) {
+            rightValue(s,text,c,unit,0,17);
             return;
         }
-        int available=s.width;
-        if(a.stale && !(k>=IGN_FIRE_ANGLE_CYL_1 && k<=IGN_FIRE_ANGLE_CYL_6))
-            available-=staleTag(s.x+s.width,s.y+s.size*43/100);
-        int used=label(s.x,s.y,s.size,c,text,available*76/100);
-        int small=s.size/3; if(small<18) small=18;
-        label(s.x+used+8,s.y+s.size*43/100,small,0,unit,available-used-8);
+        const bool narrow=s.kind==ROWVALUE && page==INTAKE_PAGE;
+        if(a.stale && s.kind==VALUE) {
+            // The three narrow Cooling columns have a spare line below
+            // the reading. Keep the same layout for both Oil cards.
+            if(page==OIL_PAGE) label(s.x,s.y+30,16,3,"STALE",s.width);
+            else label(s.x+s.width-60,s.y+baseRow(s.size)-baseRow(19),19,3,"STALE",60);
+        }
+        const bool compact=narrow && (k==RAIL_PRESSURE || k==PEAK_FUEL_FLOW || k==INTAKE_MANIFOLD_PRESSURE);
+        value(s.x,s.y,s.size,s.width,text,c,unit,a.stale && s.kind==ROWVALUE,narrow,compact);
+    }
+    // Reserve a number column from the format, never from the current sample.
+    void value(int x,int y,int size,int room,const char* text,int band,const char* unit,bool stale,
+               bool narrow=false,bool compact=false,const char* sample="8888") {
+        const char* tag=stale?"STALE":unit;
+        const int small=stale?15:narrow?16:17;
+        const bool smaller=readout::boldEnabled() && (compact || stale);
+        const int gap=smaller?8:stale || narrow?5:8;
+        if(narrow) room-=7; // Preserve clearance before the bar.
+        const int base=y+baseRow(size);
+        const int tagWidth=*tag?measure(tag,small):0;
+        const int tail=*tag?gap+tagWidth:0;
+        const int digits=smaller?(stale?(size>22?22:size):size-2):
+                         stale && size>23 && measure(text,size)>room-tail?23:size;
+        const int top=base-baseRow(digits);
+        if(!*tag) { label(x,top,digits,band,text,room); return; }
+        const int nominal=measure(sample,size);
+        const int field=nominal<room-tail?nominal:room-tail;
+        numberColumn(x,top,digits,band,text,field);
+        label(x+field+gap,base-baseRow(small),small,stale?3:0,tag,tagWidth);
     }
     // The text of a reading and its unit.
     const char* valueText(char* text,unsigned capacity,const Reading& a,int k,bool fahrenheit) const {
@@ -502,7 +629,7 @@ struct Screen {
         } else if(k==RPM || k==TURBO_PUMP_SPEED_RPM || k==TURBO_PUMP_TARGET_RPM) unit="RPM";
         else if(k==TURBO_PUMP_CURRENT_AMPS) { unit="A"; decimals=1; }
         else if(k==FAN_REQUEST_PERCENT) unit="%";
-        else if(k>=IGN_FIRE_ANGLE_CYL_1 && k<=IGN_TORQUE_TARGET_ANGLE) { unit="^KW"; decimals=1; }
+        else if(k>=IGN_FIRE_ANGLE_CYL_1 && k<=IGN_TORQUE_TARGET_ANGLE) { unit=crankAngleUnit; decimals=1; }
         else if(k==LAMBDA) decimals=2;
         else if(k==PEAK_FUEL_FLOW) {
             unit=bar?"kg/h":"lb/h";
@@ -539,14 +666,28 @@ struct Screen {
         for(int j=0;j<5;++j) rect(cx-4+j,top-11+j,9-2*j,1,ink(0));
     }
     void pointer(const Slot& s,double f) { pointerAt(s.x+int(f*(s.width-3))+1,s.y); }
+    void numberColumn(int x,int y,int size,int band,const char* text,int room) {
+        const int w=measure(text,size);
+        label(x+(w<room?room-w:0),y,size,band,text,room);
+    }
+    // Keep the degree mark outside the width-limited run. Only the digits
+    // should compress when a signed deviation gains another digit.
+    void degreeValue(const Slot& s,double angle,int band) {
+        char digits[24];
+        number(digits,sizeof digits,angle,1,s.kind!=SPREAD);
+        const int start=s.kind==DELTA?label(s.x,s.y,s.size,band,"~",s.width)+8:0;
+        const int degree=measure("^",s.size);
+        const int end=s.x+s.width-degree;
+        numberColumn(s.x+start,s.y,s.size,band,digits,end-s.x-start-2);
+        label(end,s.y,s.size,band,"^",degree);
+    }
     // A value and its unit, ending at the right edge of the slot.
-    void rightValue(const Slot& s,const char* text,int band,const char* unit,int unitBand=0) {
-        const int small=s.size/3<18?18:s.size/3;
-        const int tail=unit[0]?8+measure(unit,small):0;
-        int x=s.x+s.width-tail-measure(text,s.size);
-        if(x<s.x) x=s.x;
-        x+=label(x,s.y,s.size,band,text,s.width-tail);
-        if(unit[0]) label(x+8,s.y+s.size*43/100,small,unitBand,unit,WIDTH);
+    void rightValue(const Slot& s,const char* text,int band,const char* unit,int unitBand=0,int unitSize=18) {
+        const int unitWidth=unit[0]?measure(unit,unitSize):0;
+        const int unitX=s.x+s.width-unitWidth;
+        const int room=s.width-(unit[0]?8+unitWidth:0);
+        numberColumn(s.x,s.y,s.size,band,text,room);
+        if(unit[0]) label(unitX,s.y+baseRow(s.size)-baseRow(unitSize),unitSize,unitBand,unit,unitWidth);
     }
     // Ignition deviation bars: the median is the centre line, at least
     // s.high degrees each side and wider when the critical limit needs it.
@@ -651,7 +792,6 @@ struct Screen {
         pointer(*b,scale(n,low,high));
     }
     void paintPeaks(bool fahrenheit) {
-        char value[24];
         switch(page) {
         case OIL_PAGE:
         case INTAKE_PAGE:
@@ -663,12 +803,9 @@ struct Screen {
             for(int i=0;i<6;++i) {
                 const Slot* s=slot(DRIVEMIN,IGN_FIRE_ANGLE_CYL_1+i);
                 if(!s) continue;
-                if(!watch->hasRetard(i)) { label(s->x,s->y,s->size,0,"--",s->width); continue; }
+                if(!watch->hasRetard(i)) { numberColumn(s->x,s->y,s->size,0,"--",s->width); continue; }
                 const double d=watch->retard(i);
-                char degrees[16];
-                number(degrees,sizeof degrees,d,1,true);
-                snprintf(value,sizeof value,"%s^",degrees);
-                label(s->x,s->y,s->size,valuedisplay::band(limits::ignition(d)),value,s->width);
+                degreeValue(*s,d,valuedisplay::band(limits::ignition(d)));
                 const Slot* b=slot(ZONEBAR,IGN_FIRE_ANGLE_CYL_1+i);
                 if(b && peakmarkers::shown()) pointerAt(b->x+zoneX(*b,d),b->y);
                 if(worst<0 || d<watch->retard(worst)) worst=i;
@@ -677,10 +814,8 @@ struct Screen {
             if(!s) break;
             if(worst<0) { rightValue(*s,"--",0,""); break; }
             const double d=watch->retard(worst);
-            char degrees[16], name[]="Cylinder 1";
-            number(degrees,sizeof degrees,d,1,true);
-            snprintf(value,sizeof value,"%s^",degrees);
-            rightValue(*s,value,valuedisplay::band(limits::ignition(d)),"");
+            char name[]="Cylinder 1";
+            degreeValue(*s,d,valuedisplay::band(limits::ignition(d)));
             name[sizeof name-2]=char('1'+worst);   // worst is 0..5
             label(s->x,s->y+34,16,0,name,s->width);
             break;
@@ -689,24 +824,41 @@ struct Screen {
     }
     // Footer warning markers: a short bar above each footer tab.
     void paintMarkers() {
-        for(int i=0;i<tabs && i<hustats::MAX_TABS;++i)
+        for(int i=0;i<tabs() && i<pagelist::MAX_TABS;++i)
             if(markers[i]) pill(footerLeft()+BUTTON_PITCH*i+8,HEIGHT-5,48,4,ink(markers[i]));
     }
     // Held readings that carry the STALE tag: none with Options > Developers options > Show STALE off.
     uint64_t shownStale() const { return valuedisplay::showStale()?staleChannels:0; }
-    int staleTag(int right,int y) {
-        label(right-60,y,19,3,"STALE",60);
-        return 66;
-    }
     void paintMeter(const gm::View&);
     void paintStats(const hustats::View&);
+    void paintTrackday(const snapshot& data,uint64_t stale,bool fahrenheit,uint64_t now);
+    void paintMhd(const snapshot&,const mhdui::View&);
+    void paintBm3(const bm3ui::View&);
+    void paintMg(const mgui::View&);
+    void statusLines(int x,int y,int band,const char* text,int available);
     void statsBar(int row,unsigned char filled,unsigned char band);
+    readout::Run textRun(const char* s,int size) const {
+        // Scale ticks stay in the label face. Values use the custom digits,
+        // including their signs, delta prefix, comma and degree suffix.
+        const bool degree=*s=='^' && !s[1];
+        const bool numeric=size>13 && ((*s>='0' && *s<='9') || *s=='-' || *s=='+' || *s=='~' || degree);
+        if(!numeric) return readout::Run(s,py(size),readout::Label);
+        if(!readout::boldEnabled()) return readout::Run(s,py(size),readout::Standard);
+        int cap=(py(size)*705+500)/1000;
+        if(page==IGNITION_PAGE && size<=24 && (*s=='~' || *s=='+' || *s=='-' || degree)) --cap;
+        return readout::Run(s,cap,readout::Custom);
+    }
     int measure(const char* s,int size) const {
+        if(page<=G_METER_PAGE && !notice.visible) {
+            int n=textRun(s,size).width;
+            return width==WIDTH?n:(n*WIDTH+640)/1280;
+        }
         int width=0;
         for(;*s;++s) width+=(font[glyph(*s)].width*size+32)/64;
         return width;
     }
     bool render(const snapshot& data,bool fahrenheit,uint64_t now,const gm::View* meter=0) {
+        if(tileLockNoticeUntil && now>=tileLockNoticeUntil) clearTileLockNotice();
         if(notice.visible && backgroundPage==NOTICE_BACKGROUND && hasFrame && !force) return false;
         if(showEnetNotice && !notice.visible) {
             if(!enetNoticeUntil) enetNoticeUntil=now+5000;
@@ -762,22 +914,54 @@ struct Screen {
             if(hash!=statsHash) changed=true;
             statsHash=hash;
         }
-        for(int i=0;i<hustats::MAX_TABS;++i) if(markers[i]!=paintedMarkers[i]) changed=true;
-        if(tabs!=paintedTabs) changed=true;
+        if(page==TRACKDAY_PAGE) {
+            struct {
+                trackday::Config cfg;
+                uint64_t bucket;
+                bool showStale;
+                bool pendingConfirmReached;
+                trackday::GTrace::Signature gSig;
+            } tdState;
+            __builtin_memset(&tdState,0,sizeof tdState);
+            tdState.cfg=trackday::currentConfig();
+            tdState.bucket=now/uint64_t(trackday::DIGIT_HOLD_MS);
+            tdState.showStale=valuedisplay::showStale();
+            tdState.pendingConfirmReached=(trackdayNextAlertMs!=0 && now>=trackdayNextAlertMs);
+            if(trackdayTrace)
+                trackdayTrace->signature(now,tdState.showStale,tdState.gSig);
+            if(tdState.gSig.band==trackday::BandOperating && tdState.gSig.count>1)
+                tdState.bucket=now/50u;
+            const unsigned long hash=crc32(0,(const unsigned char*)&tdState,sizeof tdState);
+            if(hash!=trackdayHash) changed=true;
+            trackdayHash=hash;
+        }
+        if(page==pagelist::MHD_PAGE) {
+            const unsigned long hash=bm3ui::shown()?(bm3?crc32(0,(const unsigned char*)bm3,sizeof *bm3):0):
+                                     mgui::shown()?(mg?crc32(0,(const unsigned char*)mg,sizeof *mg):0):
+                                     mhd?crc32(0,(const unsigned char*)mhd,sizeof *mhd):0;
+            if(hash!=mhdHash) changed=true;
+            mhdHash=hash;
+        }
+        for(int i=0;i<pagelist::MAX_TABS;++i) if(markers[i]!=paintedMarkers[i]) changed=true;
+        if(list!=paintedList) changed=true;
         const int background=notice.visible?int(NOTICE_BACKGROUND):page;
         if(backgroundPage!=background) changed=true;
         if(!force && !direction && !changed) return false;
         if(backgroundPage!=background) {
             // Read the latest selected page once even if several detents arrived
             // between presentations.
-            unsigned long size=PIXELS;
-            const Backplate& plate=notice.visible?noticeBackplate:art[page];
-            if((!notice.visible && !page) || uncompress(back,&size,plate.data,plate.size)!=0 || size!=PIXELS)
-                memset(back,0,PIXELS);
+            unsigned long size=width*height;
+            const Backplate& plate=notice.visible?noticeBackplate:width!=WIDTH?panels[page]:
+                page==TRACKDAY_PAGE?trackdayBackplate:
+                page==hustats::STATS_PAGE?art[5]:
+                page!=pagelist::MHD_PAGE?art[page]:bm3ui::shown()?bm3Backplate:
+                mgui::shown()?mgBackplate:art[6];
+            if((!notice.visible && !page) || uncompress(back,&size,plate.data,plate.size)!=0 || size!=unsigned(width*height))
+                memset(back,0,width*height);
             backgroundPage=background;
         }
         if(force || changed) {
-            memcpy(next,back,PIXELS);
+            memcpy(next,back,width*height);
             paintedUnits=units;
             paintedStale=stale;
             paintedRailDifference=railDifference;
@@ -788,8 +972,22 @@ struct Screen {
             } else if(page==G_METER_PAGE) {
                 static const gm::View missing={};
                 paintMeter(meter?*meter:missing);
+            } else if(page==TRACKDAY_PAGE) {
+                paintTrackday(data,stale,fahrenheit,now);
             } else if(page==hustats::STATS_PAGE) {
                 if(stats) paintStats(*stats);
+            } else if(page==pagelist::MHD_PAGE && bm3ui::shown()) {
+                // Built in place: a copied view would call __aeabi_memcpy4, which the plugin lacks.
+                if(bm3) paintBm3(*bm3);
+                else { const bm3ui::View none=bm3ui::idle(); paintBm3(none); }
+            } else if(page==pagelist::MHD_PAGE && mgui::shown()) {
+                // Built in place: a copied view would call __aeabi_memcpy4, which the plugin lacks.
+                if(mg) paintMg(*mg);
+                else { const mgui::View none=mgui::idle(); paintMg(none); }
+            } else if(page==pagelist::MHD_PAGE) {
+                // Built in place: a copied view would call __aeabi_memcpy4, which the plugin lacks.
+                if(mhd) paintMhd(data,*mhd);
+                else { const mhdui::View none=mhdui::idle(); paintMhd(data,none); }
             } else if(page) {
                 Values values(data,comparable,stale);
                 if(page==INTAKE_PAGE) {
@@ -807,15 +1005,17 @@ struct Screen {
                     label(770-measure(state,17),24,17,trackingLoad?1:0,state,160);
                 }
             }
+            if(!notice.visible && page==pagelist::MHD_PAGE && tuning::shown()) paintTuningRoute();
             if(!notice.visible && showEnetNotice) {
                 const char* message=enetMessage();
                 rect(0,0,WIDTH,19,ink(0,1));
-                const int size=fit(message,18,WIDTH-24);
-                label((WIDTH-measure(message,size))/2,0,size,3,message,WIDTH);
+                // Leave one row above the glyph origin for the native font mask.
+                const int size=fit(message,16,WIDTH-24);
+                label((WIDTH-measure(message,size))/2,1,size,3,message,WIDTH);
             }
             if(!notice.visible) paintMarkers();
             memcpy(paintedMarkers,markers,sizeof markers);
-            paintedTabs=tabs;
+            paintedList=list;
             paintedRevision=revision;
             painted=data;
             painted.ignition.comparable=comparable;
@@ -828,29 +1028,30 @@ struct Screen {
             dx=int(WIDTH*(1-t)*(1-t)+.5);
             if(!dx) direction=0;
         }
-        for(int y=0;y<HEIGHT;++y) {
-            unsigned char* dest=raw+y*(WIDTH+1);
+        for(int y=0;y<height;++y) {
+            unsigned char* dest=raw+y*(width+1);
             *dest++=0;
-            const unsigned char* current=next+y*WIDTH;
+            const unsigned char* current=next+y*width;
+            if(!dx) { memcpy(dest,current,width); continue; }
             const unsigned char* old=prior+y*WIDTH;
-            if(!dx) memcpy(dest,current,WIDTH);
-            else if(direction>0) { memcpy(dest,old,dx); memcpy(dest+dx,current,WIDTH-dx); }
+            if(direction>0) { memcpy(dest,old,dx); memcpy(dest+dx,current,WIDTH-dx); }
             else { memcpy(dest,current+dx,WIDTH-dx); memcpy(dest+WIDTH-dx,old+WIDTH-dx,dx); }
         }
-        unsigned long hash=crc32(0,raw,sizeof raw);
+        unsigned long hash=crc32(0,raw,(width+1)*height);
         if(hasFrame && hash==lastHash) return false;
         hasFrame=true; lastHash=hash;
         return true;
     }
     unsigned encode() {
+        if(width!=WIDTH) return 0;
         unsigned char hdr[13]={0},alpha=0;
         readout::word(hdr,WIDTH); readout::word(hdr+4,HEIGHT); hdr[8]=8; hdr[9]=3;
         const unsigned char sig[]={137,80,78,71,13,10,26,10};
         memcpy(png,sig,8);
         unsigned char *p=readout::chunk(png+8,"IHDR",hdr,13);
-        p=readout::chunk(p,"PLTE",palette,sizeof palette); p=readout::chunk(p,"tRNS",&alpha,1);
+        p=readout::chunk(p,"PLTE",activePalette(),sizeof palette); p=readout::chunk(p,"tRNS",&alpha,1);
         unsigned long capacity=sizeof png-(p-png)-24;
-        if(compress2(p+8,&capacity,raw,sizeof raw,1)) {
+        if(compress2(p+8,&capacity,raw,(WIDTH+1)*HEIGHT,1)) {
             hasFrame=false; force=true;
             return 0;
         }
@@ -873,17 +1074,26 @@ struct DashboardScreen : Screen {
         // A covered page cannot acknowledge a warning, even if it is selected.
         if(notice.visible) return;
         watch.seen(tab,now);
-        for(unsigned i=0;i<unsigned(tabs);++i) {
+        for(unsigned i=0;i<unsigned(tabs());++i) {
             bool blink=false;
             const unsigned band=i==tab ? 0 : watch.marker(i,now,blink);
             markers[i]=(unsigned char)(band && (!blink || blinkOn(now)) ? band : 0);
         }
     }
     void select(int target,uint64_t now) { Screen::select(target,now,Immediate); }
-    // 52010 on: the footers of the six-tab list with Head unit stats.
-    unsigned footerImage() const { return (tabs>FOOTER_TABS?52010u:52000u)+page; }
+    // One footer image per page list and tab: 52000+10*list+slot (page_list.h).
+    // Bootmod3 and MG Flasher share the MHD+ tab and icon; only their own page's title differs.
+    unsigned footerImage() const {
+        if(page==pagelist::MHD_PAGE && bm3ui::shown()) return pagelist::BM3_FOOTER+((list&pagelist::STATS)?1u:0u);
+        if(page==pagelist::MHD_PAGE && mgui::shown()) return pagelist::MG_FOOTER+((list&pagelist::STATS)?1u:0u);
+        return 52000u+10u*list+unsigned(pagelist::slot(page,list));
+    }
 };
 }
 #include "g_meter_screen.h"
 #include "stats_screen.h"
+#include "trackday_screen.h"
+#include "mhd_screen.h"
+#include "bm3_screen.h"
+#include "mg_screen.h"
 #endif

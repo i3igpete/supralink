@@ -5,7 +5,7 @@ import json
 from io import BytesIO
 from pathlib import Path
 from xml.etree import ElementTree as ET
-from zipfile import ZipFile, ZIP_DEFLATED
+from zipfile import ZipFile, ZipInfo, ZIP_DEFLATED
 from PIL import Image, ImageDraw, ImageFont
 from topic_art import ART, export as export_topics
 from footer_layout import BUTTON_GAP, BUTTON_WIDTH, TAB_ACTIONS, button_left
@@ -17,8 +17,11 @@ from color_menu import add_display_options
 from option_order import order_options
 from menu_help import add_help
 from value_menu import add_value_checkbox
-from stats_menu import FOOTER_IMAGES, add_stats_option, add_stats_tab
+from stats_menu import add_stats_option, add_stats_tab
 from swipe_widget import WIDGET_NAME, write_widget_db
+from mhd_menu import add_mhd_tab
+from tuning_menu import add_tuning
+from stats_footer import BM3_SETS, MG_SETS, SETS as FOOTER_SETS, PAGES as BASE_PAGES
 W, H = 1172, 400
 BG, PANEL, EDGE, TRACK = "#000000", "#010303", "#175363", "#0D252D"
 
@@ -26,29 +29,51 @@ def dial_point(radius, degree):
     angle = math.radians(degree)
     return 179 + radius * math.cos(angle), 168 + radius * math.sin(angle)
 
+def dial_layer(peak=None):
+    scale = 4
+    layer = Image.new("RGBA", (358*scale, 337*scale))
+    draw = ImageDraw.Draw(layer)
+
+    def point(radius, angle):
+        return tuple(round(n*scale) for n in dial_point(radius, angle))
+
+    def dot(p, width, color):
+        x, y = p
+        r = width*scale//2
+        draw.ellipse((x-r,y-r,x+r-1,y+r-1), fill=color)
+
+    def spoke(angle, inner, outer, width, color):
+        ends = point(inner,angle), point(outer,angle)
+        draw.line(ends, fill=color, width=width*scale)
+        for end in ends:
+            dot(end, width, color)
+
+    if peak is None:
+        track = "#172833"
+        draw.arc((17*scale,6*scale,341*scale-1,330*scale-1), 90, 360, fill=track, width=18*scale)
+        for angle in (90,360):
+            dot(point(153,angle),18,track)
+        for angle in list(range(90,181,9)) + [225,270,315,360]:
+            major = angle % 90 == 0
+            spoke(angle, 112 if major else 110 if angle == 135 else 123, 136,
+                  4 if major else 3, "#f5f9ff" if major else "#b6cedc")
+    elif peak:
+        angle = 90 + 3*(peak-1)
+        spoke(angle,141,165,7,PANEL)
+        spoke(angle,141,165,4,AMBER)
+    return layer.resize((358,337),Image.Resampling.LANCZOS)
+
+
 def neutral_dial(font, ticks):
-    face = Image.new("RGBA", (358, 337))
+    face = dial_layer()
     draw = ImageDraw.Draw(face)
-    def cap(point, radius, color):
-        x, y = point
-        draw.ellipse((x-radius, y-radius, x+radius, y+radius), fill=color)
-    draw.arc((15, 4, 343, 332), 90, 360, fill=TRACK, width=22)
-    for angle in (90, 360):
-        cap(dial_point(153, angle), 10, TRACK)
-    for angle in list(range(90, 181, 9)) + [225, 270, 315, 360]:
-        major = angle % 90 == 0
-        p, q = dial_point(110 if major else 122, angle), dial_point(134, angle)
-        width = 6 if major else 4
-        draw.line((p, q), fill=CAPTION, width=width)
-        for point in (p, q):
-            cap(point, width//2, CAPTION)
     for v, tick in enumerate(ticks):
         draw.text(dial_point(91, 90 + 90*v), tick, font=font, fill=CAPTION, anchor="mm")
     return face
 
 def build(out, font, regular, profile_path=Path(__file__).with_name("tire_temperature_profiles.json")):
     out.mkdir(parents=True, exist_ok=True)
-    fonts = {s: ImageFont.truetype(font, s) for s in (13,16,18,20,24,30)}
+    fonts = {s: ImageFont.truetype(font, s) for s in (13,16,18,20,22,25)}
     tree = ET.ElementTree(ET.Element("pluginApps"))
     app = ET.SubElement(tree.getroot(), "pluginApp", applicationType="VehicleInformation", applicationWeight="210", text="SupraLink")
     entry = ET.SubElement(app,"entryButton",id="1",action="10",previewModel="154")
@@ -114,7 +139,7 @@ def build(out, font, regular, profile_path=Path(__file__).with_name("tire_temper
     def store(z,idx,im):
         buf=BytesIO()
         im.save(buf,format="PNG")
-        z.writestr(f"{idx}.png",buf.getvalue())
+        z.writestr(ZipInfo(f"{idx}.png"),buf.getvalue(),compress_type=ZIP_DEFLATED)
     with ZipFile(out/"SupraLink_ALL_Images.zip","w",ZIP_DEFLATED) as z:
         im=Image.new("RGBA",(W,H),BG)
         d=ImageDraw.Draw(im)
@@ -152,8 +177,8 @@ def build(out, font, regular, profile_path=Path(__file__).with_name("tire_temper
             face = im.copy()
             labels = ImageDraw.Draw(face)
             labels.text((586,121), f"OIL PRESSURE ({unit})", font=fonts[20], fill=CAPTION, anchor="mt")
-            labels.text((200,222), unit, font=fonts[30], fill=CAPTION, anchor="mt")
-            face.alpha_composite(neutral_dial(fonts[24], ticks), (18, 32))
+            labels.text((197,223), unit, font=fonts[25], fill=CAPTION, anchor="mt")
+            face.alpha_composite(neutral_dial(fonts[22], ticks), (18, 32))
             store(z, image_id, face)
         pic(7,0,0,W,H)
         for i,c in enumerate(("#465561",BLUE,GREEN,"#FF801E",RED)):
@@ -163,11 +188,7 @@ def build(out, font, regular, profile_path=Path(__file__).with_name("tire_temper
         for i in range(4):
             pic(9+i,701+238*(i%2)+(24 if i%2 else 207)-20,216+103*(i//2),41,65)
         for j in range(92):
-            marker=canvas((358,337))
-            if j:
-                x,y=dial_point(153,90+3*(j-1))
-                ImageDraw.Draw(marker).ellipse((x-10,y-10,x+10,y+10),fill=AMBER)
-            store(z,51800+j,marker)
+            store(z,51800+j,dial_layer(j))
         pic(0,18,32,358,337)
         pic(8,18,32,358,337)
         # Pedal bars: 14 px wide, centred in the narrow card between the dial and AFR.
@@ -230,9 +251,15 @@ def build(out, font, regular, profile_path=Path(__file__).with_name("tire_temper
     component("image",280,0,0,W,H,model="150")
     with ZipFile(out/"SupraLink_ALL_Images.zip","a",ZIP_DEFLATED) as z:
         for i in range(len(TAB_ACTIONS)):
-            z.write(ART/f"footer-{i}.png",f"{52000+i}.png")
-        for i in range(len(TAB_ACTIONS)+1):
-            z.write(ART/f"footer6-{i}.png",f"{FOOTER_IMAGES+i}.png")
+            z.writestr(ZipInfo(f"{52000+i}.png"),(ART/f"footer-{i}.png").read_bytes(),compress_type=ZIP_DEFLATED)
+        # The lists with MHD+ or Head unit stats (page_list.h): 52000+10*list+slot.
+        for stem,first,extras in FOOTER_SETS:
+            for i in range(len(TAB_ACTIONS)+len(extras)):
+                z.writestr(ZipInfo(f"{first+i}.png"),(ART/f"{stem}-{i}.png").read_bytes(),compress_type=ZIP_DEFLATED)
+        # Bootmod3 and MG Flasher on the MHD+ tab: their pages' own titles
+        # (page_list.h BM3_FOOTER and MG_FOOTER).
+        for stem,image,_ in BM3_SETS+MG_SETS:
+            z.writestr(ZipInfo(f"{image}.png"),(ART/f"{stem}-{BASE_PAGES}.png").read_bytes(),compress_type=ZIP_DEFLATED)
     ET.SubElement(models,"raImageModel",id="151")
     component("image",281,0,400,W,46,model="151")
     # The native CID routes drags through the RHMI scene in both display modes.
@@ -255,6 +282,7 @@ def build(out, font, regular, profile_path=Path(__file__).with_name("tire_temper
         props=component("button",350+i,left,400,BUTTON_WIDTH+BUTTON_GAP,46,
                         action=str(action),selectAction=str(action),text=" ")
         ET.SubElement(props,"property",id="25",value="1")
+    add_mhd_tab(component, W)
     add_stats_tab(component, W)
     # A drag can begin on any tile. Each target also retains its own tap action.
     for j,(act,box) in enumerate([(47,(0,20,407,370)),(41,(480,208,214,90)),(42,(480,302,214,90)),
@@ -281,6 +309,7 @@ def build(out, font, regular, profile_path=Path(__file__).with_name("tire_temper
     add_limit_menus(app)
     add_display_options(app)
     add_stats_option(app)
+    add_tuning(app)
     if len(components) > 60:
         raise ValueError(f"ID6 handles only 60 dashboard components, not {len(components)}")
     order_options(app)
@@ -311,12 +340,12 @@ def add_developer_menu(app):
     ET.SubElement(actions, "raAction", id="4163")
     search = ET.Element("button", id="4173", action="4163", text="Search for gateway")
     children.insert(1, search)
-    add_help(app, search, 4500, ("Find ENET gateway.", "Mode stays the same."))
-    ET.SubElement(models, "raDataModel", id="4506", modelType="Richtext")
-    ET.SubElement(models, "raDataModel", id="4507", modelType="Richtext")
-    preview = states.find("hmiState[@id='4501']/components")
-    ET.SubElement(preview, "label", id="4504", model="4507")
-    ET.SubElement(preview, "label", id="4505", model="4506")
+    add_help(app, search, 5400, ("Find ENET gateway.", "Mode stays the same."))
+    ET.SubElement(models, "raDataModel", id="5406", modelType="Richtext")
+    ET.SubElement(models, "raDataModel", id="5407", modelType="Richtext")
+    preview = states.find("hmiState[@id='5401']/components")
+    ET.SubElement(preview, "label", id="5404", model="5407")
+    ET.SubElement(preview, "label", id="5405", model="5406")
     state = ET.SubElement(states, "hmiState", id="4150", parentId=developers.get("id"), text=title)
     add_help(app, connection, 4350, ("Select the link for", "vehicle readings."))
     items = ET.SubElement(state, "components")

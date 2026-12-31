@@ -12,6 +12,7 @@ import (
 	"io"
 	"io/fs"
 	"net"
+	"net/netip"
 	"regexp"
 	"slices"
 	"strings"
@@ -43,13 +44,18 @@ const legacySlot = "BoostDeck"
 var nbtappsPackage = "/var/opt/nbtapp/apps/com.github.kchan438.supralink"
 
 type vehicleInput struct {
+	confirmGateway                                                func(string, string) bool
+	AdapterPrefix                                                 netip.Prefix
+	AdapterGateway                                                string
 	registry                                                      *firmwareRegistry
 	Head, Gateway, Local, Version, Fingerprint, DisplayResolution string
 	ServicePassword                                               string
-	WiFi, Split                                                   bool
+	PrivateAdapter, Split                                         bool
 }
 
 type inspection struct {
+	gateway, gatewayWarning, pcGateway           string
+	savedGateway                                 *string // nil for an explicit override, empty value for no saved setting
 	Version, Result, Fingerprint, Display, Touch string
 	Ready, CanRecover                            bool
 	screen                                       panel
@@ -213,6 +219,45 @@ type remoteRunner interface {
 	run(cmd string, input []byte, limit int) ([]byte, error)
 }
 
+const savedSettings = root + "/SupraLink-settings"
+const validSettings = `test -d "$saved" && test ! -L "$saved" && test -f "$saved/.supralink" && test ! -L "$saved/.supralink"`
+
+// Prefer live installations, then settings kept during removal, then the
+// shared setting. A genuine BoostDeck owns its own gateway.
+func savedGateway(r remoteRunner) (string, error) {
+	legacy := root + "/Plugins/" + legacySlot + "/gateway-ip.txt"
+	kept := savedSettings + "/gateway-ip.txt"
+	for _, path := range []string{root + "/Plugins/SupraLink/gateway-ip.txt", legacy, kept, root + "/gateway-ip.txt"} {
+		if path == legacy {
+			ours, err := legacySupraLink(r)
+			if err != nil {
+				return "", err
+			}
+			if !ours {
+				continue
+			}
+		}
+		command := "if test -L " + path + "; then exit 1; elif test -e " + path + "; then test -f " + path + " && echo present && cat " + path + "; fi"
+		if path == kept {
+			command = "saved=" + savedSettings + `; if test -e "$saved" || test -L "$saved"; then ` + validSettings + " || exit 1; fi; " + command
+		}
+		data, err := r.run(command, nil, 32)
+		if err != nil {
+			return "", errors.New("Cannot read the saved gateway. Check the gateway setting before installing.")
+		}
+		if len(data) == 0 {
+			continue
+		}
+		raw, ok := strings.CutPrefix(string(data), "present\n")
+		ip := strings.TrimSuffix(strings.TrimSuffix(raw, "\n"), "\r")
+		if _, err := usableIP(ip); !ok || err != nil {
+			return "", errors.New("Invalid saved gateway. Enter the correct dashboard gateway in Connection settings.")
+		}
+		return ip, nil
+	}
+	return "", nil
+}
+
 func isNBTPlatform(info []byte) bool {
 	platform := strings.Fields(string(info))
 	return len(platform) >= 4 && platform[0] == "QNX" && platform[2] == "6.5.0" && platform[len(platform)-1] == "armle"
@@ -331,17 +376,45 @@ func inspect(r remoteRunner, in vehicleInput, gatewayCheck func(string, string) 
 	if touchCoding.Match(coding) {
 		result.Touch = "Touch coded for factory CarPlay. Tap behavior in the gauge menus needs a parked check."
 	}
-	if _, err := usableIP(in.Gateway); err != nil || (in.Gateway == in.Head && !in.WiFi) {
+	// Only the validated HMI node owns the dashboard settings. On split
+	// systems this is not the node that accepted the SSH connection.
+	configured := in.Gateway
+	if configured == "" {
+		saved, err := savedGateway(r)
+		if err != nil {
+			result.Result = err.Error()
+			return result
+		}
+		result.savedGateway = &saved
+		configured = saved
+	}
+	result.gateway, result.gatewayWarning = installGateway(configured, in.AdapterGateway)
+	if in.confirmGateway != nil && !in.confirmGateway(result.gateway, result.gatewayWarning) {
+		result.Result = "The dashboard gateway changed. Check compatibility again before installing."
+		return result
+	}
+	if _, err := usableIP(result.gateway); err != nil || result.gateway == in.Head || in.AdapterGateway == in.Head {
 		result.Result = "Enter separate head unit and diagnostic gateway ENET addresses."
 		return result
 	}
-	if !in.WiFi {
-		hu, err := gatewayCheck(in.Local, in.Gateway)
+	if !in.PrivateAdapter || in.AdapterPrefix.IsValid() {
+		result.pcGateway = pcGateway(in.AdapterPrefix, result.gateway, in.AdapterGateway)
+	}
+	if result.pcGateway == "" && (!in.PrivateAdapter || in.AdapterGateway != "") {
+		result.Result = "No gateway on this vehicle subnet. Check the vehicle adapter and gateway addresses."
+		return result
+	}
+	if result.pcGateway != "" {
+		hu, err := gatewayCheck(in.Local, result.pcGateway)
 		if err != nil {
 			result.Result = "Could not reach the diagnostic gateway on port 6801. Check the gateway IP and ENET connection."
 			return result
 		}
-		if hu != "" && hu != in.Head && !in.Split && !isStandardHeadPair(hu, in.Head) {
+		// A translating adapter may report an internal address outside
+		// the PC's subnet. A different on-link head is a real conflict.
+		reported, _ := usableIP(hu)
+		translated := in.PrivateAdapter && reported.IsValid() && !in.AdapterPrefix.Contains(reported)
+		if hu != "" && hu != in.Head && !translated && !isStandardHeadPair(hu, in.Head) {
 			result.Result = "The gateway reports a different head unit IP. Check the ENET connection."
 			return result
 		}
@@ -362,6 +435,8 @@ func digest(b []byte) string { sum := sha256.Sum256(b); return hex.EncodeToStrin
 
 type plugin struct{ name, worker, connector string }
 
+var legacyPlugin = plugin{legacySlot, "boostdeck-collector-qnx", "100"}
+
 var apps = []plugin{
 	{"SupraLink", "supralink-collector-qnx", "130"},
 	{"ShiftDeck", "shift-deck-qnx", "104"},
@@ -376,12 +451,16 @@ var apps = []plugin{
 	{"HudTest", "hud-shape-qnx", "107"},
 	{"WarmDeck", "warmdeck-collector-qnx", "115"},
 	{"HybridDeck", "hybriddeck-collector-qnx", "117"},
-	{legacySlot, "boostdeck-collector-qnx", "100"},
+	legacyPlugin,
 }
 
 // SupraLink keeps these files in its plugin folder. An upgrade carries them
 // over from the previous SupraLink, including one in the legacy BoostDeck slot.
-var supraLinkSettings = []string{"tire-profile", "supralink.prefs", "warning-limits", "bar-colors", "value-display", "peak-markers", "shift-points", "head-unit-stats", "free-notice"}
+var supraLinkSettings = []string{
+	"tire-profile", "supralink.prefs", "warning-limits", "bar-colors", "value-display",
+	"peak-markers", "shift-points", "head-unit-stats", "free-notice", "font-style",
+	"tuning-suite", "mg-flasher-profile", "tuning-preferences",
+}
 
 func checkAppLayouts(screen panel, selection []plugin) error {
 	for _, app := range selection {
@@ -456,7 +535,7 @@ func checkConnectors(r remoteRunner, selection ...plugin) error {
 		}
 		for _, app := range selection {
 			own := path == root+"/Plugins/"+app.name+"/"+app.name+".manifest"
-			if app.connector != "" && strings.TrimSpace(m.Connector) == app.connector && (m.Name != app.name || !own) {
+			if app.connector != "" && strings.TrimSpace(m.Connector) == app.connector && (strings.TrimSpace(m.Name) != app.name || !own) {
 				return fmt.Errorf("connector %s is already used by %s", app.connector, path)
 			}
 			if app.name == apps[0].name && strings.TrimSpace(m.Name) == app.name && !own {
@@ -479,15 +558,22 @@ func legacySupraLink(r remoteRunner) (bool, error) {
 	if len(bytes.TrimSpace(raw)) == 0 {
 		return false, nil
 	}
-	var description struct {
-		Apps []struct {
-			Text string `xml:"text,attr"`
-		} `xml:"pluginApp"`
-	}
-	if err := xml.Unmarshal(raw, &description); err != nil {
+	label, err := pluginLabel(raw)
+	if err != nil {
 		return false, fmt.Errorf("could not read the %s layout: %w", legacySlot, err)
 	}
-	return len(description.Apps) == 1 && description.Apps[0].Text == "SupraLink", nil
+	if label != "SupraLink" {
+		return false, nil
+	}
+	raw, err = readPluginFile(r, live, "BoostDeck.manifest", 65536)
+	if _, manifestErr := verifyPluginManifest(raw, legacyPlugin); err != nil || manifestErr != nil {
+		return false, errors.New("Cannot verify the legacy SupraLink manifest. The existing app was left in place.")
+	}
+	lib, err := readPluginFile(r, live, "libBoostDeck.so", 32<<20)
+	if err != nil || !legacyLibrary(lib) {
+		return false, errors.New("Cannot verify SupraLink in the BoostDeck folder. The existing app was left in place.")
+	}
+	return true, nil
 }
 
 func (app plugin) payloadFiles(source fs.FS, screen panel, gateway string) (map[string][]byte, error) {
@@ -556,11 +642,15 @@ func (e *blockedInstall) Error() string {
 	return "The install lock already exists.\n\n" + e.report
 }
 
-func install(r remoteRunner, source fs.FS, gateway string, screen panel, recoverLock bool, selection ...plugin) (string, error) {
-	return installWithProgress(r, source, gateway, screen, recoverLock, nil, selection...)
+func install(r lockedRunner, source fs.FS, gateway string, screen panel, recoverLock bool, selection ...plugin) (string, error) {
+	return installWithProgress(r, source, gateway, screen, recoverLock, nil, nil, selection...)
 }
 
-func installWithProgress(r remoteRunner, source fs.FS, gateway string, screen panel, recoverLock bool, progress func(int, string), selection ...plugin) (string, error) {
+func installWithProgress(r lockedRunner, source fs.FS, gateway string, screen panel, recoverLock bool, progress func(int, string), saved *string, selection ...plugin) (string, error) {
+	return installRelease(r, "", source, gateway, screen, recoverLock, progress, saved, selection...)
+}
+
+func installRelease(r lockedRunner, release string, source fs.FS, gateway string, screen panel, recoverLock bool, progress func(int, string), saved *string, selection ...plugin) (string, error) {
 	if progress == nil {
 		progress = func(int, string) {}
 	}
@@ -598,6 +688,7 @@ func installWithProgress(r remoteRunner, source fs.FS, gateway string, screen pa
 		return "", err
 	}
 	entries := publicationEntries(selection)
+	migrateLegacy := false
 	if slices.Contains(selection, apps[0]) {
 		if _, err := r.run("test ! -e "+nbtappsPackage+" && test ! -L "+nbtappsPackage, nil, 128); err != nil {
 			return "", errors.New("SupraLink was installed with NBTApps. Update or remove it in the NBTApps app instead.")
@@ -608,6 +699,7 @@ func installWithProgress(r remoteRunner, source fs.FS, gateway string, screen pa
 		}
 		chosen := slices.ContainsFunc(selection, func(app plugin) bool { return app.name == legacySlot })
 		if retire && !chosen {
+			migrateLegacy = true
 			// Retire the old copy first, so its settings are in the transaction
 			// folder when SupraLink is published and a rollback restores both.
 			entries = append([]string{legacySlot + ":"}, entries...)
@@ -649,6 +741,9 @@ func installWithProgress(r remoteRunner, source fs.FS, gateway string, screen pa
 		if err != nil {
 			return tx, err
 		}
+		if app.name == "SupraLink" && releaseName.MatchString(release) {
+			filesData["supralink-release.txt"] = []byte(release + "\n" + digest(filesData["libSupraLink.so"]) + "\n")
+		}
 		staged := 0
 		for name, data := range filesData {
 			path := stage + "/" + name
@@ -672,10 +767,26 @@ func installWithProgress(r remoteRunner, source fs.FS, gateway string, screen pa
 	// Keep the lock and rollback in one QNX shell. Pass the script over stdin
 	// so SSH only has to execute a short, fixed command.
 	progress(75, "Backing up and publishing the dashboard")
-	if _, err := r.run("/bin/sh -s", menuTransactionScript(tx, entries), 1024); err != nil {
+	if migrateLegacy {
+		// Staging can take long enough for another installer to replace the
+		// shared BoostDeck slot. Check ownership again while holding the lock.
+		prefix, body := transactionParts(tx, entries, false, false, saved)
+		_, err = r.runLocked(append(prefix, lockReady...), func() ([]byte, error) {
+			retire, err := legacySupraLink(r)
+			if err != nil {
+				return nil, err
+			}
+			if !retire {
+				return nil, errors.New("The BoostDeck folder changed during staging. Check the dashboard again.")
+			}
+			return approvedTransaction(entries, body), nil
+		})
+	} else {
+		_, err = r.run("/bin/sh -s", menuTransactionScript(tx, entries, saved), 1024)
+	}
+	if err != nil {
 		// A disconnect can lose the reply after the transaction committed.
-		var exit *ssh.ExitError
-		if !errors.As(err, &exit) || exit.Signal() != "" {
+		if transactionUnconfirmed(err) {
 			return tx, fmt.Errorf("%w Publication result unavailable: %w", errInstallUnconfirmed, err)
 		}
 		return tx, fmt.Errorf("publication was interrupted: %w", err)
@@ -742,7 +853,7 @@ func uninstall(r remoteRunner, selection []plugin) (string, int, error) {
 	if err := stageFileOps(r, tx); err != nil {
 		return tx, 0, err
 	}
-	moved, err := r.run("/bin/sh -s", menuTransactionScript(tx, names), 1024)
+	moved, err := r.run("/bin/sh -s", menuTransactionScript(tx, names, nil), 1024)
 	if err != nil {
 		return tx, 0, fmt.Errorf("uninstall was interrupted: %w", err)
 	}
@@ -858,7 +969,7 @@ done
 }
 
 func publicationScript(tx string, selection ...plugin) []byte {
-	return menuTransactionScript(tx, publicationEntries(selection))
+	return menuTransactionScript(tx, publicationEntries(selection), nil)
 }
 
 func publicationEntries(selection []plugin) []string {
@@ -888,10 +999,32 @@ func publicationEntries(selection []plugin) []string {
 	return names
 }
 
-func menuTransactionScript(tx string, names []string) []byte {
+func menuTransactionScript(tx string, names []string, saved *string) []byte {
+	prefix, body := transactionParts(tx, names, false, false, saved)
+	return append(prefix, body...)
+}
+
+const lockReady = "echo locked || exit 1\n"
+
+// A truncated second write must never run a partial transaction.
+func approvedTransaction(entries []string, body []byte) []byte {
+	script := append([]byte("{\napps='"+strings.Join(entries, " ")+"'\n"), body...)
+	return append(script, "}\n"...)
+}
+
+func transactionUnconfirmed(err error) bool {
+	var exit *ssh.ExitError
+	return !errors.As(err, &exit) || exit.Signal() != "" ||
+		strings.Contains(err.Error(), "Rollback needs inspection") ||
+		strings.Contains(err.Error(), "Could not release the install lock")
+}
+
+func transactionParts(tx string, names []string, removing, keep bool, saved *string) ([]byte, []byte) {
 	var script bytes.Buffer
+	fmt.Fprintf(&script, "removing=%t\nkeep=%t\npackage=%s\n", removing, keep, nbtappsPackage)
 	fmt.Fprintf(&script, "root=%s\ntx=%s\nops=\"$tx/%s\"\napps='%s'\nsettings='%s'\nlegacy=%s\n", root, tx, fileOpsName, strings.Join(names, " "), strings.Join(supraLinkSettings, " "), legacySlot)
 	script.WriteString(`lock="$root/GaugeDeck-install-lock"
+saved="$root/SupraLink-settings"
 fail() { echo "$1" >&2; exit 1; }
 paths() {
     live="$root/Plugins/$app"
@@ -900,11 +1033,18 @@ paths() {
     fresh="$tx/fresh-$app"
 }
 cleanup() {
+    trap '' HUP INT TERM
     if test "$locked" = 0; then return; fi
     rollback_failed=0
     if test "$done_ok" = 0; then
+        if test -d "$tx/restored-settings"; then
+            "$ops" move "$tx/restored-settings" "$saved" || rollback_failed=1
+        fi
+        if test "$keep" = true && test -f "$tx/saving" && test ! -e "$tx/settings" && test -d "$saved"; then
+            "$ops" move "$saved" "$tx/settings" || rollback_failed=1
+        fi
         for entry in $apps; do
-	            app=${entry%%:*}
+            app=${entry%%:*}
             paths
             if test -d "$old" || test -f "$fresh"; then
                 if test ! -e "$stage" && test -d "$live"; then
@@ -931,22 +1071,77 @@ cleanup() {
 }
 locked=0
 done_ok=0
+stopped=0
+trap '' PIPE
 trap cleanup 0
-trap 'fail "Publication received a stop signal."' HUP INT TERM
-if ! mkdir "$lock"; then
+# Defer a stop until we know whether the lock is ours. Shield mkdir as
+# well so a group hangup cannot kill it between creation and exit.
+trap 'stopped=1' HUP INT TERM
+if ! (trap '' HUP INT TERM; mkdir "$lock"); then
     if test -e "$lock" || test -L "$lock"; then
         fail 'The install lock already exists. Check for an active or interrupted install before retrying.'
     fi
     fail 'Could not create the install lock.'
+else
+    locked=1
 fi
-locked=1
-test ! -L "$root/Plugins" || fail 'The Plugins folder is a symbolic link.'
+trap 'fail "Publication received a stop signal."' HUP INT TERM
+test "$stopped" = 0 || fail 'Publication received a stop signal.'
+`)
+	prefix := script.Bytes()
+	script = bytes.Buffer{}
+	script.WriteString(`test ! -L "$root/Plugins" || fail 'The Plugins folder is a symbolic link.'
 mkdir -p "$root/Plugins" || fail 'Could not create the Plugins folder.'
+# Check ownership before moving any entry, including a legacy slot
+# that precedes the standalone dashboard in the publication order.
+for entry in $apps; do
+    if test "$removing" = true || test "${entry%%:*}" = SupraLink; then
+        test ! -e "$package" && test ! -L "$package" || fail 'Use NBTApps to manage SupraLink.'
+        if test -e "$saved" || test -L "$saved"; then
+            test "$removing" = false && ` + validSettings + ` ||
+                fail "Cannot verify the saved SupraLink settings."
+        fi
+        break
+    fi
+done
+`)
+	// Check the same precedence as savedGateway while holding the lock,
+	// before moving any live files. Only include legacy installs we retire.
+	if saved != nil {
+		if *saved != "" {
+			if _, err := usableIP(*saved); err != nil {
+				script.WriteString("fail 'Invalid saved gateway.'\n")
+				return prefix, script.Bytes()
+			}
+		}
+		paths := `"$root/Plugins/SupraLink/gateway-ip.txt"`
+		if slices.Contains(names, legacySlot+":") {
+			paths += ` "$root/Plugins/$legacy/gateway-ip.txt"`
+		}
+		paths += ` "$saved/gateway-ip.txt"`
+		// Preserve line endings during command substitution with a trailing dot.
+		fmt.Fprintf(&script, "expected='%s'\ncr='\r'\nlf='\n'\nfor file in %s \"$root/gateway-ip.txt\"; do\n", *saved, paths)
+		script.WriteString(`    test ! -L "$file" || fail 'Cannot verify saved gateway.'
+    if test ! -e "$file"; then continue; fi
+    test -f "$file" && actual=$(cat "$file" && echo .) || fail 'Cannot verify saved gateway.'
+    test -n "$expected" || fail 'Dashboard gateway changed. Check compatibility again.'
+    case "$actual" in
+        "$expected."|"$expected$lf."|"$expected$cr."|"$expected$cr$lf.") ;;
+        *) fail 'Dashboard gateway changed. Check compatibility again.' ;;
+    esac
+    expected=''
+    break
+done
+test -z "$expected" || fail 'Dashboard gateway changed. Check compatibility again.'
+`)
+	}
+	script.WriteString(`
 for entry in $apps; do
     app=${entry%%:*}
     worker=${entry#*:}
     paths
     if test -z "$worker" && ! test -e "$live" && ! test -L "$live"; then
+        test "$removing" = false || fail "The confirmed installation is missing."
         continue
     fi
     test ! -L "$live" || fail "$app plugin path is a symbolic link."
@@ -959,16 +1154,38 @@ for entry in $apps; do
     if test -z "$worker"; then
         test ! -e "$live" && test ! -L "$live" && test -d "$old" ||
             fail "Could not verify backup of $app."
-        echo "$app"
+        if test "$removing" = true; then
+            test -f "$old/$app.manifest" && test -f "$old/$app.xml" && test -f "$old/lib$app.so" ||
+                fail "Could not verify the backup files."
+            if test "$keep" = true; then
+                mkdir "$tx/settings" && : > "$tx/settings/.supralink" || fail "Cannot stage settings."
+                # The gateway is staged separately on install so an explicit override wins.
+                for pref in $settings gateway-ip.txt; do
+                    from="$old/$pref"
+                    if test ! -e "$from" && test ! -L "$from"; then continue; fi
+                    test -f "$from" && test ! -L "$from" && cat "$from" > "$tx/settings/$pref" ||
+                        fail "Cannot preserve $pref."
+                done
+                : > "$tx/saving" && "$ops" move "$tx/settings" "$saved" ||
+                    fail "Could not save settings for reinstall."
+            fi
+        fi
+        echo "$app" || fail 'Could not report the backup.'
         continue
     fi
     if test "$app" = SupraLink; then
+        if test -e "$saved" || test -L "$saved"; then
+            "$ops" move "$saved" "$tx/restored-settings" || fail "Cannot stage saved settings."
+        fi
         for pref in $settings; do
             # The previous SupraLink, or the one this transaction retired from
             # the legacy BoostDeck slot.
             from="$old/$pref"
             if test ! -e "$from" && test ! -L "$from"; then
                 from="$tx/old-$legacy/$pref"
+                if test ! -d "$old" && test ! -d "$tx/old-$legacy"; then
+                    from="$tx/restored-settings/$pref"
+                fi
                 if test ! -e "$from" && test ! -L "$from"; then continue; fi
             fi
             test -f "$from" && test ! -L "$from" ||
@@ -992,5 +1209,5 @@ for entry in $apps; do
 done
 done_ok=1
 `)
-	return script.Bytes()
+	return prefix, script.Bytes()
 }

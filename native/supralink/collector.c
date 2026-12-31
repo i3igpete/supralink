@@ -13,6 +13,10 @@
 
 #define COUNT(a) (sizeof(a)/sizeof((a)[0]))
 int run_factory_tires(int parent);
+int run_mhd_maps(int argc, char **argv);
+int run_exhaust_flap(int argc, char **argv);
+int run_bm3(int argc, char **argv);
+int run_mg_flasher(int argc, char **argv);
 
 enum { DME_TIMEOUT_MS=650, CHASSIS_TIMEOUT_MS=150, CHASSIS_RETRY_MS=10000 };
 enum { COLLECT_RETRY=-1, COLLECT_STOP, COLLECT_RESTORED, COLLECT_CHASSIS_FAILED, COLLECT_YIELD, COLLECT_EMPTY, COLLECT_NO_DATA };
@@ -127,7 +131,7 @@ static int channel_index(unsigned ch) {
 
 static uint64_t fast_group(unsigned page) {
     if(page==0) return BIT(BOOST)|BIT(RPM)|BIT(PRESSURE);
-    if(page==OIL_PAGE || page==G_METER_PAGE) return BIT(RPM)|BIT(PRESSURE);
+    if(page==OIL_PAGE || page==G_METER_PAGE || page==TRACKDAY_PAGE) return BIT(RPM)|BIT(PRESSURE);
     if(page==INTAKE_PAGE) return BIT(RAIL_ACTUAL)|BIT(RAIL_TARGET);
     if(page==IGNITION_PAGE) return (BIT(CYL6)<<1)-BIT(CYL1);
     return 0;
@@ -429,7 +433,7 @@ static int collect(struct diag_link *link,struct enet_target target,int parent,s
                     const uint64_t soon=now+watch_sweep_interval(1,sweep_ms);
                     if(watch_sweep_due>soon) watch_sweep_due=soon;
                 }
-            } else if(got==1 && selected<=G_METER_PAGE) {
+            } else if(got==1 && selected<=LAST_COLLECTOR_PAGE) {
                 /* A repeated G-meter selection can represent a new visit after
                  * the user switched away and back before the previous ack. */
                 const uint64_t shared=page_channels(sample.page) & page_channels(selected);
@@ -1075,6 +1079,50 @@ link_lost:
     if(no_readings) return COLLECT_NO_DATA;
     return received_data ? COLLECT_RETRY : COLLECT_EMPTY;
 }
+/* The plugin and one-shot agree on the selected suite before taking a
+ * diagnostic lease. A stale action cannot target Stock or another suite.
+ * Only a host fixture can inject a loopback gateway and skip the file. */
+struct tuning_worker { const char *mode; unsigned suite; int (*run)(int,char**); };
+static const struct tuning_worker tuning_workers[]={
+    {"--mhd-maps",1,run_mhd_maps},{"--exhaust-flap",1,run_exhaust_flap},
+    {"--bm3",2,run_bm3},{"--mg",3,run_mg_flasher}};
+static int run_tuning(const struct tuning_worker *worker,int argc,char **argv) {
+#ifdef MOST_HOST
+    if(argc>=4 && !strcmp(argv[2],"--host") && !strcmp(argv[3],"127.0.0.1"))
+        return worker->run(argc-1,argv+1);
+    const char *preference="tuning-suite";
+#else
+    const char *preference=SUPRALINK_APP_DIR "tuning-suite";
+#endif
+    if(argc!=(worker->suite==3 ? 6 : 4) || !strcmp(argv[2],"--host")) return 2;
+#ifndef MOST_HOST
+    if(worker->suite==3 && strcmp(argv[3],SUPRALINK_APP_DIR "mg-flasher-profile")) return 2;
+#endif
+    unsigned suite=0;
+    char extra;
+    FILE *file=fopen(preference,"rb");
+    int selected=file && fread(&suite,1,sizeof suite,file)==sizeof suite &&
+                 !fread(&extra,1,1,file) && !ferror(file) && suite==worker->suite;
+    if(file) fclose(file);
+    if(!selected) {
+        puts("Platform inactive. No command sent.");
+        return 0;
+    }
+#if !defined(SUPRALINK_INSTALLER_GATEWAY) && !defined(VEHICLE_GATEWAY_BYTES)
+    const unsigned port=46801;
+#else
+    const unsigned port=6801;
+#endif
+    char host[16], port_text[8], host_option[]="--host", port_option[]="--port", *args[16];
+    const struct enet_target target=gateway_target();
+    snprintf(host,sizeof host,"%u.%u.%u.%u",target.ip[0],target.ip[1],target.ip[2],target.ip[3]);
+    snprintf(port_text,sizeof port_text,"%u",port);
+    int n=0;
+    args[n++]=argv[1]; args[n++]=host_option; args[n++]=host;
+    for(int i=2;i<argc;++i) args[n++]=argv[i];
+    args[n++]=port_option; args[n++]=port_text; args[n]=NULL;
+    return worker->run(n,args);
+}
 static int enet_failure(struct enet_target target,unsigned reason) {
     struct snapshot status={0};
     status.time=bd_mono_ms();
@@ -1086,7 +1134,8 @@ static int enet_failure(struct enet_target target,unsigned reason) {
 static struct enet_target search_gateway(void) {
     struct enet_target result={{0},ENET_UNKNOWN};
 #ifdef SUPRALINK_INSTALLER_GATEWAY
-    int found=diag_discover_gateway(result.ip);
+    const struct enet_target settings=gateway_target();
+    int found=diag_discover_gateway(result.ip,settings.ip);
     result.source=found>0 ? ENET_DISCOVERED : found<0 ? ENET_MULTIPLE : ENET_UNKNOWN;
 #endif
     return result;
@@ -1109,6 +1158,9 @@ int main(int argc,char **argv) {
     }
     trace_event("SupraLink collector started\n");
     struct diag_link_cfg cfg={NULL,6801,DIAG_PREFER_MOST,DIAG_LOOP,"supralink",0};
+    /* One tuning request, then exit. The telemetry loop below stays read-only. */
+    for(unsigned i=0;argc>=2 && i<COUNT(tuning_workers);++i)
+        if(!strcmp(argv[1],tuning_workers[i].mode)) return run_tuning(&tuning_workers[i],argc,argv);
     if(argc>1 && strcmp(argv[1],"--transport")) return 2;
     if(argc>=2 && !strcmp(argv[1],"--transport")) {
         if(argc!=3 && argc!=4) return 2;
@@ -1126,7 +1178,7 @@ int main(int argc,char **argv) {
     if(argc==4) {
 #ifdef SUPRALINK_INSTALLER_GATEWAY
         if(cfg.transport==DIAG_MOST || !parse_installer_gateway(argv[3],strlen(argv[3]),candidate.ip) ||
-           candidate.ip[0]!=169 || candidate.ip[1]!=254 || candidate.ip[2]==0 || candidate.ip[2]==255) return 2;
+           !diag_gateway_source(candidate.ip,settings.ip)) return 2;
         candidate.source=ENET_DISCOVERED;
         next_discovery=bd_mono_ms()+DISCOVERY_COOLDOWN_MS;
 #else
@@ -1158,6 +1210,15 @@ int main(int argc,char **argv) {
                 ambiguous=empty_session=0;
                 next_discovery=0;
             }
+#ifdef SUPRALINK_INSTALLER_GATEWAY
+            /* Recheck the route after a handoff. Never send a temporary
+             * target through the default route if the ENET link is gone. */
+            link.enet_source=0;
+            if(candidate.source==ENET_DISCOVERED) {
+                link.enet_source=diag_gateway_source(candidate.ip,settings.ip);
+                if(!link.enet_source) candidate.source=ENET_UNKNOWN;
+            }
+#endif
             if(candidate.source==ENET_DISCOVERED) target=candidate;
             const unsigned char *ip=target.ip;
             snprintf(host,sizeof host,"%u.%u.%u.%u",ip[0],ip[1],ip[2],ip[3]);

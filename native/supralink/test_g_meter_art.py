@@ -25,7 +25,7 @@ class GMeterArtTest(unittest.TestCase):
         # test_topics.cpp checks the rendered scale labels and their positions.
         self.assertIn('sidePeaks(*this,y,lateralExtreme,1,1,"R","L")', renderer)
         self.assertIn('v.lastSide<0?"Right":v.lastSide>0?"Left":"--"', renderer)
-        # Check the committed backplate too: RIGHT is wider than LEFT in Segoe UI.
+        # Check the committed backplate too: RIGHT is wider than LEFT in Arial Bold.
         im = Image.open(HERE / "artwork/page-4.png").convert("RGB")
         def label_width(x0, x1):
             xs = [x for x in range(x0, x1) for y in range(197, 225)
